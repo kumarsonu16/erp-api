@@ -9,6 +9,7 @@ from app.auth.ratelimit import RateLimiter, get_login_limiter
 from app.auth.schemas import LoginRequest, MeResponse, TokenResponse
 from app.config import get_settings
 from app.db import get_db
+from app.rbac.service import user_permissions
 
 router = APIRouter(prefix="/api/crm/auth", tags=["auth"])
 
@@ -90,11 +91,11 @@ def logout(
 
 
 @router.get("/me", response_model=MeResponse)
-def me(user: CurrentUser) -> MeResponse:
+def me(user: CurrentUser, db: DbSession) -> MeResponse:
     return MeResponse(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
         is_superadmin=user.is_superadmin,
-        permissions=[],
+        permissions=sorted(user_permissions(db, user)),
     )

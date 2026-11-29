@@ -121,3 +121,15 @@ def logout(db: Session, raw: str) -> None:
     if row is not None:
         _revoke_family(db, row.family_id)
         db.commit()
+
+
+def revoke_user_sessions(db: Session, user_id: uuid.UUID) -> None:
+    """Revoke every live refresh token of a user (caller commits)."""
+    now = now_utc()
+    rows = db.scalars(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None)
+        )
+    )
+    for r in rows:
+        r.revoked_at = now

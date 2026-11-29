@@ -1,0 +1,73 @@
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.rbac.models import Permission, Role
+from app.rbac.permissions import ACTIONS, ALL_CODES
+
+
+def _m(*modules: str) -> list[str]:
+    return [f"{m}.{a}" for m in modules for a in ACTIONS]
+
+
+def _c(module: str, *actions: str) -> list[str]:
+    return [f"{module}.{a}" for a in actions]
+
+
+DEFAULT_ROLES: dict[str, list[str]] = {
+    "Super Admin": list(ALL_CODES),
+    "Admin": [c for c in ALL_CODES if c != "roles.delete"],
+    "Sales Manager": [
+        *_m("customers", "sales", "quotations", "invoices", "shipping", "leads"),
+        "products.view",
+        "inventory.view",
+        *_c("payments", "view", "create"),
+        *_c("reports", "view", "export"),
+    ],
+    "Sales Executive": [
+        *_c("customers", "view", "create", "edit"),
+        "products.view",
+        "inventory.view",
+        *_c("quotations", "view", "create", "edit", "download"),
+        *_c("sales", "view", "create"),
+        *_c("leads", "view", "create", "edit"),
+    ],
+    "Purchase Manager": [
+        *_m("vendors", "brands", "categories", "purchases", "invoice_ai"),
+        *_c("products", "view", "create", "edit"),
+        "hsn.view",
+        "inventory.view",
+        *_c("shipping", "view", "edit"),
+        "payments.view",
+    ],
+    "Inventory Manager": [
+        *_c("products", "view", "edit"),
+        *_m("warehouses", "inventory", "shipping"),
+        "purchases.view",
+    ],
+    "Accountant": [
+        *_m("accounts", "journals", "payments", "expenses", "gst", "tds", "reports"),
+        *_c("invoices", "view", "download"),
+        *_c("purchases", "view", "approve"),
+        "vendors.view",
+        "customers.view",
+    ],
+    "Employee": ["products.view", "inventory.view"],
+}
+
+
+def seed_rbac(db: Session) -> None:
+    """Idempotent: create missing permissions/roles and sync system role grants."""
+    existing = {p.code: p for p in db.scalars(select(Permission))}
+    for code in ALL_CODES:
+        if code not in existing:
+            existing[code] = Permission(code=code)
+            db.add(existing[code])
+    roles = {r.name: r for r in db.scalars(select(Role))}
+    for name, codes in DEFAULT_ROLES.items():
+        role = roles.get(name)
+        if role is None:
+            role = Role(name=name, is_system=True)
+            db.add(role)
+            role.permissions = [existing[c] for c in codes]
+        # Existing roles keep their (possibly admin-edited) grants.
+    db.flush()

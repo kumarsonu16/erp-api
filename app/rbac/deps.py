@@ -1,0 +1,25 @@
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.auth.deps import CurrentUser
+from app.auth.models import User
+from app.db import get_db
+from app.rbac.permissions import ALL_CODES
+from app.rbac.service import user_permissions
+
+
+def require(code: str) -> Callable[..., User]:
+    if code not in ALL_CODES:
+        raise ValueError(f"Unknown permission code: {code}")
+
+    def dependency(user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> User:
+        if code not in user_permissions(db, user):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, detail=f"Missing permission: {code}"
+            )
+        return user
+
+    return dependency

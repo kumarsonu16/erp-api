@@ -1,0 +1,168 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth import service as auth_service
+from app.auth.models import User
+from app.db import get_db
+from app.rbac import service
+from app.rbac.deps import require
+from app.rbac.models import Role
+from app.rbac.schemas import (
+    RoleOut,
+    RolePermissionsIn,
+    UserCreate,
+    UserList,
+    UserOut,
+    UserUpdate,
+)
+
+router = APIRouter(prefix="/api/crm", tags=["rbac"])
+
+DbSession = Annotated[Session, Depends(get_db)]
+Actor = Annotated[User, Depends(require("users.edit"))]
+
+
+def _user_out(user: User, roles: list[str]) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        is_active=user.is_active,
+        is_superadmin=user.is_superadmin,
+        roles=roles,
+    )
+
+
+def _role_out(role: Role) -> RoleOut:
+    return RoleOut(
+        id=role.id,
+        name=role.name,
+        description=role.description,
+        is_system=role.is_system,
+        permissions=[p.code for p in role.permissions],
+    )
+
+
+def _unknown_roles() -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role id")
+
+
+@router.get("/users", response_model=UserList)
+def list_users(
+    db: DbSession,
+    _: Annotated[User, Depends(require("users.view"))],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+) -> UserList:
+    where = []
+    if q:
+        like = f"%{q.strip().lower().replace('%', r'\%').replace('_', r'\_')}%"
+        where.append(
+            or_(
+                func.lower(User.email).like(like, escape="\\"),
+                func.lower(User.full_name).like(like, escape="\\"),
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(User).where(*where)) or 0
+    users = db.scalars(
+        select(User)
+        .where(*where)
+        .order_by(User.email)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    names = service.user_role_names(db, [u.id for u in users])
+    return UserList(
+        items=[_user_out(u, names[u.id]) for u in users],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def create_user(
+    body: UserCreate,
+    db: DbSession,
+    _: Annotated[User, Depends(require("users.create"))],
+) -> UserOut:
+    email = auth_service.normalize_email(body.email)
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+    try:
+        user = auth_service.create_user(db, email, body.full_name, body.password)
+        service.set_user_roles(db, user, body.role_ids)
+        db.commit()
+    except service.UnknownRoles:
+        db.rollback()
+        raise _unknown_roles() from None
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Email already registered"
+        ) from None
+    return _user_out(user, service.user_role_names(db, [user.id])[user.id])
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_user(
+    user_id: uuid.UUID, body: UserUpdate, db: DbSession, actor: Actor
+) -> UserOut:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    if body.is_active is False and user.id == actor.id:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "You cannot deactivate your own account"
+        )
+    if body.full_name is not None:
+        user.full_name = body.full_name
+    if body.is_active is not None:
+        user.is_active = body.is_active
+        if not body.is_active:
+            auth_service.revoke_user_sessions(db, user.id)
+    if body.role_ids is not None:
+        try:
+            service.set_user_roles(db, user, body.role_ids)
+        except service.UnknownRoles:
+            db.rollback()
+            raise _unknown_roles() from None
+    db.commit()
+    return _user_out(user, service.user_role_names(db, [user.id])[user.id])
+
+
+@router.get("/roles", response_model=list[RoleOut])
+def list_roles(
+    db: DbSession, _: Annotated[User, Depends(require("roles.view"))]
+) -> list[RoleOut]:
+    return [_role_out(r) for r in db.scalars(select(Role).order_by(Role.name))]
+
+
+@router.put("/roles/{role_id}/permissions", response_model=RoleOut)
+def set_role_permissions(
+    role_id: uuid.UUID,
+    body: RolePermissionsIn,
+    db: DbSession,
+    _: Annotated[User, Depends(require("roles.edit"))],
+) -> RoleOut:
+    role = db.get(Role, role_id)
+    if role is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Role not found")
+    if role.name == "Super Admin":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Super Admin permissions cannot be edited"
+        )
+    try:
+        service.set_role_permissions(db, role, body.codes)
+    except service.UnknownPermissions:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown permission code"
+        ) from None
+    db.commit()
+    return _role_out(role)
