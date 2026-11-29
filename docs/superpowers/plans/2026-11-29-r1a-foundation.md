@@ -189,14 +189,14 @@ digital-ocean-tech/            (plain folder, not a repo)
 - Produces:
   - Model `DocumentSequence`: `doc_type` (str), `fiscal_year` (str), `prefix` (str), `next_value: int`, `padding: int = 5`; unique (`doc_type`, `fiscal_year`).
   - `DOC_PREFIXES: dict[str, str]` = `{"purchase_invoice": "PI", "grn": "GRN", "quotation": "QT", "sales_order": "SO", "tax_invoice": "INV", "payment_received": "RCPT", "payment_made": "PAY", "journal": "JV"}`.
-  - `numbering.service.next_number(db, doc_type: str, doc_date: date) -> str` — formats `"{prefix}/{fy}/{n:0{padding}d}"`, e.g. `"INV/2026-27/00001"`. Locks the row with `SELECT … FOR UPDATE`; creates the row on first use (handle the insert race with `INSERT … ON CONFLICT DO NOTHING` then re-select for update). Runs inside the caller's transaction, so a rolled-back document does not consume a number (gapless).
+  - `numbering.service.next_number(db, doc_type: str, doc_date: date) -> str` — formats `"{prefix}/{fy_short}/{n:0{padding}d}"`, e.g. `"INV/26-27/00001"` (short FY label `yy-yy` so every number is ≤ 16 chars per CGST Rule 46(b)). Locks the row with `SELECT … FOR UPDATE`; creates the row on first use (handle the insert race with `INSERT … ON CONFLICT DO NOTHING` then re-select for update). Runs inside the caller's transaction, so a rolled-back document does not consume a number (gapless).
 
 - [ ] **Step 1: Write failing tests:**
-  - `test_first_number`: `next_number(db, "tax_invoice", date(2026,11,29)) == "INV/2026-27/00001"`, second call `…/00002`.
-  - `test_resets_per_fiscal_year`: date `2027,4,1` → `"INV/2027-28/00001"`.
+  - `test_first_number`: `next_number(db, "tax_invoice", date(2026,11,29)) == "INV/26-27/00001"`, second call `…/00002`.
+  - `test_resets_per_fiscal_year`: date `2027,4,1` → `"INV/27-28/00001"`.
   - `test_rollback_does_not_consume_number`.
   - `test_unknown_doc_type_raises_value_error`.
-  - `test_concurrent_numbers_unique` (Review Focus 1): 20 threads, each with its own committed session against `pg_url`, call `next_number` for `"tax_invoice"` → 20 distinct values, exactly `00001`…`00020`.
+  - `test_concurrent_numbers_unique` (Review Focus 1): 20 threads, each with its own committed session against `pg_url`, call `next_number` for `"tax_invoice"` → 20 distinct values, exactly `INV/31-32/00001`…`00020`.
   - `test_fy_uses_ist_date` (Review Focus 2): helper `doc_date_for(datetime(2027,3,31,18,45,tzinfo=UTC))` (defined in `numbering/service.py` as `to_ist_date` passthrough) yields FY `2027-28`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5: Commit** `feat(api): gapless fiscal-year document numbering`.
@@ -223,7 +223,7 @@ digital-ocean-tech/            (plain folder, not a repo)
     - Expense: `5000 Cost of Goods Sold`, `5100 Rent`, `5110 Salaries`, `5120 Electricity`, `5130 Internet`, `5140 Transportation`, `5150 Office Expenses`, `5160 Repairs`, `5170 Marketing`, `5190 Other Expenses`, `5200 Inventory Adjustments`
   - Routes: `GET /api/crm/accounts` (`accounts.view`), `GET /api/crm/journals/{id}` (`journals.view`). (Manual journal UI is out of R1a scope.)
 
-- [ ] **Step 1: Write failing tests:** `test_seed_creates_33_accounts_idempotently`; `test_balanced_journal_posts_with_number` (`JV/2026-27/00001`); `test_unbalanced_rejected_and_nothing_written`; parametrised `test_invalid_lines_rejected` covering single line, zero total, negative debit, both sides, `Decimal("10.005")`, unknown code; `test_reverse_creates_mirror_entry`; `test_cannot_reverse_twice`; `test_db_check_blocks_both_sides` (raw insert violates CHECK); `test_post_journal_writes_audit`.
+- [ ] **Step 1: Write failing tests:** `test_seed_creates_33_accounts_idempotently`; `test_balanced_journal_posts_with_number` (`JV/26-27/00001`); `test_unbalanced_rejected_and_nothing_written`; parametrised `test_invalid_lines_rejected` covering single line, zero total, negative debit, both sides, `Decimal("10.005")`, unknown code; `test_reverse_creates_mirror_entry`; `test_cannot_reverse_twice`; `test_db_check_blocks_both_sides` (raw insert violates CHECK); `test_post_journal_writes_audit`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5: Commit** `feat(api): chart of accounts and balanced journal posting`.
 
