@@ -10,3 +10,4 @@ dist/
 .pytest_cache/
 var/
 .ruff_cache/
+bills-sample/
