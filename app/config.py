@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     def _empty_s3_is_none(cls, v: object) -> object:
         return None if isinstance(v, str) and v.strip() == "" else v
 
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _normalise_database_url(cls, v: str) -> str:
+        # Managed providers (e.g. DigitalOcean) hand out postgresql:// or
+        # postgres:// URLs; SQLAlchemy would pick psycopg2 for those.
+        for prefix in ("postgresql://", "postgres://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix) :]
+        return v
+
     @model_validator(mode="after")
     def _check_security(self) -> "Settings":
         if "*" in self.cors_origins:
