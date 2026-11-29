@@ -1,0 +1,66 @@
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.common.time import fiscal_year, to_ist_date
+from app.numbering.models import DocumentSequence
+
+DOC_PREFIXES: dict[str, str] = {
+    "purchase_invoice": "PI",
+    "grn": "GRN",
+    "quotation": "QT",
+    "sales_order": "SO",
+    "tax_invoice": "INV",
+    "payment_received": "RCPT",
+    "payment_made": "PAY",
+    "journal": "JV",
+}
+
+
+def doc_date_for(dt: datetime) -> date:
+    """Business (IST) date for a timestamp; naive datetimes are treated as UTC."""
+    return to_ist_date(dt)
+
+
+def next_number(db: Session, doc_type: str, doc_date: date) -> str:
+    """Allocate the next gapless number for (doc_type, fiscal year of doc_date).
+
+    Runs in the caller's transaction and never commits: the row lock is held
+    until the caller commits/rolls back, so concurrent callers serialise and a
+    rolled-back document does not consume a number.
+    """
+    prefix = DOC_PREFIXES.get(doc_type)
+    if prefix is None:
+        raise ValueError(f"unknown doc_type: {doc_type!r}")
+    fy = fiscal_year(doc_date)
+
+    # Race-safe first use: a concurrent inserter blocks on the unique index
+    # until the other transaction ends, then does nothing.
+    db.execute(
+        insert(DocumentSequence)
+        .values(
+            id=uuid.uuid4(),
+            doc_type=doc_type,
+            fiscal_year=fy,
+            prefix=prefix,
+            next_value=1,
+            padding=5,
+        )
+        .on_conflict_do_nothing(index_elements=["doc_type", "fiscal_year"])
+    )
+    seq = db.execute(
+        select(DocumentSequence)
+        .where(
+            DocumentSequence.doc_type == doc_type,
+            DocumentSequence.fiscal_year == fy,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+    n = seq.next_value
+    seq.next_value = n + 1
+    db.flush()
+    return f"{seq.prefix}/{fy}/{n:0{seq.padding}d}"
