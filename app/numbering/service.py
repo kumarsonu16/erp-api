@@ -20,6 +20,10 @@ DOC_PREFIXES: dict[str, str] = {
 }
 
 
+class SequenceExhaustedError(Exception):
+    """Raised when a sequence would exceed its padded width (GST 16-char limit)."""
+
+
 def doc_date_for(dt: datetime) -> date:
     """Business (IST) date for a timestamp; naive datetimes are treated as UTC."""
     return to_ist_date(dt)
@@ -61,6 +65,13 @@ def next_number(db: Session, doc_type: str, doc_date: date) -> str:
         .execution_options(populate_existing=True)
     ).scalar_one()
     n = seq.next_value
+    if len(str(n)) > seq.padding:
+        raise SequenceExhaustedError(
+            f"{doc_type} sequence for {fy} exhausted at {n} (padding {seq.padding})"
+        )
     seq.next_value = n + 1
     db.flush()
-    return f"{seq.prefix}/{fy}/{n:0{seq.padding}d}"
+    # Two-digit year form ("26-27") keeps numbers within the 16-char GST limit
+    # (CGST Rule 46(b)); the full "2026-27" is what is stored.
+    fy_short = f"{fy[2:4]}-{fy[5:]}"
+    return f"{seq.prefix}/{fy_short}/{n:0{seq.padding}d}"
