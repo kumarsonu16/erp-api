@@ -21,7 +21,8 @@ def get_engine() -> Engine:
 def get_db() -> Iterator[Session]:
     """FastAPI dependency. Services own commits; this only closes the session."""
     get_engine()
-    assert _session_factory is not None
+    if _session_factory is None:
+        raise RuntimeError("session factory not initialised")
     session = _session_factory()
     try:
         yield session

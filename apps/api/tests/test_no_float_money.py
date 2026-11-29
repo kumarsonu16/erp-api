@@ -1,7 +1,6 @@
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
-THIS_FILE = Path(__file__).name
 
 
 def test_no_float_in_app_code():

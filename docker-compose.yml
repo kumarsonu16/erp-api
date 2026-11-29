@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: erp
       POSTGRES_PASSWORD: erp
     ports:
-      - "5432:5432"
+      - "5434:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
