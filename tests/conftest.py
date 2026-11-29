@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from alembic import command
+from app.auth.ratelimit import InMemoryRateLimiter, get_login_limiter
 from app.db import get_db
 from app.main import create_app
 
@@ -55,5 +56,7 @@ def db(engine: Engine) -> Iterator[Session]:
 def client(db: Session) -> Iterator[TestClient]:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
+    limiter = InMemoryRateLimiter()
+    app.dependency_overrides[get_login_limiter] = lambda: limiter
     with TestClient(app) as c:
         yield c
