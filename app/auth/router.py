@@ -45,7 +45,9 @@ def login(
     limiter: Limiter,
 ) -> TokenResponse:
     key = f"login:{service.normalize_email(body.email)}"
-    if limiter.count(key) >= MAX_FAILURES:
+    # Reserve an attempt atomically before checking the password so parallel
+    # requests cannot all slip under the limit.
+    if limiter.hit(key) > MAX_FAILURES:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed attempts. Try again later.",
@@ -54,7 +56,6 @@ def login(
     try:
         access, raw = service.login(db, body.email, body.password)
     except service.AuthError as e:
-        limiter.hit(key)
         raise _unauthorized(str(e)) from None
     limiter.reset(key)
     _set_cookie(response, raw)

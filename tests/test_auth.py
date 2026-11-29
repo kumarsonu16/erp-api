@@ -1,9 +1,13 @@
+from datetime import timedelta
+
 import pytest
 from pydantic import ValidationError
 
 from app.auth.models import RefreshToken, User
+from app.auth.ratelimit import InMemoryRateLimiter
 from app.auth.security import hash_password, verify_password
-from app.auth.service import create_user
+from app.auth.service import AuthError, create_user
+from app.common.time import now_utc
 from app.config import Settings
 
 PW = "correct horse battery"
@@ -168,15 +172,94 @@ def test_user_model_defaults(db, user):
     assert u.is_active is True and u.is_superadmin is False and u.last_login_at is None
 
 
-def test_prod_rejects_default_or_short_jwt_secret():
+def test_prod_rejects_default_or_short_jwt_secret(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET", raising=False)
     with pytest.raises(ValidationError):
-        Settings(environment="production")
+        Settings(_env_file=None, environment="production")
     with pytest.raises(ValidationError):
-        Settings(environment="staging", jwt_secret="short")
-    Settings(environment="production", jwt_secret="x" * 32)
-    Settings(environment="development")
+        Settings(_env_file=None, environment="staging", jwt_secret="short")
+    Settings(_env_file=None, environment="production", jwt_secret="x" * 32)
+    Settings(_env_file=None, environment="development")
 
 
 def test_cors_wildcard_rejected():
     with pytest.raises(ValidationError):
-        Settings(cors_origins=["*"])
+        Settings(_env_file=None, cors_origins=["*"])
+
+
+def test_logout_works_without_access_token_and_revokes_family(client, user, db):
+    _login(client)
+    assert "authorization" not in client.headers
+    assert client.post("/api/crm/auth/logout").status_code == 204
+    assert db.query(RefreshToken).filter(RefreshToken.revoked_at.is_(None)).count() == 0
+
+
+def test_expired_access_token_401(client, user):
+    import jwt
+
+    from app.config import get_settings
+
+    tok = jwt.encode(
+        {
+            "sub": str(user.id),
+            "type": "access",
+            "exp": now_utc() - timedelta(minutes=1),
+        },
+        get_settings().jwt_secret,
+        algorithm="HS256",
+    )
+    r = client.get(ME, headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 401
+    assert r.headers["www-authenticate"] == "Bearer"
+
+
+def test_deleted_user_token_401(client, user, db):
+    token = _login(client).json()["access_token"]
+    db.query(RefreshToken).delete()
+    db.delete(user)
+    db.commit()
+    r = client.get(ME, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_refresh_cookie_secure_outside_dev(client, user, monkeypatch, env):
+    from app.auth import router as auth_router
+
+    monkeypatch.setattr(
+        auth_router,
+        "get_settings",
+        lambda: Settings(_env_file=None, environment=env, jwt_secret="x" * 32),
+    )
+    r = _login(client)
+    assert r.status_code == 200
+    assert "secure" in r.headers["set-cookie"].lower().replace("samesite", "")
+
+
+def test_in_memory_limiter_hit_is_atomic_under_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    lim = InMemoryRateLimiter()
+    with ThreadPoolExecutor(20) as ex:
+        results = list(ex.map(lambda _: lim.hit("k"), range(200)))
+    assert sorted(results) == list(range(1, 201))
+
+
+def test_parallel_logins_cannot_exceed_limit(client, user, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.auth import router as auth_router
+
+    calls = []
+
+    def fake_login(db, email, password):
+        calls.append(1)
+        raise AuthError("Invalid email or password")
+
+    monkeypatch.setattr(auth_router.service, "login", fake_login)
+    with ThreadPoolExecutor(10) as ex:
+        codes = list(
+            ex.map(lambda _: _login(client, password="bad").status_code, range(10))
+        )
+    assert len(calls) == 5
+    assert codes.count(429) == 5

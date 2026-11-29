@@ -1,3 +1,5 @@
+import threading
+import time
 from functools import lru_cache
 from typing import Protocol
 
@@ -7,49 +9,58 @@ from app.config import get_settings
 
 
 class RateLimiter(Protocol):
-    def hit(self, key: str) -> int: ...
+    def hit(self, key: str) -> int:
+        """Atomically record an attempt and return the new count in the window."""
+        ...
+
     def count(self, key: str) -> int: ...
     def reset(self, key: str) -> None: ...
 
 
 class InMemoryRateLimiter:
-    """Fixed window counter; for tests and single-process use only."""
+    """Thread-safe fixed window counter; for tests and single-process use only."""
 
     def __init__(self, window_seconds: int = 900) -> None:
         self.window = window_seconds
         self._data: dict[str, tuple[int, float]] = {}
-
-    def _now(self) -> float:
-        import time
-
-        return time.monotonic()
+        self._lock = threading.Lock()
 
     def hit(self, key: str) -> int:
-        n, start = self._data.get(key, (0, self._now()))
-        if self._now() - start >= self.window:
-            n, start = 0, self._now()
-        self._data[key] = (n + 1, start)
-        return n + 1
+        with self._lock:
+            now = time.monotonic()
+            n, start = self._data.get(key, (0, now))
+            if now - start >= self.window:
+                n, start = 0, now
+            self._data[key] = (n + 1, start)
+            return n + 1
 
     def count(self, key: str) -> int:
-        n, start = self._data.get(key, (0, 0.0))
-        return n if self._now() - start < self.window else 0
+        with self._lock:
+            n, start = self._data.get(key, (0, 0.0))
+            return n if time.monotonic() - start < self.window else 0
 
     def reset(self, key: str) -> None:
-        self._data.pop(key, None)
+        with self._lock:
+            self._data.pop(key, None)
+
+
+# INCR and EXPIRE run as one atomic server-side script, so a crash can never
+# leave a counter without a TTL.
+_HIT_LUA = """
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return n
+"""
 
 
 class RedisRateLimiter:
     def __init__(self, client: redis.Redis, window_seconds: int = 900) -> None:
         self.r = client
         self.window = window_seconds
+        self._hit = client.register_script(_HIT_LUA)
 
     def hit(self, key: str) -> int:
-        k = f"ratelimit:{key}"
-        n = int(self.r.incr(k))  # type: ignore[arg-type]
-        if n == 1:
-            self.r.expire(k, self.window)
-        return n
+        return int(self._hit(keys=[f"ratelimit:{key}"], args=[self.window]))
 
     def count(self, key: str) -> int:
         return int(self.r.get(f"ratelimit:{key}") or 0)  # type: ignore[arg-type]
