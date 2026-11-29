@@ -19,7 +19,7 @@
 - Never delete posted financial records; corrections are reversal entries.
 - Secrets only via environment variables; `.env` is git-ignored, `.env.example` is committed.
 - Every schema change ships as an Alembic migration; `alembic upgrade head` on an empty DB must succeed in CI.
-- Staff API under `/api/crm/*`; public API (R2) under `/api/public/*`. All `/api/crm/*` routes except `/api/crm/auth/login` and `/api/crm/auth/refresh` require an authenticated staff user.
+- Staff API under `/api/crm/*`; public API (R2) under `/api/public/*`. All `/api/crm/*` routes except `/api/crm/auth/login`, `/api/crm/auth/refresh` and `/api/crm/auth/logout` (cookie-identified) require an authenticated staff user.
 - Default roles (exact names): Super Admin, Admin, Sales Manager, Sales Executive, Purchase Manager, Inventory Manager, Accountant, Employee.
 - Permission actions (exact): view, create, edit, delete, approve, export, download.
 
