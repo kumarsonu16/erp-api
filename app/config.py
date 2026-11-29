@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,6 +43,21 @@ class Settings(BaseSettings):
             if v.startswith(prefix):
                 return "postgresql+psycopg://" + v[len(prefix) :]
         return v
+
+    @field_validator("redis_url", mode="after")
+    @classmethod
+    def _rediss_requires_cert_reqs(cls, v: str) -> str:
+        # Celery/kombu refuse rediss:// URLs without ssl_cert_reqs, and managed
+        # Valkey/Redis (DigitalOcean) hands out rediss://. "required" is the
+        # spelling accepted by redis-py, kombu and Celery's result backend.
+        if not v.startswith("rediss://"):
+            return v
+        parts = urlsplit(v)
+        query = parse_qsl(parts.query, keep_blank_values=True)
+        if any(k == "ssl_cert_reqs" for k, _ in query):
+            return v
+        query.append(("ssl_cert_reqs", "required"))
+        return urlunsplit(parts._replace(query=urlencode(query)))
 
     @model_validator(mode="after")
     def _check_security(self) -> "Settings":

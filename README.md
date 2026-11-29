@@ -26,4 +26,6 @@ doctl apps create --spec .do/app.yaml
 
 Set the `SECRET` env vars in the App Platform console. See the header of
 `.do/app.yaml` for staging (branch `main`) vs production (tag `v*`).
-`alembic upgrade head` runs as a PRE_DEPLOY job on every deploy.
+The PRE_DEPLOY job runs `alembic upgrade head && python scripts/seed.py` on every
+deploy; the seed is idempotent (RBAC, chart of accounts, admin) and skips the admin
+when `SEED_ADMIN_*` is unset, so those two secrets can be removed after first deploy.

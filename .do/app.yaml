@@ -12,6 +12,7 @@
 name: erp-api
 region: blr
 
+# PRODUCTION: set `production: true` on both databases below (dedicated nodes).
 databases:
   - name: erp-db
     engine: PG
@@ -49,7 +50,7 @@ services:
         type: SECRET
         value: REPLACE_ME
       - key: CORS_ORIGINS
-        value: '["https://crm.example.com"]'
+        value: '["https://crm.example.com"]'  # REPLACE
       - key: STORAGE_BACKEND
         value: s3
       - key: S3_ENDPOINT
@@ -87,6 +88,6 @@ jobs:
     kind: PRE_DEPLOY
     dockerfile_path: Dockerfile
     github: *github
-    run_command: alembic upgrade head
+    run_command: alembic upgrade head && python scripts/seed.py
     instance_size_slug: apps-s-1vcpu-1gb
     envs: *envs
