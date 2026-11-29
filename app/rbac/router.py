@@ -2,11 +2,12 @@ import uuid
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.audit.service import record
 from app.auth import service as auth_service
 from app.auth.models import User
 from app.db import get_db
@@ -48,6 +49,10 @@ def _role_out(role: Role) -> RoleOut:
         is_system=role.is_system,
         permissions=[p.code for p in role.permissions],
     )
+
+
+def _ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
 
 
 def _guard(check: Callable[..., None], *args: Any) -> None:
@@ -98,6 +103,7 @@ def list_users(
 @router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user(
     body: UserCreate,
+    request: Request,
     db: DbSession,
     actor: Annotated[User, Depends(require("users.create"))],
 ) -> UserOut:
@@ -114,18 +120,32 @@ def create_user(
             db, email, body.full_name, body.password, commit=False
         )
         service.set_user_roles(db, user, body.role_ids)
+        out = _user_out(user, service.user_role_names(db, [user.id])[user.id])
+        record(
+            db,
+            actor=actor,
+            action="user.create",
+            entity_type="user",
+            entity_id=user.id,
+            after=out.model_dump(mode="json"),
+            ip=_ip(request),
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Email already registered"
         ) from None
-    return _user_out(user, service.user_role_names(db, [user.id])[user.id])
+    return out
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)
 def update_user(
-    user_id: uuid.UUID, body: UserUpdate, db: DbSession, actor: Actor
+    user_id: uuid.UUID,
+    body: UserUpdate,
+    request: Request,
+    db: DbSession,
+    actor: Actor,
 ) -> UserOut:
     user = db.get(User, user_id)
     if user is None:
@@ -158,6 +178,11 @@ def update_user(
         except service.UnknownRoles:
             raise _unknown_roles() from None
         _guard(service.check_can_assign, db, actor, roles)
+    before = {
+        "full_name": user.full_name,
+        "is_active": user.is_active,
+        "roles": service.user_role_names(db, [user.id])[user.id],
+    }
     if body.full_name is not None:
         user.full_name = body.full_name
     if body.is_active is not None:
@@ -166,8 +191,24 @@ def update_user(
             auth_service.revoke_user_sessions(db, user.id)
     if body.role_ids is not None:
         service.set_user_roles(db, user, body.role_ids)
+    out = _user_out(user, service.user_role_names(db, [user.id])[user.id])
+    after = {
+        "full_name": out.full_name,
+        "is_active": out.is_active,
+        "roles": out.roles,
+    }
+    record(
+        db,
+        actor=actor,
+        action="user.update",
+        entity_type="user",
+        entity_id=user.id,
+        before={k: v for k, v in before.items() if v != after[k]},
+        after={k: v for k, v in after.items() if v != before[k]},
+        ip=_ip(request),
+    )
     db.commit()
-    return _user_out(user, service.user_role_names(db, [user.id])[user.id])
+    return out
 
 
 @router.get("/roles", response_model=list[RoleOut])
@@ -181,6 +222,7 @@ def list_roles(
 def set_role_permissions(
     role_id: uuid.UUID,
     body: RolePermissionsIn,
+    request: Request,
     db: DbSession,
     actor: Annotated[User, Depends(require("roles.edit"))],
 ) -> RoleOut:
@@ -196,11 +238,22 @@ def set_role_permissions(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown permission code"
         )
     _guard(service.check_can_edit_role, db, actor, role, body.codes)
+    before = sorted(p.code for p in role.permissions)
     try:
         service.set_role_permissions(db, role, body.codes)
     except service.UnknownPermissions:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown permission code"
         ) from None
+    record(
+        db,
+        actor=actor,
+        action="role.permissions_update",
+        entity_type="role",
+        entity_id=role.id,
+        before={"permissions": before},
+        after={"permissions": sorted(p.code for p in role.permissions)},
+        ip=_ip(request),
+    )
     db.commit()
     return _role_out(role)

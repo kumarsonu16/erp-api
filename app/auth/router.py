@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.auth import service
@@ -41,6 +41,7 @@ def _unauthorized(detail: str) -> HTTPException:
 @router.post("/login", response_model=TokenResponse)
 def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     db: DbSession,
     limiter: Limiter,
@@ -55,7 +56,12 @@ def login(
             headers={"Retry-After": "900"},
         )
     try:
-        access, raw = service.login(db, body.email, body.password)
+        access, raw = service.login(
+            db,
+            body.email,
+            body.password,
+            ip=request.client.host if request.client else None,
+        )
     except service.AuthError as e:
         raise _unauthorized(str(e)) from None
     limiter.reset(key)

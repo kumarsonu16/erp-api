@@ -4,6 +4,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.service import record
 from app.auth.models import RefreshToken, User
 from app.auth.security import (
     create_access_token,
@@ -80,15 +81,41 @@ def _revoke_family(db: Session, family_id: uuid.UUID) -> None:
         r.revoked_at = now
 
 
-def login(db: Session, email: str, password: str) -> tuple[str, str]:
-    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+def _login_failed(db: Session, email: str, ip: str | None) -> AuthError:
+    # Committed here so the failed attempt persists even though the caller 401s.
+    record(
+        db,
+        actor=None,
+        action="auth.login_failed",
+        entity_type="user",
+        entity_id=None,
+        after={"email": email},
+        ip=ip,
+    )
+    db.commit()
+    return AuthError(INVALID_CREDENTIALS)
+
+
+def login(
+    db: Session, email: str, password: str, ip: str | None = None
+) -> tuple[str, str]:
+    email = normalize_email(email)
+    user = db.scalar(select(User).where(User.email == email))
     if user is None:
         verify_password(password, _DUMMY_HASH)
-        raise AuthError(INVALID_CREDENTIALS)
+        raise _login_failed(db, email, ip)
     if not verify_password(password, user.password_hash) or not user.is_active:
-        raise AuthError(INVALID_CREDENTIALS)
+        raise _login_failed(db, email, ip)
     user.last_login_at = now_utc()
     raw, _ = _issue_refresh(db, user.id, uuid.uuid4())
+    record(
+        db,
+        actor=user,
+        action="auth.login",
+        entity_type="user",
+        entity_id=user.id,
+        ip=ip,
+    )
     db.commit()
     return create_access_token(user.id), raw
 

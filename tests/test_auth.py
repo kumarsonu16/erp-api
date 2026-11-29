@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from app.auth.models import RefreshToken, User
 from app.auth.ratelimit import InMemoryRateLimiter
-from app.auth.security import hash_password, verify_password
+from app.auth.security import create_access_token, hash_password, verify_password
 from app.auth.service import AuthError, create_user
 from app.common.time import now_utc
 from app.config import Settings
@@ -214,7 +214,8 @@ def test_expired_access_token_401(client, user):
 
 
 def test_deleted_user_token_401(client, user, db):
-    token = _login(client).json()["access_token"]
+    # Minted directly: a real login leaves an audit row, which pins the user.
+    token = create_access_token(user.id)
     db.query(RefreshToken).delete()
     db.delete(user)
     db.commit()
@@ -252,7 +253,7 @@ def test_parallel_logins_cannot_exceed_limit(client, user, monkeypatch):
 
     calls = []
 
-    def fake_login(db, email, password):
+    def fake_login(db, email, password, ip=None):
         calls.append(1)
         raise AuthError("Invalid email or password")
 
