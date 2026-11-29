@@ -1,4 +1,4 @@
-"""Seed RBAC and the initial superadmin. Idempotent.
+"""Seed RBAC, the chart of accounts and the initial superadmin. Idempotent.
 
 Usage: SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... uv run python scripts/seed.py
 """
@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy import select
 
+from app.accounting.seed import seed_chart_of_accounts
 from app.auth.models import User
 from app.auth.service import create_user, normalize_email
 from app.db import get_db
@@ -23,12 +24,13 @@ def main() -> None:
     db = next(get_db())
     try:
         seed_rbac(db)
+        seed_chart_of_accounts(db)
         email = os.environ.get("SEED_ADMIN_EMAIL", "").strip()
         password = os.environ.get("SEED_ADMIN_PASSWORD", "")
         if not email or not password:
             db.commit()
             print(
-                "RBAC seeded. SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set; "
+                "RBAC and chart of accounts seeded. SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set; "
                 "skipping superadmin."
             )
             return
@@ -40,7 +42,7 @@ def main() -> None:
         set_user_roles(db, user, [role.id])
         db.commit()
         print(
-            f"RBAC seeded. Superadmin {user.email} {'created' if created else 'exists'}."
+            f"RBAC and chart of accounts seeded. Superadmin {user.email} {'created' if created else 'exists'}."
         )
     finally:
         db.close()

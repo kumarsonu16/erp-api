@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.accounting.router import router as accounting_router
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(rbac_router)
     app.include_router(audit_router)
+    app.include_router(accounting_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
