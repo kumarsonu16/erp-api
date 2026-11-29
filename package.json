@@ -1,0 +1,10 @@
+{
+  "name": "erp-monorepo",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "dev:crm": "pnpm --filter crm dev",
+    "gen:api": "pnpm --filter @erp/api-client gen",
+    "test:crm": "pnpm --filter crm test"
+  }
+}

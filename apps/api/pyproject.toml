@@ -1,0 +1,30 @@
+[project]
+name = "erp-api"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "boto3>=1.44.13",
+    "celery[redis]>=5.7.0",
+    "fastapi[standard]>=0.165.0",
+    "psycopg[binary]>=3",
+    "puremagic>=2.3.0",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic>=2",
+    "pydantic-settings>=2.16.3",
+    "pyjwt>=2.15.1",
+    "redis>=8.2.0",
+    "sqlalchemy>=2",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "testcontainers[postgres]>=4.15.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

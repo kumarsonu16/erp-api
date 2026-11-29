@@ -6,3 +6,7 @@ __pycache__/
 .venv/
 .DS_Store
 .superpowers/
+dist/
+.pytest_cache/
+apps/api/var/
+.ruff_cache/
