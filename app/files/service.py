@@ -85,8 +85,6 @@ def save_upload(
     now = datetime.now(UTC)
     file_id = uuid.uuid4()
     key = f"{purpose}/{now:%Y}/{now:%m}/{file_id}{ALLOWED_TYPES[content_type]}"
-    (storage or get_storage()).put(key, data, content_type)
-
     row = StoredFile(
         id=file_id,
         key=key,
@@ -114,4 +112,7 @@ def save_upload(
         },
         ip=ip,
     )
+    # Blob goes last: if the put fails the exception propagates and the caller
+    # rolls back, leaving no row (and no orphan blob).
+    (storage or get_storage()).put(key, data, content_type)
     return row

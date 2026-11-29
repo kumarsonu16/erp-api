@@ -1,3 +1,4 @@
+import logging
 import uuid
 from enum import Enum
 from typing import Annotated
@@ -15,6 +16,7 @@ from app.files.service import FileError, save_upload
 from app.files.storage import LocalStorage, Storage, get_storage
 from app.rbac.deps import require
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/crm/files", tags=["files"])
 
 
@@ -65,8 +67,21 @@ def upload(
             ip=request.client.host if request.client else None,
         )
     except FileError as e:
+        db.rollback()
         raise HTTPException(e.status_code, str(e)) from e
-    db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    key = row.key
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:
+            storage.delete(key)
+        except Exception:
+            log.exception("failed to delete orphan blob %s", key)
+        raise
     return row
 
 
@@ -80,7 +95,7 @@ def download_url(
     row = _get_file(db, file_id)
     if isinstance(storage, LocalStorage):
         return {"url": f"/api/crm/files/{row.id}/content"}
-    return {"url": storage.presigned_url(row.key)}
+    return {"url": storage.presigned_url(row.key, content_type=row.content_type)}
 
 
 @router.get("/{file_id}/content")
@@ -91,11 +106,16 @@ def download_content(
     storage: Annotated[Storage, Depends(get_storage)],
 ) -> Response:
     row = _get_file(db, file_id)
+    try:
+        content = storage.get(row.key)
+    except FileNotFoundError as e:
+        raise HTTPException(404, "File content not found") from e
     return Response(
-        content=storage.get(row.key),
+        content=content,
         media_type=row.content_type,
         headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": "attachment",
+            "Cache-Control": "private, no-store",
         },
     )

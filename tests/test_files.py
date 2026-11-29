@@ -148,6 +148,7 @@ def test_url_and_content_local(fclient, admin):
     assert c.content == data
     assert c.headers["content-type"] == "application/pdf"
     assert c.headers["x-content-type-options"] == "nosniff"
+    assert c.headers["cache-control"] == "private, no-store"
     assert fclient.get(f"{URL}/{fid}/url", headers=admin).status_code == 200
 
 
@@ -183,6 +184,9 @@ class FakeS3:
 
         return {"Body": io.BytesIO(b"data")}
 
+    def delete_object(self, **kw):
+        self.calls.append(("delete", kw))
+
     def generate_presigned_url(self, op, Params, ExpiresIn):
         self.calls.append(("url", op, Params, ExpiresIn))
         return "https://signed.example/x"
@@ -203,8 +207,21 @@ def test_s3_storage_with_fake_client():
         },
     )
     assert s.get("k.pdf") == b"data"
-    assert s.presigned_url("k.pdf", 60) == "https://signed.example/x"
-    assert fake.calls[-1] == ("url", "get_object", {"Bucket": "b", "Key": "k.pdf"}, 60)
+    assert (
+        s.presigned_url("k.pdf", 60, content_type="application/pdf")
+        == "https://signed.example/x"
+    )
+    assert fake.calls[-1] == (
+        "url",
+        "get_object",
+        {
+            "Bucket": "b",
+            "Key": "k.pdf",
+            "ResponseContentDisposition": "attachment",
+            "ResponseContentType": "application/pdf",
+        },
+        60,
+    )
 
 
 def test_s3_storage_botocore_stubber():
@@ -258,3 +275,51 @@ def test_get_storage_local(monkeypatch, tmp_path):
 
 def test_app_creates():
     create_app()
+
+
+class BoomStorage(LocalStorage):
+    def put(self, key, data, content_type):
+        raise RuntimeError("storage down")
+
+
+def test_put_failure_leaves_no_row_or_audit(fclient, admin, db, tmp_path):
+    fclient.app.dependency_overrides[get_storage] = lambda: BoomStorage(tmp_path)
+    with pytest.raises(RuntimeError):
+        _up(fclient, admin, "a.pdf", (FIX / "sample.pdf").read_bytes())
+    assert db.scalar(select(StoredFile)) is None
+    assert db.scalar(select(AuditLog).where(AuditLog.action == "file.upload")) is None
+
+
+def test_commit_failure_deletes_blob(fclient, admin, db, storage, monkeypatch):
+    def boom():
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(db, "commit", boom)
+    with pytest.raises(RuntimeError):
+        _up(fclient, admin, "a.pdf", (FIX / "sample.pdf").read_bytes())
+    assert not [p for p in storage.root.rglob("*") if p.is_file()]
+    assert db.scalar(select(StoredFile)) is None
+
+
+def test_missing_blob_404(fclient, admin, db, storage):
+    fid = _up(fclient, admin, "a.pdf", (FIX / "sample.pdf").read_bytes()).json()["id"]
+    storage.delete(db.get(StoredFile, fid).key)
+    assert fclient.get(f"{URL}/{fid}/content", headers=admin).status_code == 404
+
+
+def test_s3_from_settings_requires_bucket_and_caches_client(monkeypatch):
+    import app.files.storage as st
+
+    monkeypatch.setattr(st, "get_settings", lambda: Settings())
+    with pytest.raises(RuntimeError, match="s3_bucket"):
+        S3Storage.from_settings()
+    cfg = Settings(
+        storage_backend="s3",
+        s3_endpoint="https://x.example",
+        s3_bucket="b",
+        s3_key="k",
+        s3_secret="s",
+        s3_region="r",
+    )
+    monkeypatch.setattr(st, "get_settings", lambda: cfg)
+    assert S3Storage.from_settings().client is S3Storage.from_settings().client

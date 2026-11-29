@@ -1,3 +1,5 @@
+import logging
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -9,7 +11,11 @@ class Storage(Protocol):
 
     def get(self, key: str) -> bytes: ...
 
-    def presigned_url(self, key: str, expires_s: int = 300) -> str: ...
+    def delete(self, key: str) -> None: ...
+
+    def presigned_url(
+        self, key: str, expires_s: int = 300, content_type: str | None = None
+    ) -> str: ...
 
 
 class LocalStorage:
@@ -32,11 +38,34 @@ class LocalStorage:
     def get(self, key: str) -> bytes:
         return self._path(key).read_bytes()
 
-    def presigned_url(self, key: str, expires_s: int = 300) -> str:
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
+
+    def presigned_url(
+        self, key: str, expires_s: int = 300, content_type: str | None = None
+    ) -> str:
         # Local files are not directly addressable; the API route
         # GET /api/crm/files/{id}/content streams them (the router builds that
         # URL since it knows the file id). Not usable standalone.
         raise NotImplementedError("LocalStorage has no presigned URLs")
+
+
+log = logging.getLogger(__name__)
+
+
+@lru_cache
+def _s3_client(
+    endpoint: str | None, region: str | None, key: str | None, secret: str | None
+) -> Any:
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name=region,
+        aws_access_key_id=key,
+        aws_secret_access_key=secret,
+    )
 
 
 class S3Storage:
@@ -48,17 +77,10 @@ class S3Storage:
 
     @classmethod
     def from_settings(cls) -> "S3Storage":
-        import boto3
-
         s = get_settings()
-        client = boto3.client(
-            "s3",
-            endpoint_url=s.s3_endpoint,
-            region_name=s.s3_region,
-            aws_access_key_id=s.s3_key,
-            aws_secret_access_key=s.s3_secret,
-        )
-        assert s.s3_bucket
+        if not s.s3_bucket:
+            raise RuntimeError("STORAGE_BACKEND=s3 but missing settings: s3_bucket")
+        client = _s3_client(s.s3_endpoint, s.s3_region, s.s3_key, s.s3_secret)
         return cls(client=client, bucket=s.s3_bucket)
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
@@ -71,13 +93,29 @@ class S3Storage:
         )
 
     def get(self, key: str) -> bytes:
-        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except Exception as e:
+            code = getattr(e, "response", {}).get("Error", {}).get("Code")
+            if code in ("NoSuchKey", "404"):
+                raise FileNotFoundError(key) from e
+            raise
 
-    def presigned_url(self, key: str, expires_s: int = 300) -> str:
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=key)
+
+    def presigned_url(
+        self, key: str, expires_s: int = 300, content_type: str | None = None
+    ) -> str:
+        params: dict[str, str] = {
+            "Bucket": self.bucket,
+            "Key": key,
+            "ResponseContentDisposition": "attachment",
+        }
+        if content_type:
+            params["ResponseContentType"] = content_type
         return self.client.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": self.bucket, "Key": key},
-            ExpiresIn=expires_s,
+            "get_object", Params=params, ExpiresIn=expires_s
         )
 
 
