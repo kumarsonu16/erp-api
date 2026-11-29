@@ -223,7 +223,7 @@ digital-ocean-tech/            (plain folder, not a repo)
     - Expense: `5000 Cost of Goods Sold`, `5100 Rent`, `5110 Salaries`, `5120 Electricity`, `5130 Internet`, `5140 Transportation`, `5150 Office Expenses`, `5160 Repairs`, `5170 Marketing`, `5190 Other Expenses`, `5200 Inventory Adjustments`
   - Routes: `GET /api/crm/accounts` (`accounts.view`), `GET /api/crm/journals/{id}` (`journals.view`). (Manual journal UI is out of R1a scope.)
 
-- [ ] **Step 1: Write failing tests:** `test_seed_creates_33_accounts_idempotently`; `test_balanced_journal_posts_with_number` (`JV/26-27/00001`); `test_unbalanced_rejected_and_nothing_written`; parametrised `test_invalid_lines_rejected` covering single line, zero total, negative debit, both sides, `Decimal("10.005")`, unknown code; `test_reverse_creates_mirror_entry`; `test_cannot_reverse_twice`; `test_db_check_blocks_both_sides` (raw insert violates CHECK); `test_post_journal_writes_audit`.
+- [ ] **Step 1: Write failing tests:** `test_seed_creates_32_accounts_idempotently`; `test_balanced_journal_posts_with_number` (`JV/26-27/00001`); `test_unbalanced_rejected_and_nothing_written`; parametrised `test_invalid_lines_rejected` covering single line, zero total, negative debit, both sides, `Decimal("10.005")`, unknown code; `test_reverse_creates_mirror_entry`; `test_cannot_reverse_twice`; `test_db_check_blocks_both_sides` (raw insert violates CHECK); `test_post_journal_writes_audit`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5: Commit** `feat(api): chart of accounts and balanced journal posting`.
 
