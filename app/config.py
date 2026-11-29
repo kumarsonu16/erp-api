@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-insecure-secret-change-me"
@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     s3_region: str | None = None
     max_upload_mb: int = 15
     environment: Literal["development", "staging", "production", "test"] = "development"
+
+    @field_validator(
+        "s3_endpoint", "s3_bucket", "s3_key", "s3_secret", "s3_region", mode="before"
+    )
+    @classmethod
+    def _empty_s3_is_none(cls, v: object) -> object:
+        return None if isinstance(v, str) and v.strip() == "" else v
 
     @model_validator(mode="after")
     def _check_security(self) -> "Settings":
