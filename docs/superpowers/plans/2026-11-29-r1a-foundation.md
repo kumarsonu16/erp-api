@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A working monorepo where a staff user can log in to the React CRM, see a permission-gated users screen, and where the backend provides the shared foundations every later module relies on: RBAC, audit log, document numbering, file storage, chart of accounts and balanced journal posting.
+**Goal:** Three sibling repos (`erp-api`, `erp-crm`, `erp-web`) where a staff user can log in to the React CRM, see a permission-gated users screen, and where the backend provides the shared foundations every later module relies on: RBAC, audit log, document numbering, file storage, chart of accounts and balanced journal posting.
 
-**Architecture:** FastAPI app (`apps/api`) organised by business module (`models / schemas / repository / service / router` per module); routers call services, services own transactions. Sync SQLAlchemy 2.0 on PostgreSQL via psycopg 3, Alembic migrations, Celery + Redis for background jobs. CRM (`apps/crm`) is a Vite React SPA consuming a TypeScript client generated from the API's OpenAPI schema (`packages/api-client`).
+**Architecture:** FastAPI app (repo `erp-api`, code at repo root) organised by business module (`models / schemas / repository / service / router` per module); routers call services, services own transactions. Sync SQLAlchemy 2.0 on PostgreSQL via psycopg 3, Alembic migrations, Celery + Redis for background jobs. CRM (repo `erp-crm`) is a Vite React SPA that generates its own TypeScript client from `erp-api/openapi.json` (committed in erp-api). `erp-web` (Next.js) is only initialised in R1a; it is built in R2. The three repos sit side by side under `digital-ocean-tech/`.
 
-**Tech Stack:** Python 3.12, uv, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, pydantic-settings, psycopg[binary] 3, PyJWT, pwdlib[argon2], boto3, python-magic, Celery 5, Redis 7, PostgreSQL 16, pytest, testcontainers; Node 22, pnpm 9, Vite, React 19, TypeScript, Tailwind v4, shadcn/ui, TanStack Query + Router, React Hook Form + Zod, openapi-typescript + openapi-fetch, Vitest; GitHub Actions; DigitalOcean App Platform.
+**Tech Stack:** Python 3.12, uv, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, pydantic-settings, psycopg[binary] 3, PyJWT, pwdlib[argon2], boto3, puremagic, Celery 5, Redis 7, PostgreSQL 16, pytest, testcontainers; Node 22, pnpm 9, Vite, React 19, TypeScript, Tailwind v4, shadcn/ui, TanStack Query + Router, React Hook Form + Zod, openapi-typescript + openapi-fetch, Vitest; GitHub Actions; DigitalOcean App Platform.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-platform-stack-design.md` (design) and `requirement.md` (master spec, esp. §13, §19, §21, §22 implementation rules).
 
@@ -14,7 +14,7 @@
 
 - UUID primary keys on every table (`uuid.uuid4` default, Postgres `UUID` type).
 - All timestamps `TIMESTAMP WITH TIME ZONE`, stored in UTC; business dates (document date, fiscal year) are computed in `Asia/Kolkata`.
-- Money is `NUMERIC(18,2)` / Python `Decimal`. Never `float` anywhere in money paths (lint: a test greps `apps/api/app` for `Float(`).
+- Money is `NUMERIC(18,2)` / Python `Decimal`. Never `float` anywhere in money paths (lint: a test greps `app` for `Float(`).
 - Fiscal year runs 1 April – 31 March, labelled `"2026-27"`.
 - Never delete posted financial records; corrections are reversal entries.
 - Secrets only via environment variables; `.env` is git-ignored, `.env.example` is committed.
@@ -36,40 +36,34 @@
 ## File Structure
 
 ```
-.gitignore  .env.example  docker-compose.yml  package.json  pnpm-workspace.yaml
-.github/workflows/ci.yml
-.do/app.yaml
-apps/api/
-  pyproject.toml  alembic.ini  Dockerfile
-  alembic/ (env.py, versions/)
-  scripts/export_openapi.py  scripts/seed.py
-  app/
-    main.py            # create_app(), router registration
-    config.py          # Settings (pydantic-settings)
-    db.py              # engine, SessionLocal, get_db
-    models_base.py     # Base, UUIDPk, Timestamps mixins
-    worker.py          # Celery app
-    common/time.py     # now_utc(), today_ist(), fiscal_year()
-    auth/   (models, schemas, security, service, router, deps)
-    rbac/   (models, permissions, service, router, seed)
-    audit/  (models, service, router)
-    numbering/ (models, service)
-    accounting/ (models, service, seed, router)
-    files/  (models, storage, service, router)
-  tests/ conftest.py + one test file per module
-packages/api-client/
-  package.json  openapi.json (generated)  src/schema.d.ts (generated)  src/index.ts
-apps/crm/
-  package.json vite.config.ts index.html components.json
-  src/ main.tsx  api.ts  auth/ (AuthProvider.tsx, LoginPage.tsx)  layout/AppShell.tsx  routes/ (users.tsx, dashboard.tsx)  lib/can.ts
+digital-ocean-tech/            (plain folder, not a repo)
+  erp-api/                     (git repo — backend; also holds requirement.md and docs/superpowers/)
+    .gitignore .env.example docker-compose.yml pyproject.toml uv.lock alembic.ini Dockerfile openapi.json
+    .github/workflows/ci.yml   .do/app.yaml
+    alembic/ (env.py, versions/)
+    scripts/export_openapi.py  scripts/seed.py
+    app/
+      main.py config.py db.py models_base.py models_registry.py worker.py
+      common/time.py
+      auth/ rbac/ audit/ numbering/ accounting/ files/   (models, schemas, service, router, …)
+    tests/ conftest.py + one test file per module
+  erp-crm/                     (git repo — React CRM)
+    package.json (pnpm, packageManager pnpm@9.15.9) vite.config.ts index.html components.json
+    .github/workflows/ci.yml   .do/app.yaml
+    src/ main.tsx
+         api/schema.d.ts (generated)  api/client.ts (createApiClient)
+         auth/ (AuthProvider.tsx, LoginPage.tsx)  layout/AppShell.tsx  routes/ (users.tsx, roles.tsx, dashboard.tsx)  lib/can.ts
+  erp-web/                     (git repo — Next.js website, R2; only `git init` + README in R1a)
 ```
 
 ---
 
 ### Task 1: Monorepo scaffold, local infra, API health endpoint
 
+> **Done (b7dfed4, d249229).** Later restructured into the three-repo layout (commit "chore: split into erp-api repo"): backend moved to the erp-api root, root package.json/pnpm-workspace removed, compose Postgres on host port 5434.
+
 **Files:**
-- Create: `package.json`, `pnpm-workspace.yaml`, `docker-compose.yml`, `.env.example`, `apps/api/pyproject.toml`, `apps/api/app/main.py`, `apps/api/app/config.py`, `apps/api/tests/test_health.py`
+- Create: `package.json`, `pnpm-workspace.yaml`, `docker-compose.yml`, `.env.example`, `apps/api/pyproject.toml`, `apps/api/app/main.py`, `apps/api/app/config.py`, `tests/test_health.py`
 - Modify: `.gitignore` (add `dist/`, `.pytest_cache/`, `apps/api/var/`)
 
 **Interfaces:**
@@ -78,7 +72,7 @@ apps/crm/
 - [ ] **Step 1:** `docker-compose.yml` with `postgres:16` (port 5432, db `erp`, user/pass `erp`) and `redis:7` (port 6379). `.env.example` lists every Settings field. Root `package.json` workspace scripts: `dev:crm`, `gen:api`, `test:crm`. `pnpm-workspace.yaml`: `apps/*`, `packages/*`.
 - [ ] **Step 2:** `uv init` in `apps/api`, add runtime + dev deps from Tech Stack (dev: pytest, httpx, testcontainers[postgres], ruff).
 - [ ] **Step 3: Write failing test** `test_health_returns_ok`: `TestClient(create_app()).get("/api/health")` → 200, `{"status": "ok"}`.
-- [ ] **Step 4:** Run `cd apps/api && uv run pytest tests/test_health.py -v` → FAIL (import error).
+- [ ] **Step 4:** Run `uv run pytest tests/test_health.py -v` → FAIL (import error).
 - [ ] **Step 5:** Implement `create_app()` with CORS from settings and `GET /api/health`.
 - [ ] **Step 6:** Run test → PASS. Run `docker compose up -d` → both containers healthy.
 - [ ] **Step 7: Commit** `chore: scaffold monorepo, local infra and API health check`.
@@ -250,57 +244,62 @@ apps/crm/
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5: Commit** `feat(api): validated file uploads with pluggable storage`.
 
-### Task 9: Generated TypeScript API client
+### Task 9: OpenAPI export (erp-api)
 
 **Files:**
-- Create: `apps/api/scripts/export_openapi.py`, `packages/api-client/{package.json,src/index.ts}`, generated `packages/api-client/openapi.json`, `packages/api-client/src/schema.d.ts`
+- Create: `scripts/export_openapi.py`, generated `openapi.json` (committed), `tests/test_openapi.py`
 
 **Interfaces:**
-- Produces: `createApiClient(opts: { baseUrl: string; getToken: () => string | null; onUnauthorized: () => Promise<string | null> }) => Client` (openapi-fetch client typed by `paths`), exported from `@erp/api-client`; middleware attaches `Authorization: Bearer`, sends `credentials: "include"`, and on a 401 calls `onUnauthorized` once then retries.
-- Root script `pnpm gen:api` = `cd apps/api && uv run python scripts/export_openapi.py ../../packages/api-client/openapi.json && pnpm --filter @erp/api-client exec openapi-typescript openapi.json -o src/schema.d.ts`.
+- Produces: `openapi.json` at the erp-api repo root — the contract erp-crm (Task 10) and erp-web (R2) generate their clients from. Script usage: `uv run python scripts/export_openapi.py openapi.json` writes `json.dumps(create_app().openapi(), indent=2, sort_keys=True) + "\n"`.
 
-- [ ] **Step 1:** Implement export script (`json.dumps(create_app().openapi(), indent=2, sort_keys=True)`).
-- [ ] **Step 2:** Run `pnpm gen:api` → `schema.d.ts` contains `"/api/crm/auth/login"`.
-- [ ] **Step 3: Vitest** `retries_once_on_401`: mocked fetch returns 401 then 200; `onUnauthorized` called once; second request carries the new token. Run `pnpm --filter @erp/api-client test` → FAIL, implement, → PASS.
-- [ ] **Step 4: Commit** `feat: generated typed API client`.
+- [ ] **Step 1: Write failing test** `test_committed_openapi_is_current`: the committed `openapi.json` equals the freshly generated schema (message on failure: "openapi.json is stale — run scripts/export_openapi.py"). Also assert it contains path `/api/crm/auth/login`.
+- [ ] **Step 2:** Run `uv run pytest tests/test_openapi.py -v` → FAIL (no script/file).
+- [ ] **Step 3:** Implement script, generate `openapi.json`.
+- [ ] **Step 4:** Run → PASS.
+- [ ] **Step 5: Commit** `feat(api): export committed OpenAPI contract`.
 
 ### Task 10: CRM app — login, app shell, users screen
 
 **Files:**
-- Create: `apps/crm/*` (Vite React TS template), `src/api.ts`, `src/auth/AuthProvider.tsx`, `src/auth/LoginPage.tsx`, `src/layout/AppShell.tsx`, `src/routes/{dashboard,users}.tsx`, `src/lib/can.ts`, tests `src/**/*.test.tsx`
+- Repo: `../erp-crm` (create it: `git init`, branch `main`, then work on branch `r1a-foundation`).
+- Create: Vite React TS template at the erp-crm root, `src/api/schema.d.ts` (generated), `src/api/client.ts`, `src/auth/AuthProvider.tsx`, `src/auth/LoginPage.tsx`, `src/layout/AppShell.tsx`, `src/routes/{dashboard,users}.tsx`, `src/lib/can.ts`, tests `src/**/*.test.tsx`
 
 **Interfaces:**
-- Consumes: `createApiClient`, `/api/crm/auth/*`, `/api/crm/users`, `/api/crm/roles`.
+- Consumes: `../erp-api/openapi.json` (Task 9), `/api/crm/auth/*`, `/api/crm/users`, `/api/crm/roles`.
 - Produces:
+  - Script `pnpm gen:api` = `openapi-typescript ${OPENAPI_PATH:-../erp-api/openapi.json} -o src/api/schema.d.ts`; generated file committed.
+  - `createApiClient(opts: { baseUrl: string; getToken: () => string | null; onUnauthorized: () => Promise<string | null> }) => Client` in `src/api/client.ts` (openapi-fetch typed by `paths`); middleware attaches `Authorization: Bearer`, sends `credentials: "include"`, and on a 401 calls `onUnauthorized` once then retries once.
   - `AuthProvider` holding access token **in memory only** (never localStorage); on boot calls `/auth/refresh` to restore session; exposes `useAuth(): { user, permissions: Set<string>, login(email, pw), logout() }`.
   - `can(permissions: Set<string>, code: string): boolean`; `<Can code="users.create">` component.
   - AppShell: collapsible sidebar (state persisted in localStorage), top bar with user menu + logout; sidebar items hidden when the user lacks `<module>.view`. R1a items: Dashboard, Users, Roles (Roles page lists roles read-only).
   - Users page: TanStack Table with search, sort, pagination; "New user" dialog (React Hook Form + Zod: email, full name, password ≥ 12 chars, roles multiselect) shown only with `users.create`; toast on success; activate/deactivate with confirmation dialog.
   - Visual direction: follow the `frontend-design` skill once for the CRM design tokens (calm, dense ERP UI; shadcn/ui), desktop-first.
 
-- [ ] **Step 1: Write failing Vitest + Testing Library tests:** `login_shows_error_on_401` ("Invalid email or password" visible); `sidebar_hides_users_without_permission`; `new_user_button_hidden_without_users_create`; `token_not_written_to_localStorage`.
-- [ ] **Step 2:** Run `pnpm --filter crm test` → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS; `pnpm --filter crm build` → no TS errors.
-- [ ] **Step 5: Manual check:** `docker compose up -d`, `uv run alembic upgrade head && uv run python scripts/seed.py`, `uv run fastapi dev app/main.py`, `pnpm dev:crm` → log in as seed admin, create a Sales Executive user, log in as them in a private window, confirm Users is hidden.
-- [ ] **Step 6: Commit** `feat(crm): login, app shell and users management`.
+- [ ] **Step 1: Write failing Vitest + Testing Library tests:** `retries_once_on_401` (mocked fetch 401 then 200; `onUnauthorized` called once; retry carries the new token); `login_shows_error_on_401` ("Invalid email or password" visible); `sidebar_hides_users_without_permission`; `new_user_button_hidden_without_users_create`; `token_not_written_to_localStorage`.
+- [ ] **Step 2:** Run `pnpm test` (in erp-crm) → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS; `pnpm build` → no TS errors.
+- [ ] **Step 5: Manual check:** `docker compose up -d`, `uv run alembic upgrade head && uv run python scripts/seed.py`, `uv run fastapi dev app/main.py` (in erp-api), `pnpm dev` (in erp-crm) → log in as seed admin, create a Sales Executive user, log in as them in a private window, confirm Users is hidden.
+- [ ] **Step 6: Commit** (in erp-crm) `feat(crm): login, app shell and users management`. Also `git init` `../erp-web` with a one-line README (`Customer website — Next.js, built in R2`) and commit it on `main`.
 
 ### Task 11: CI and deployment descriptor
 
 **Files:**
-- Create: `.github/workflows/ci.yml`, `apps/api/Dockerfile`, `.do/app.yaml`, `apps/api/tests/test_migrations.py`
+- Create: `.github/workflows/ci.yml`, `Dockerfile`, `.do/app.yaml`, `tests/test_migrations.py`
 
 **Interfaces:**
-- Produces: CI jobs `api` (uv sync, ruff check, pytest — testcontainers uses runner Docker) and `crm` (pnpm install, `pnpm gen:api` then `git diff --exit-code packages/api-client` to catch a stale client, Vitest, build). App spec: services `api` (Dockerfile, `/api/health` check, runs `alembic upgrade head` as a pre-deploy job), worker `worker` (`celery -A app.worker worker`), static site `crm`; managed Postgres 16 and Redis; env vars as secrets referencing `.env.example` names. Branch `main` → staging app, tag `v*` → production app.
+- Produces (erp-api): CI job (uv sync, ruff check, pytest incl. the stale-openapi test — testcontainers uses runner Docker); `.do/app.yaml` with service `api` (Dockerfile, `/api/health` check, `alembic upgrade head` as a pre-deploy job), worker `worker` (`celery -A app.worker worker`), managed Postgres 16 and Redis.
+- Produces (erp-crm): CI job (pnpm install, Vitest, build; `pnpm gen:api` uses `OPENAPI_PATH` pointing at a checkout of erp-api or its raw `openapi.json` URL, then `git diff --exit-code src/api` to catch a stale client); `.do/app.yaml` static site `crm` with `VITE_API_BASE_URL`.
+- Both: env vars as secrets referencing `.env.example` names. Branch `main` → staging app, tag `v*` → production app.
 
 - [ ] **Step 1: Write failing test** `test_migrations_up_down_up`: on a fresh container, `upgrade head` → `downgrade base` → `upgrade head` succeeds.
 - [ ] **Step 2:** Run → FAIL if any downgrade is missing; fix migrations → PASS.
-- [ ] **Step 3:** Add workflow + Dockerfile; `docker build apps/api` succeeds locally.
-- [ ] **Step 4:** Push to a GitHub repo (owner creates it) → CI green. Creating the DO apps with `doctl apps create --spec .do/app.yaml` is done by the owner with their account; it is not automated in this plan.
+- [ ] **Step 3:** Add workflows + Dockerfile; `docker build .` (in erp-api) succeeds locally.
+- [ ] **Step 4:** Push each repo to its GitHub repo (owner creates them) → CI green. Creating the DO apps with `doctl apps create --spec .do/app.yaml` is done by the owner with their account; it is not automated in this plan.
 - [ ] **Step 5: Commit** `ci: test pipeline, API image and App Platform spec`.
 
 ---
 
 ## Done when
 
-- `uv run pytest` and `pnpm -r test` pass locally and in CI.
+- `uv run pytest` (erp-api) and `pnpm test` (erp-crm) pass locally and in CI.
 - Seed admin can log in to the CRM, create users with roles, and permissions are enforced on both API (403) and UI (hidden).
 - `post_journal`, `next_number`, `save_upload`, `audit.record`, `require()` exist with the signatures above for R1b to build on.

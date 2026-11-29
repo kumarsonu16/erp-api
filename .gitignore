@@ -8,5 +8,5 @@ __pycache__/
 .superpowers/
 dist/
 .pytest_cache/
-apps/api/var/
+var/
 .ruff_cache/

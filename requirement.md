@@ -23,7 +23,7 @@ The system must be modular, scalable, secure, maintainable and suitable for a gr
 
 ## 2. APPLICATION ARCHITECTURE
 
-Create three independent applications inside one GitHub monorepo.
+Create three independent applications, each in its own GitHub repository (erp-api, erp-crm, erp-web). (Updated 2026-11-29; originally one monorepo.)
 
 ### Application A: Internal CRM Frontend
 

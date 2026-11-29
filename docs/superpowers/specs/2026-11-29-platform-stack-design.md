@@ -22,13 +22,13 @@
 Frontend: CRM as Vite React SPA (no SEO need behind login; Next.js unnecessary). Website stays Next.js (SEO/SSR).
 
 ## Decided stack
-- **apps/api** — Python 3.12, FastAPI, SQLAlchemy 2.0 (async or sync — builder's call, see below), Alembic, Pydantic v2, PostgreSQL 16, `Decimal`/`NUMERIC` for all money, UTC timestamps, UUID PKs.
+- **erp-api repo** — Python 3.12, FastAPI, SQLAlchemy 2.0 (async or sync — builder's call, see below), Alembic, Pydantic v2, PostgreSQL 16, `Decimal`/`NUMERIC` for all money, UTC timestamps, UUID PKs.
 - **Workers** — Celery + Redis (OCR, AI extraction, PDF, email, reminders). *Claude's call.*
 - **OCR** — PaddleOCR in a separate worker image behind `InvoiceExtractionProvider` (OCR provider + AI provider interfaces, env-selected: `INVOICE_OCR_PROVIDER`, `INVOICE_AI_PROVIDER`, `GEMINI_API_KEY`). Manual entry fallback.
-- **apps/crm** — React + TypeScript + Vite, TanStack Query/Table/Router, shadcn/ui, Tailwind, React Hook Form + Zod. Desktop-first.
-- **apps/web** — Next.js App Router + TypeScript + Tailwind (Release 2).
-- **packages/api-client** — TS client generated from FastAPI OpenAPI (e.g. openapi-typescript / orval), consumed by both frontends.
-- **Monorepo** — pnpm workspaces for TS apps; `uv` for Python. GitHub Actions CI/CD; dev/staging/prod.
+- **erp-crm repo** — React + TypeScript + Vite, TanStack Query/Table/Router, shadcn/ui, Tailwind, React Hook Form + Zod. Desktop-first.
+- **erp-web repo** — Next.js App Router + TypeScript + Tailwind (Release 2).
+- **API contract** — erp-api commits `openapi.json` (a test fails if stale); each frontend generates its own typed client from it with openapi-typescript.
+- **Repos (owner decision, 2026-11-29)** — three separate git repos side by side under `digital-ocean-tech/`: `erp-api` (uv; also holds requirement.md and docs), `erp-crm` (pnpm), `erp-web` (pnpm). Each has its own GitHub Actions CI/CD; dev/staging/prod.
 - **Infra (Claude's call)** — DO Managed PostgreSQL, DO Managed Redis/Valkey, DO Spaces (invoices, PDFs, images), App Platform (api, worker, ocr-worker, crm static, web) to start; move to Droplets/DOKS only if cost/scale demands.
 
 ## Backend architecture
@@ -49,7 +49,7 @@ Frontend: CRM as Vite React SPA (no SEO need behind login; Next.js unnecessary).
 - *Claude's calls from review:* serials captured at goods receipt (one row per unit, linked to purchase line); R1 is invoice-first purchasing (GRN against invoice, partial receipts supported, no GRNI account); purchase orders deferred.
 
 ## Revised release order (replaces spec §23 ordering)
-- **R1a Foundation (wk 1–2):** monorepo, CI, envs, auth, RBAC, audit, numbering, Spaces file storage, chart of accounts seed.
+- **R1a Foundation (wk 1–2):** three repos, CI, envs, auth, RBAC, audit, numbering, Spaces file storage, chart of accounts seed.
 - **R1b Masters + Inventory (wk 2–4):** vendors, customers, brands, categories, HSN/SAC (effective dates), warehouses, products (serialized + quantity), opening stock/balances; stock ledger with weighted average.
 - **R1c Purchase (wk 4–6):** manual purchase invoice + GRN (partial), vendor payable, payments; then AI upload pipeline (PaddleOCR + Gemini, verification UI, duplicate checks).
 - **R1d Sales + Accounts (wk 6–8):** quotation (PDF) → sales order w/ reservation → GST tax invoice (PDF) → payments + allocations; journals, customer/vendor ledgers, receivables/payables.
