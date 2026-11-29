@@ -258,9 +258,57 @@ def test_parallel_logins_cannot_exceed_limit(client, user, monkeypatch):
         raise AuthError("Invalid email or password")
 
     monkeypatch.setattr(auth_router.service, "login", fake_login)
+    # the test shares one DB session across threads; the audit write is covered elsewhere
+    monkeypatch.setattr(auth_router.service, "record_login_locked", lambda *a: None)
     with ThreadPoolExecutor(10) as ex:
         codes = list(
             ex.map(lambda _: _login(client, password="bad").status_code, range(10))
         )
     assert len(calls) == 5
     assert codes.count(429) == 5
+
+
+def _audit(db, action):
+    from sqlalchemy import select
+
+    from app.audit.models import AuditLog
+
+    return list(db.scalars(select(AuditLog).where(AuditLog.action == action)))
+
+
+def test_refresh_reuse_is_audited(client, user, db):
+    _login(client)
+    old = client.cookies.get("refresh_token")
+    assert client.post(REFRESH).status_code == 200
+    client.cookies.clear()
+    client.cookies.set("refresh_token", old, path="/api/crm/auth")
+    assert client.post(REFRESH).status_code == 401
+    [row] = _audit(db, "auth.refresh_reuse")
+    assert row.actor_id == user.id
+    fam = db.query(RefreshToken).first().family_id
+    assert row.after == {"family_id": str(fam)}
+
+
+def test_login_locked_is_audited_and_email_truncated(client, user, db):
+    for _ in range(5):
+        _login(client, password="bad")
+    assert _login(client).status_code == 429
+    [row] = _audit(db, "auth.login_locked")
+    assert row.actor_id is None
+    assert row.after == {"email": "a@x.com"}
+    long_email = "x" * 300 + "@x.com"
+    assert _login(client, email=long_email, password="bad").status_code == 401
+    failed = _audit(db, "auth.login_failed")
+    assert all(len(r.after["email"]) <= 100 for r in failed)
+
+
+def test_logout_is_audited_with_actor(client, user, db):
+    _login(client)
+    assert client.post("/api/crm/auth/logout").status_code == 204
+    [row] = _audit(db, "auth.logout")
+    assert row.actor_id == user.id
+
+
+def test_logout_without_known_cookie_writes_no_audit(client, db):
+    assert client.post("/api/crm/auth/logout").status_code == 204
+    assert _audit(db, "auth.logout") == []

@@ -34,6 +34,10 @@ def _set_cookie(response: Response, raw: str) -> None:
     )
 
 
+def _ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
 def _unauthorized(detail: str) -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, detail=detail)
 
@@ -49,7 +53,9 @@ def login(
     key = f"login:{service.normalize_email(body.email)}"
     # Reserve an attempt atomically before checking the password so parallel
     # requests cannot all slip under the limit.
+    ip = request.client.host if request.client else None
     if limiter.hit(key) > MAX_FAILURES:
+        service.record_login_locked(db, body.email, ip)
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed attempts. Try again later.",
@@ -60,7 +66,7 @@ def login(
             db,
             body.email,
             body.password,
-            ip=request.client.host if request.client else None,
+            ip=ip,
         )
     except service.AuthError as e:
         raise _unauthorized(str(e)) from None
@@ -71,6 +77,7 @@ def login(
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(
+    request: Request,
     response: Response,
     db: DbSession,
     refresh_token: Annotated[str | None, Cookie()] = None,
@@ -78,7 +85,7 @@ def refresh(
     if not refresh_token:
         raise _unauthorized(service.INVALID_SESSION)
     try:
-        access, raw = service.rotate_refresh(db, refresh_token)
+        access, raw = service.rotate_refresh(db, refresh_token, _ip(request))
     except service.AuthError as e:
         raise _unauthorized(str(e)) from None
     _set_cookie(response, raw)
@@ -87,12 +94,13 @@ def refresh(
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(
+    request: Request,
     response: Response,
     db: DbSession,
     refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> None:
     if refresh_token:
-        service.logout(db, refresh_token)
+        service.logout(db, refresh_token, _ip(request))
     response.delete_cookie(COOKIE, path=COOKIE_PATH)
 
 

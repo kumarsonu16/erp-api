@@ -26,6 +26,7 @@ class AuthError(Exception):
 
 INVALID_CREDENTIALS = "Invalid email or password"
 INVALID_SESSION = "Invalid or expired session"
+MAX_AUDIT_EMAIL = 100
 
 
 def normalize_email(email: str) -> str:
@@ -89,11 +90,25 @@ def _login_failed(db: Session, email: str, ip: str | None) -> AuthError:
         action="auth.login_failed",
         entity_type="user",
         entity_id=None,
-        after={"email": email},
+        after={"email": email[:MAX_AUDIT_EMAIL]},
         ip=ip,
     )
     db.commit()
     return AuthError(INVALID_CREDENTIALS)
+
+
+def record_login_locked(db: Session, email: str, ip: str | None = None) -> None:
+    """Audit a rate-limited login. Commits so the row survives the 429."""
+    record(
+        db,
+        actor=None,
+        action="auth.login_locked",
+        entity_type="user",
+        entity_id=None,
+        after={"email": normalize_email(email)[:MAX_AUDIT_EMAIL]},
+        ip=ip,
+    )
+    db.commit()
 
 
 def login(
@@ -120,7 +135,7 @@ def login(
     return create_access_token(user.id), raw
 
 
-def rotate_refresh(db: Session, raw: str) -> tuple[str, str]:
+def rotate_refresh(db: Session, raw: str, ip: str | None = None) -> tuple[str, str]:
     row = db.scalar(
         select(RefreshToken)
         .where(RefreshToken.token_hash == hash_refresh_token(raw))
@@ -131,6 +146,15 @@ def rotate_refresh(db: Session, raw: str) -> tuple[str, str]:
     if row.revoked_at is not None or row.replaced_by_id is not None:
         # Reuse of a spent token: assume theft, kill the whole family.
         _revoke_family(db, row.family_id)
+        record(
+            db,
+            actor=db.get(User, row.user_id),
+            action="auth.refresh_reuse",
+            entity_type="user",
+            entity_id=row.user_id,
+            after={"family_id": row.family_id},
+            ip=ip,
+        )
         db.commit()
         raise AuthError(INVALID_SESSION)
     user = db.get(User, row.user_id)
@@ -145,12 +169,20 @@ def rotate_refresh(db: Session, raw: str) -> tuple[str, str]:
     return create_access_token(row.user_id), new_raw
 
 
-def logout(db: Session, raw: str) -> None:
+def logout(db: Session, raw: str, ip: str | None = None) -> None:
     row = db.scalar(
         select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(raw))
     )
     if row is not None:
         _revoke_family(db, row.family_id)
+        record(
+            db,
+            actor=db.get(User, row.user_id),
+            action="auth.logout",
+            entity_type="user",
+            entity_id=row.user_id,
+            ip=ip,
+        )
         db.commit()
 
 

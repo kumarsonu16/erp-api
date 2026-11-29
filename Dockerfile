@@ -16,4 +16,4 @@ WORKDIR /app
 COPY --from=builder --chown=app:app /app /app
 USER app
 EXPOSE 8080
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]

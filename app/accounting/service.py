@@ -69,8 +69,9 @@ def _validate(
             select(Account).where(Account.code.in_(codes), Account.is_active.is_(True))
         )
     }
-    for code in sorted(codes - accounts.keys()):
-        raise ValueError(f"Unknown or inactive account code: {code}")
+    missing = sorted(codes - accounts.keys())
+    if missing:
+        raise ValueError(f"Unknown or inactive account codes: {', '.join(missing)}")
     total_debit = sum((d for d, _ in amounts), ZERO)
     total_credit = sum((c for _, c in amounts), ZERO)
     if total_debit != total_credit:
@@ -172,7 +173,10 @@ def reverse_journal(
 ) -> JournalEntry:
     """Post a mirror entry (debit/credit swapped) and link both ways."""
     orig = db.scalar(
-        select(JournalEntry).where(JournalEntry.id == entry_id).with_for_update()
+        select(JournalEntry)
+        .where(JournalEntry.id == entry_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if orig is None:
         raise ValueError(f"Journal entry {entry_id} not found")

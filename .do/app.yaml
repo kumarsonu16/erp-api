@@ -12,7 +12,19 @@
 name: erp-api
 region: blr
 
-# PRODUCTION: set `production: true` on both databases below (dedicated nodes).
+# SAME-SITE DOMAINS (required): the refresh cookie is SameSite=Strict, so the CRM
+# and the API must share a registrable domain (api.<domain> + crm.<domain>).
+# *.ondigitalocean.app is on the Public Suffix List, so the default URLs would
+# log users out on every reload.
+domains:
+  - domain: api.example.com  # REPLACE
+    type: PRIMARY
+
+# Postgres: `production: false` creates a dev database (fine for staging). For
+# production create a managed PG cluster first and reference it with
+# `production: true` + `cluster_name`.
+# Valkey cannot be an App Platform dev database: create a managed Valkey
+# cluster first and reference it below.
 databases:
   - name: erp-db
     engine: PG
@@ -21,7 +33,8 @@ databases:
   - name: erp-redis
     engine: VALKEY
     version: "8"
-    production: false
+    production: true
+    cluster_name: erp-valkey  # REPLACE: create this managed Valkey cluster first
 
 services:
   - name: api
@@ -37,6 +50,7 @@ services:
       http_path: /api/health
     routes:
       - path: /api
+        preserve_path_prefix: true
     envs: &envs
       - key: ENVIRONMENT
         value: staging
@@ -67,12 +81,12 @@ services:
         value: REPLACE_ME
       - key: S3_REGION
         value: blr1
+      # Set both in the console before the first deploy (password >= 12 chars);
+      # scripts/seed.py fails the PRE_DEPLOY job on invalid values.
       - key: SEED_ADMIN_EMAIL
         type: SECRET
-        value: REPLACE_ME
       - key: SEED_ADMIN_PASSWORD
         type: SECRET
-        value: REPLACE_ME
 
 workers:
   - name: worker

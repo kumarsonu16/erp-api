@@ -300,3 +300,113 @@ def test_journal_route(client, db):
     assert (
         client.get(f"/api/crm/journals/{uuid.uuid4()}", headers=hdr).status_code == 404
     )
+
+
+def _raw_entry(db, actor, number, reverses_id=None):
+    eid = uuid.uuid4()
+    db.execute(
+        text(
+            "INSERT INTO journal_entries (id, number, entry_date, narration, "
+            "reverses_id, posted_by_id) VALUES (:i, :n, :d, 'raw', :r, :u)"
+        ),
+        {"i": eid, "n": number, "d": DAY, "r": reverses_id, "u": actor.id},
+    )
+    return eid
+
+
+def _raw_line(db, entry_id, account_id, n, debit, credit):
+    db.execute(
+        text(
+            "INSERT INTO journal_lines (id, entry_id, line_no, account_id, debit, credit) "
+            "VALUES (:i, :e, :n, :a, :d, :c)"
+        ),
+        {
+            "i": uuid.uuid4(),
+            "e": entry_id,
+            "n": n,
+            "a": account_id,
+            "d": debit,
+            "c": credit,
+        },
+    )
+
+
+def test_db_rejects_unbalanced_entry_at_commit(db, actor):
+    acct = db.scalar(select(Account).where(Account.code == "1000")).id
+    with pytest.raises(DBAPIError, match="unbalanced"), db.begin_nested():
+        eid = _raw_entry(db, actor, "RAW-1")
+        _raw_line(db, eid, acct, 1, 10, 0)
+        _raw_line(db, eid, acct, 2, 0, 7)
+        # the trigger is deferred to commit; force the check inside the savepoint
+        db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+
+
+def test_db_rejects_entry_with_fewer_than_two_lines(db, actor):
+    acct = db.scalar(select(Account).where(Account.code == "1000")).id
+    with pytest.raises(DBAPIError, match="fewer than 2 lines"), db.begin_nested():
+        eid = _raw_entry(db, actor, "RAW-2")
+        _raw_line(db, eid, acct, 1, 10, 0)
+        db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+
+
+def test_db_accepts_balanced_raw_entry(db, actor):
+    acct = db.scalar(select(Account).where(Account.code == "1000")).id
+    eid = _raw_entry(db, actor, "RAW-3")
+    _raw_line(db, eid, acct, 1, 10, 0)
+    _raw_line(db, eid, acct, 2, 0, 10)
+    db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+
+
+@pytest.fixture
+def actor_committed(engine):
+    """A user and account committed for real (idempotent seed + unique email)."""
+    from sqlalchemy.orm import Session
+
+    with Session(engine) as s:
+        seed_rbac(s)
+        seed_chart_of_accounts(s)
+        u = create_user(s, f"c-{uuid.uuid4().hex[:8]}@x.com", "C", PW)
+        acct = s.scalar(select(Account).where(Account.code == "1000")).id
+        s.commit()
+        uid = u.id
+    yield acct, uid
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM users WHERE id = :i"), {"i": uid})
+
+
+def test_db_rejects_unbalanced_on_real_commit(engine, actor_committed):
+    """Real COMMIT on a committed connection fires the deferred trigger."""
+    acct, uid = actor_committed
+    with engine.connect() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO journal_entries (id, number, entry_date, narration, posted_by_id) "
+                "VALUES (:i, 'RAW-C1', :d, 'raw', :u)"
+            ),
+            {"i": (eid := uuid.uuid4()), "d": DAY, "u": uid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO journal_lines (id, entry_id, line_no, account_id, debit, credit) "
+                "VALUES (:i, :e, 1, :a, 10, 0)"
+            ),
+            {"i": uuid.uuid4(), "e": eid, "a": acct},
+        )
+        with pytest.raises(DBAPIError, match="fewer than 2 lines"):
+            conn.commit()
+
+
+def test_second_reversal_of_same_entry_violates_unique_index(db, actor):
+    orig = _post(db, actor)
+    _raw_entry(db, actor, "RAW-R1", reverses_id=orig.id)
+    with pytest.raises(IntegrityError), db.begin_nested():
+        _raw_entry(db, actor, "RAW-R2", reverses_id=orig.id)
+
+
+def test_unknown_account_codes_all_listed(db, actor):
+    with pytest.raises(ValueError, match="9998, 9999"):
+        _post(
+            db,
+            actor,
+            lines=[LineIn("9999", debit=D("1")), LineIn("9998", credit=D("1"))],
+        )
