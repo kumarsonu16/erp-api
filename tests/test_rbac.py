@@ -112,6 +112,9 @@ def test_create_user_duplicate_409_and_unknown_role_422(client, db, seeded):
         "role_ids": ["00000000-0000-0000-0000-000000000001"],
     }
     assert client.post(USERS, headers=hdr, json=bad).status_code == 422
+    from app.auth.models import User
+
+    assert db.scalar(select(User).where(User.email == "z@x.com")) is None
     short = {**base, "email": "z@x.com", "password": "short"}
     assert client.post(USERS, headers=hdr, json=short).status_code == 422
 
@@ -214,3 +217,110 @@ def test_require_rejects_unknown_code():
 
     with pytest.raises(ValueError):
         require("vendors.typo")
+
+
+def _patch(client, hdr, uid, **body):
+    return client.patch(f"{USERS}/{uid}", headers=hdr, json=body)
+
+
+def test_admin_cannot_assign_super_admin_role(client, db, seeded):
+    adm = _make(db, "adm@x.com", ["Admin"])
+    other = _make(db, "o@x.com", ["Employee"])
+    hdr = _hdr(client, "adm@x.com")
+    sa = str(_role(db, "Super Admin").id)
+    r = _patch(client, hdr, other.id, role_ids=[sa])
+    assert r.status_code == 403
+    assert r.json() == {"detail": "Cannot grant permissions you do not have"}
+    new = {"email": "n@x.com", "full_name": "N", "password": "x" * 12, "role_ids": [sa]}
+    assert client.post(USERS, headers=hdr, json=new).status_code == 403
+    assert _patch(client, hdr, adm.id, role_ids=[sa]).status_code == 400
+
+
+def test_cannot_change_own_roles(client, db, seeded):
+    root = _make(db, "root@x.com", ["Super Admin"], is_superadmin=True)
+    r = _patch(client, _hdr(client, "root@x.com"), root.id, role_ids=[])
+    assert r.status_code == 400
+
+
+def test_limited_role_cannot_assign_beyond_own_permissions(client, db, seeded):
+    role = Role(name="User Editor")
+    role.permissions = list(
+        db.scalars(select(Permission).where(Permission.code.in_(["users.edit"])))
+    )
+    db.add(role)
+    db.commit()
+    _make(db, "ed@x.com", ["User Editor"])
+    other = _make(db, "o@x.com", ["Employee"])
+    hdr = _hdr(client, "ed@x.com")
+    acc = str(_role(db, "Accountant").id)
+    assert _patch(client, hdr, other.id, role_ids=[acc]).status_code == 403
+    # a role fully within the actor's permissions is fine (none here): empty ok
+    assert _patch(client, hdr, other.id, role_ids=[]).status_code == 200
+
+
+def test_admin_cannot_add_roles_delete_to_admin_role(client, db, seeded):
+    _make(db, "adm@x.com", ["Admin"])
+    hdr = _hdr(client, "adm@x.com")
+    admin = _role(db, "Admin")
+    url = f"{ROLES}/{admin.id}/permissions"
+    r = client.put(url, headers=hdr, json={"codes": ["roles.delete"]})
+    assert r.status_code == 403
+
+
+def test_admin_cannot_grant_codes_they_lack_to_other_role(client, db, seeded):
+    _make(db, "adm@x.com", ["Admin"])
+    hdr = _hdr(client, "adm@x.com")
+    emp = _role(db, "Employee")
+    url = f"{ROLES}/{emp.id}/permissions"
+    assert (
+        client.put(url, headers=hdr, json={"codes": ["roles.delete"]}).status_code
+        == 403
+    )
+    assert (
+        client.put(url, headers=hdr, json={"codes": ["roles.edit"]}).status_code == 200
+    )
+
+
+def test_superadmin_can_edit_held_nonsuper_role(client, db, seeded):
+    _make(db, "root@x.com", ["Admin"], is_superadmin=True)
+    admin = _role(db, "Admin")
+    r = client.put(
+        f"{ROLES}/{admin.id}/permissions",
+        headers=_hdr(client, "root@x.com"),
+        json={"codes": ["roles.delete"]},
+    )
+    assert r.status_code == 200
+
+
+def test_admin_cannot_modify_or_deactivate_superadmin(client, db, seeded):
+    _make(db, "adm@x.com", ["Admin"])
+    root = _make(db, "root@x.com", ["Super Admin"], is_superadmin=True)
+    hdr = _hdr(client, "adm@x.com")
+    assert _patch(client, hdr, root.id, is_active=False).status_code == 403
+    assert _patch(client, hdr, root.id, full_name="x").status_code == 403
+
+
+def test_superadmin_deactivation_rules(client, db, seeded):
+    r1 = _make(db, "r1@x.com", ["Super Admin"], is_superadmin=True)
+    r2 = _make(db, "r2@x.com", ["Super Admin"], is_superadmin=True)
+    h1 = _hdr(client, "r1@x.com")
+    assert _patch(client, h1, r1.id, is_active=False).status_code == 400
+    assert _patch(client, h1, r2.id, is_active=False).status_code == 200
+    from app.rbac.service import active_superadmins_excluding
+
+    assert active_superadmins_excluding(db, r1.id) == 0
+    assert _patch(client, h1, r1.id, is_active=False).status_code == 400
+
+
+def test_seed_resyncs_super_admin_role_only(db, seeded):
+    sa = _role(db, "Super Admin")
+    emp = _role(db, "Employee")
+    sa.permissions = []
+    emp.permissions = []
+    db.commit()
+    seed_rbac(db)
+    db.commit()
+    db.refresh(sa)
+    db.refresh(emp)
+    assert {p.code for p in sa.permissions} == set(ALL_CODES)
+    assert emp.permissions == []

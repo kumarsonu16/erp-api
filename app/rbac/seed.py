@@ -69,5 +69,7 @@ def seed_rbac(db: Session) -> None:
             role = Role(name=name, is_system=True)
             db.add(role)
             role.permissions = [existing[c] for c in codes]
-        # Existing roles keep their (possibly admin-edited) grants.
+        elif name == "Super Admin":
+            role.permissions = [existing[c] for c in codes]
+        # Other existing roles keep their (possibly admin-edited) grants.
     db.flush()

@@ -38,6 +38,7 @@ def create_user(
     password: str,
     *,
     is_superadmin: bool = False,
+    commit: bool = True,
 ) -> User:
     user = User(
         email=normalize_email(email),
@@ -46,7 +47,10 @@ def create_user(
         is_superadmin=is_superadmin,
     )
     db.add(user)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return user
 
 

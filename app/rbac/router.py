@@ -1,5 +1,6 @@
 import uuid
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
@@ -12,6 +13,7 @@ from app.db import get_db
 from app.rbac import service
 from app.rbac.deps import require
 from app.rbac.models import Role
+from app.rbac.permissions import ALL_CODES
 from app.rbac.schemas import (
     RoleOut,
     RolePermissionsIn,
@@ -46,6 +48,13 @@ def _role_out(role: Role) -> RoleOut:
         is_system=role.is_system,
         permissions=[p.code for p in role.permissions],
     )
+
+
+def _guard(check: Callable[..., None], *args: Any) -> None:
+    try:
+        check(*args)
+    except service.Forbidden as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from None
 
 
 def _unknown_roles() -> HTTPException:
@@ -90,18 +99,22 @@ def list_users(
 def create_user(
     body: UserCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require("users.create"))],
+    actor: Annotated[User, Depends(require("users.create"))],
 ) -> UserOut:
     email = auth_service.normalize_email(body.email)
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
     try:
-        user = auth_service.create_user(db, email, body.full_name, body.password)
+        roles = service.load_roles(db, body.role_ids)
+    except service.UnknownRoles:
+        raise _unknown_roles() from None
+    _guard(service.check_can_assign, db, actor, roles)
+    try:
+        user = auth_service.create_user(
+            db, email, body.full_name, body.password, commit=False
+        )
         service.set_user_roles(db, user, body.role_ids)
         db.commit()
-    except service.UnknownRoles:
-        db.rollback()
-        raise _unknown_roles() from None
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -117,10 +130,34 @@ def update_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    if user.is_superadmin and not actor.is_superadmin:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only a superadmin can modify a superadmin"
+        )
     if body.is_active is False and user.id == actor.id:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "You cannot deactivate your own account"
         )
+    if (
+        body.is_active is False
+        and user.is_superadmin
+        and user.is_active
+        and service.active_superadmins_excluding(db, user.id) == 0
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Cannot deactivate the last active superadmin"
+        )
+    if body.role_ids is not None and user.id == actor.id:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "You cannot change your own roles"
+        )
+    roles = []
+    if body.role_ids is not None:
+        try:
+            roles = service.load_roles(db, body.role_ids)
+        except service.UnknownRoles:
+            raise _unknown_roles() from None
+        _guard(service.check_can_assign, db, actor, roles)
     if body.full_name is not None:
         user.full_name = body.full_name
     if body.is_active is not None:
@@ -128,11 +165,7 @@ def update_user(
         if not body.is_active:
             auth_service.revoke_user_sessions(db, user.id)
     if body.role_ids is not None:
-        try:
-            service.set_user_roles(db, user, body.role_ids)
-        except service.UnknownRoles:
-            db.rollback()
-            raise _unknown_roles() from None
+        service.set_user_roles(db, user, body.role_ids)
     db.commit()
     return _user_out(user, service.user_role_names(db, [user.id])[user.id])
 
@@ -149,7 +182,7 @@ def set_role_permissions(
     role_id: uuid.UUID,
     body: RolePermissionsIn,
     db: DbSession,
-    _: Annotated[User, Depends(require("roles.edit"))],
+    actor: Annotated[User, Depends(require("roles.edit"))],
 ) -> RoleOut:
     role = db.get(Role, role_id)
     if role is None:
@@ -158,6 +191,11 @@ def set_role_permissions(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Super Admin permissions cannot be edited"
         )
+    if not set(body.codes) <= set(ALL_CODES):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown permission code"
+        )
+    _guard(service.check_can_edit_role, db, actor, role, body.codes)
     try:
         service.set_role_permissions(db, role, body.codes)
     except service.UnknownPermissions:

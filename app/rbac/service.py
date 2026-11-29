@@ -17,6 +17,60 @@ class UnknownPermissions(Exception):
     pass
 
 
+class Forbidden(Exception):
+    """Actor lacks the authority for the requested grant; message is client-safe."""
+
+
+SUPER_ADMIN = "Super Admin"
+CANNOT_GRANT = "Cannot grant permissions you do not have"
+
+
+def load_roles(db: Session, role_ids: Sequence[uuid.UUID]) -> list[Role]:
+    ids = set(role_ids)
+    roles = list(db.scalars(select(Role).where(Role.id.in_(ids)))) if ids else []
+    if len(roles) != len(ids):
+        raise UnknownRoles
+    return roles
+
+
+def check_can_assign(db: Session, actor: User, roles: Sequence[Role]) -> None:
+    """Non-superadmins may only hand out roles within their own permissions."""
+    if actor.is_superadmin:
+        return
+    own = user_permissions(db, actor)
+    for role in roles:
+        if role.name == SUPER_ADMIN or not {p.code for p in role.permissions} <= own:
+            raise Forbidden(CANNOT_GRANT)
+
+
+def check_can_edit_role(
+    db: Session, actor: User, role: Role, codes: Sequence[str]
+) -> None:
+    if actor.is_superadmin:
+        return
+    held = db.scalar(
+        select(user_roles.c.role_id).where(
+            user_roles.c.user_id == actor.id, user_roles.c.role_id == role.id
+        )
+    )
+    if held is not None:
+        raise Forbidden("You cannot edit a role you hold")
+    if not set(codes) <= user_permissions(db, actor):
+        raise Forbidden(CANNOT_GRANT)
+
+
+def active_superadmins_excluding(db: Session, user_id: uuid.UUID) -> int:
+    return len(
+        db.scalars(
+            select(User.id).where(
+                User.is_superadmin.is_(True),
+                User.is_active.is_(True),
+                User.id != user_id,
+            )
+        ).all()
+    )
+
+
 def user_permissions(db: Session, user: User) -> set[str]:
     if user.is_superadmin:
         return set(ALL_CODES)
