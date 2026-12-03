@@ -5554,7 +5554,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Liveness plus storage reachability (\"ok\" | \"drive_disconnected\").\n\nOnly the Drive backend has a check (a cheap ``about.get``); any failure\nthere means uploads will not work, so it is reported as disconnected.",
+        "description": "Liveness plus storage reachability (\"ok\" | \"drive_disconnected\").\n\nDrive is probed with a cheap ``about.get`` (no retries, 3 s timeout),\ncached for 60 s; any probe failure is reported as disconnected.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {

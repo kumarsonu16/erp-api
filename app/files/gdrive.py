@@ -28,8 +28,10 @@ TOKEN_URI = "https://oauth2.googleapis.com/token"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 DRAFTS_PATH = ("Purchase Invoices", "Drafts")
 TIMEOUT_S = 30
+CHECK_TIMEOUT_S = 3
 RETRIES = 2
 BACKOFF_S = 0.5
+_FILE_FIELDS = "id,webViewLink,trashed"
 _ANYONE_READER = {"type": "anyone", "role": "reader"}
 _RETRY_REASONS = (b"rateLimitExceeded", b"userRateLimitExceeded")
 
@@ -82,12 +84,15 @@ class GoogleDriveStorage:
         *,
         today: Callable[[], date] = today_ist,
         folder_cache: dict[tuple[str, ...], str] | None = None,
+        check_http: Any = None,
     ) -> None:
         self.service = service
         self.root_folder_name = root_folder_name
         self._sleep = sleep
         self._today = today
         self._folders = folder_cache if folder_cache is not None else {}
+        # Transport with a short timeout for the health probe (None in tests).
+        self._check_http = check_http
 
     @classmethod
     def from_settings(cls, settings: "Settings | None" = None) -> "GoogleDriveStorage":
@@ -107,12 +112,33 @@ class GoogleDriveStorage:
             creds, http=httplib2.Http(timeout=TIMEOUT_S)
         )
         service = build("drive", "v3", http=http, cache_discovery=False)
-        return cls(service, s.gdrive_root_folder_name, folder_cache=_FOLDER_CACHE)
+        check_http = google_auth_httplib2.AuthorizedHttp(
+            creds, http=httplib2.Http(timeout=CHECK_TIMEOUT_S)
+        )
+        return cls(
+            service,
+            s.gdrive_root_folder_name,
+            folder_cache=_FOLDER_CACHE,
+            check_http=check_http,
+        )
 
     # --- plumbing -----------------------------------------------------------
 
-    def _exec(self, request: Any) -> Any:
-        """Execute with retries on 429/5xx; map auth failures to Disconnected."""
+    def _exec(
+        self,
+        request: Any,
+        *,
+        retries: int = RETRIES,
+        http: Any = None,
+        created_id: str | None = None,
+        created_fields: str = "id",
+    ) -> Any:
+        """Execute with retries on 429/5xx; map auth failures to Disconnected.
+
+        ``created_id``: the request creates a file with this pre-allocated id.
+        If a retry gets 409 (the first attempt succeeded but its response was
+        lost), the existing file is fetched instead, so creates are idempotent.
+        """
         from google.auth.exceptions import RefreshError, TransportError
         from googleapiclient.errors import HttpError
         from httplib2 import HttpLib2Error
@@ -120,28 +146,45 @@ class GoogleDriveStorage:
         attempt = 0
         while True:
             try:
-                return request.execute()
+                return request.execute(http=http) if http else request.execute()
             except RefreshError as e:
-                raise StorageDisconnected("Google Drive authorisation failed") from e
+                if not getattr(e, "retryable", False):
+                    raise StorageDisconnected(
+                        "Google Drive authorisation failed"
+                    ) from e
+                if attempt >= retries:
+                    raise StorageError("Google Drive token refresh failed") from e
             except HttpError as e:
                 status = int(getattr(e.resp, "status", 0) or 0)
                 if status == 401:
                     raise StorageDisconnected("Google Drive rejected the token") from e
+                if status == 409 and created_id and attempt > 0:
+                    return self._exec(
+                        self.service.files().get(
+                            fileId=created_id, fields=created_fields
+                        ),
+                        retries=retries,
+                    )
+                if status == 404:
+                    raise FileNotFoundError("Drive file not found") from e
                 content = e.content or b""
                 retryable = (
                     status == 429
                     or status >= 500
                     or (status == 403 and any(r in content for r in _RETRY_REASONS))
                 )
-                if status == 404:
-                    raise FileNotFoundError("Drive file not found") from e
-                if not retryable or attempt >= RETRIES:
+                if not retryable or attempt >= retries:
                     raise StorageError(f"Google Drive error {status}") from e
             except (TransportError, HttpLib2Error, OSError) as e:
-                if attempt >= RETRIES:
+                if attempt >= retries:
                     raise StorageError("Google Drive unreachable") from e
             self._sleep(BACKOFF_S * (2**attempt))
             attempt += 1
+
+    def _new_id(self) -> str:
+        """Pre-allocate a file id so a retried create cannot duplicate it."""
+        res = self._exec(self.service.files().generateIds(count=1, space="drive"))
+        return res["ids"][0]
 
     def _find(self, key: str, fields: str = "id") -> dict | None:
         q = f"appProperties has {{ key='erpKey' and value={_q(key)} }} and trashed=false"
@@ -187,15 +230,18 @@ class GoogleDriveStorage:
                 if found:
                     fid = found[0]["id"]
                 else:
+                    new_id = self._new_id()
                     fid = self._exec(
                         self.service.files().create(
                             body={
+                                "id": new_id,
                                 "name": name,
                                 "mimeType": FOLDER_MIME,
                                 "parents": [parent],
                             },
                             fields="id",
-                        )
+                        ),
+                        created_id=new_id,
                     )["id"]
                 self._folders[sub] = fid
                 parent = fid
@@ -206,13 +252,34 @@ class GoogleDriveStorage:
             for k in [k for k in self._folders if k[0] == self.root_folder_name]:
                 del self._folders[k]
 
-    def _with_folder(self, path: tuple[str, ...], fn: Callable[[str], Any]) -> Any:
-        """Run fn(folder_id); on 404 (stale cached folder) re-resolve once."""
+    def _with_folder(self, path: tuple[str, ...], fn: Callable[[str], dict]) -> dict:
+        """Run fn(folder_id) -> file resource (with ``id``, ``trashed``).
+
+        A cached folder can go stale: a permanently deleted one gives 404 (re-
+        resolve and run again); a trashed one makes the file come back
+        ``trashed: true`` (re-resolve, which skips trashed folders, and move
+        the file into the fresh folder).
+        """
+        folder_id = self._ensure_folder(path)
         try:
-            return fn(self._ensure_folder(path))
+            f = fn(folder_id)
         except FileNotFoundError:
             self._forget_folders()
-            return fn(self._ensure_folder(path))
+            folder_id = self._ensure_folder(path)
+            f = fn(folder_id)
+        if f.get("trashed"):
+            self._forget_folders()
+            fresh = self._ensure_folder(path)
+            moved = self._exec(
+                self.service.files().update(
+                    fileId=f["id"],
+                    addParents=fresh,
+                    removeParents=folder_id,
+                    fields=_FILE_FIELDS,
+                )
+            )
+            f = {**f, **moved}
+        return f
 
     def _share_or_trash(self, file_id: str) -> None:
         try:
@@ -248,41 +315,54 @@ class GoogleDriveStorage:
         name = self._draft_name(filename or key.rsplit("/", 1)[-1])
 
         def create(folder_id: str) -> dict:
+            new_id = self._new_id()
             media = MediaIoBaseUpload(
                 io.BytesIO(data), mimetype=content_type, resumable=False
             )
             return self._exec(
                 self.service.files().create(
                     body={
+                        "id": new_id,
                         "name": name,
                         "mimeType": content_type,
                         "parents": [folder_id],
                         "appProperties": {"erpKey": key},
                     },
                     media_body=media,
-                    fields="id,webViewLink",
-                )
+                    fields=_FILE_FIELDS,
+                ),
+                created_id=new_id,
+                created_fields=_FILE_FIELDS,
             )
 
         f = self._with_folder(DRAFTS_PATH, create)
         self._share_or_trash(f["id"])
         return PutResult(external_id=f["id"], web_url=f.get("webViewLink"))
 
-    def copy(self, src_key: str, dst_key: str) -> PutResult:
+    def copy(
+        self, src_key: str, dst_key: str, filename: str | None = None
+    ) -> PutResult:
+        """Copy into Drafts as ``<date>_<filename>`` (falls back to the
+        source's current Drive name when no filename is given)."""
         src = self._require(src_key, "id,name")
-        name = self._draft_name(src.get("name") or dst_key.rsplit("/", 1)[-1])
+        base = filename or src.get("name") or dst_key.rsplit("/", 1)[-1]
+        name = self._draft_name(base)
 
         def do_copy(folder_id: str) -> dict:
+            new_id = self._new_id()
             return self._exec(
                 self.service.files().copy(
                     fileId=src["id"],
                     body={
+                        "id": new_id,
                         "name": name,
                         "parents": [folder_id],
                         "appProperties": {"erpKey": dst_key},
                     },
-                    fields="id,webViewLink",
-                )
+                    fields=_FILE_FIELDS,
+                ),
+                created_id=new_id,
+                created_fields=_FILE_FIELDS,
             )
 
         f = self._with_folder(DRAFTS_PATH, do_copy)
@@ -293,15 +373,15 @@ class GoogleDriveStorage:
         f = self._require(key, "id,parents")
         old_parents = ",".join(f.get("parents") or [])
 
-        def move(folder_id: str) -> None:
+        def move(folder_id: str) -> dict:
             remove = ",".join(p for p in old_parents.split(",") if p and p != folder_id)
-            self._exec(
+            return self._exec(
                 self.service.files().update(
                     fileId=f["id"],
                     body={"name": _clean_name(name)},
                     addParents=folder_id,
                     removeParents=remove or None,
-                    fields="id",
+                    fields=_FILE_FIELDS,
                 )
             )
 
@@ -330,5 +410,10 @@ class GoogleDriveStorage:
         raise NotImplementedError("GoogleDriveStorage has no presigned URLs")
 
     def check(self) -> None:
-        """Cheap authenticated call; raises StorageDisconnected on auth failure."""
-        self._exec(self.service.about().get(fields="user"))
+        """Cheap, bounded authenticated call for health probes: no retries and
+        a short transport timeout. Raises StorageError/StorageDisconnected."""
+        self._exec(
+            self.service.about().get(fields="user"),
+            retries=0,
+            http=self._check_http,
+        )

@@ -30,7 +30,9 @@ class Storage(Protocol):
         only used by backends that show names to people (Google Drive)."""
         ...
 
-    def copy(self, src_key: str, dst_key: str) -> PutResult: ...
+    def copy(
+        self, src_key: str, dst_key: str, filename: str | None = None
+    ) -> PutResult: ...
 
     def relocate(self, key: str, folder_path: list[str], name: str) -> None: ...
 
@@ -63,7 +65,9 @@ class LocalStorage:
         p.write_bytes(data)
         return PutResult()
 
-    def copy(self, src_key: str, dst_key: str) -> PutResult:
+    def copy(
+        self, src_key: str, dst_key: str, filename: str | None = None
+    ) -> PutResult:
         src, dst = self._path(src_key), self._path(dst_key)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
@@ -132,7 +136,9 @@ class S3Storage:
         )
         return PutResult()
 
-    def copy(self, src_key: str, dst_key: str) -> PutResult:
+    def copy(
+        self, src_key: str, dst_key: str, filename: str | None = None
+    ) -> PutResult:
         self.client.copy_object(
             Bucket=self.bucket,
             Key=dst_key,

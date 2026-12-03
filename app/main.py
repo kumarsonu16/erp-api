@@ -1,4 +1,6 @@
 import logging
+import threading
+import time
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
@@ -9,7 +11,7 @@ from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.files.router import router as files_router
-from app.files.storage import Storage, StorageError, get_storage
+from app.files.storage import Storage, get_storage
 from app.inventory.router import products_router
 from app.inventory.router import router as inventory_router
 from app.purchases.router import router as purchases_router
@@ -17,6 +19,41 @@ from app.rbac.router import router as rbac_router
 from app.vendors.router import router as vendors_router
 
 log = logging.getLogger(__name__)
+
+# Health is polled by the platform; probe Drive at most once per TTL.
+STORAGE_STATUS_TTL_S = 60.0
+_storage_status: dict[str, float | str | None] = {"at": None, "value": None}
+_storage_status_lock = threading.Lock()
+_now = time.monotonic  # patched in tests
+
+
+def reset_storage_status_cache() -> None:
+    with _storage_status_lock:
+        _storage_status.update(at=None, value=None)
+
+
+def storage_status(storage: Storage) -> str:
+    """ "ok" | "drive_disconnected". Only backends with ``check()`` (Drive) are
+    probed; the probe is bounded (no retries, short timeout) and its result
+    is cached for STORAGE_STATUS_TTL_S seconds. Never raises."""
+    check = getattr(storage, "check", None)
+    if check is None:
+        return "ok"
+    now = _now()
+    with _storage_status_lock:
+        at, value = _storage_status["at"], _storage_status["value"]
+        fresh = isinstance(at, float) and now - at < STORAGE_STATUS_TTL_S
+        if fresh and isinstance(value, str):
+            return value
+    try:
+        check()
+        value = "ok"
+    except Exception:
+        log.warning("storage health check failed", exc_info=True)
+        value = "drive_disconnected"
+    with _storage_status_lock:
+        _storage_status.update(at=_now(), value=value)
+    return value
 
 
 def create_app() -> FastAPI:
@@ -44,17 +81,10 @@ def create_app() -> FastAPI:
     def health(storage: Annotated[Storage, Depends(get_storage)]) -> dict[str, str]:
         """Liveness plus storage reachability ("ok" | "drive_disconnected").
 
-        Only the Drive backend has a check (a cheap ``about.get``); any failure
-        there means uploads will not work, so it is reported as disconnected.
+        Drive is probed with a cheap ``about.get`` (no retries, 3 s timeout),
+        cached for 60 s; any probe failure is reported as disconnected.
         """
-        status = "ok"
-        check = getattr(storage, "check", None)
-        if check is not None:
-            try:
-                check()
-            except StorageError:
-                log.warning("storage health check failed", exc_info=True)
-                status = "drive_disconnected"
+        status = storage_status(storage)
         return {"status": "ok", "storage": status}
 
     return app
