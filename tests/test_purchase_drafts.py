@@ -414,3 +414,61 @@ def test_view_only_role(pclient, padmin, db, method, path, expected):
     hdr = _hdr(pclient, "viewer@x.com")
     r = _call(pclient, hdr, method, path, b["id"], b["data"])
     assert r.status_code == expected, r.text
+
+
+def _saved(out):
+    return out["has_corrections"], out["new_vendor"], out["line_new_product"]
+
+
+def test_fresh_draft_exposes_no_saved_overrides(pclient, padmin):
+    b = upload(pclient, padmin).json()
+    assert b["has_corrections"] is False
+    assert b["new_vendor"] is False
+    assert b["line_new_product"] == [False] * len(b["data"]["lines"])
+
+
+def test_saved_overrides_are_exposed_and_survive_retry(pclient, padmin, fake):
+    b = upload(pclient, padmin).json()
+    r = _put(
+        pclient, padmin, b["id"], b["data"], new_vendor=True, line_new_product=[True]
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["has_corrections"] is True
+    assert out["new_vendor"] is True
+    assert out["line_new_product"] == [True]
+    g = pclient.get(f"{URL}/{b['id']}", headers=padmin).json()
+    assert _saved(g) == (True, True, [True])
+    r = pclient.post(f"{URL}/{b['id']}/extract", headers=padmin)
+    assert r.status_code == 200, r.text
+    x = r.json()
+    assert _saved(x) == (True, True, [True])
+
+
+def test_plain_correction_sets_has_corrections_only(pclient, padmin):
+    b = upload(pclient, padmin).json()
+    out = _put(pclient, padmin, b["id"], b["data"]).json()
+    assert out["has_corrections"] is True
+    assert out["new_vendor"] is False
+    assert out["line_new_product"] == [False]
+
+
+def test_line_new_product_flags_padded_when_lengths_differ(pclient, padmin):
+    b = upload(pclient, padmin).json()
+    data = b["data"]
+    data["lines"] = data["lines"] + [dict(data["lines"][0], part_code="X-2")]
+    out = _put(
+        pclient, padmin, b["id"], data, line_product_ids=[None, None]
+    ).json()  # line_new_product omitted (None)
+    assert out["line_new_product"] == [False, False]
+
+
+def test_retry_discard_clears_saved_overrides(pclient, padmin, fake):
+    b = upload(pclient, padmin).json()
+    _put(pclient, padmin, b["id"], b["data"], new_vendor=True, line_new_product=[True])
+    x = pclient.post(
+        f"{URL}/{b['id']}/extract",
+        headers=padmin,
+        params={"discard_corrections": "true"},
+    ).json()
+    assert _saved(x) == (False, False, [False])

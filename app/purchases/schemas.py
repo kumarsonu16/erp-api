@@ -76,6 +76,10 @@ class DraftOut(BaseModel):
     errors: list[Issue]
     warnings: list[Issue]
     duplicate_of: str | None
+    # Saved admin state, so the review screen can restore it exactly.
+    has_corrections: bool
+    new_vendor: bool
+    line_new_product: list[bool]
 
 
 class PurchaseInvoiceRow(BaseModel):

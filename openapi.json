@@ -259,10 +259,21 @@
             "title": "File Id",
             "type": "string"
           },
+          "has_corrections": {
+            "title": "Has Corrections",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "line_new_product": {
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Line New Product",
+            "type": "array"
           },
           "lines": {
             "items": {
@@ -270,6 +281,10 @@
             },
             "title": "Lines",
             "type": "array"
+          },
+          "new_vendor": {
+            "title": "New Vendor",
+            "type": "boolean"
           },
           "number": {
             "anyOf": [
@@ -313,7 +328,10 @@
           "lines",
           "errors",
           "warnings",
-          "duplicate_of"
+          "duplicate_of",
+          "has_corrections",
+          "new_vendor",
+          "line_new_product"
         ],
         "title": "DraftOut",
         "type": "object"

@@ -363,7 +363,18 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         errors=errors,
         warnings=warnings,
         duplicate_of=dup.number if dup else None,
+        has_corrections=draft.corrected is not None,
+        new_vendor=bool((draft.corrected or {}).get("new_vendor")),
+        line_new_product=_saved_new_product_flags(draft, len(data.lines)),
     )
+
+
+def _saved_new_product_flags(draft: PurchaseInvoice, n: int) -> list[bool]:
+    """Saved "create new product" flags; all false unless one was saved per line."""
+    flags = (draft.corrected or {}).get("line_new_product") or []
+    if len(flags) != n:
+        return [False] * n
+    return [bool(f) for f in flags]
 
 
 # --- Confirm -----------------------------------------------------------------
