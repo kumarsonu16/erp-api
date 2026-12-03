@@ -249,6 +249,7 @@ def _vendor_suggestion(
                 name=v.name,
                 matched_by="chosen",
                 gstin_differs=bool(g) and v.gstin != g,
+                inactive=v.status == "inactive",
             )
     m = match_vendor(db, data.vendor_gstin, data.vendor_pan)
     if m.vendor is not None:
@@ -257,6 +258,7 @@ def _vendor_suggestion(
             name=m.vendor.name,
             matched_by=m.matched_by,
             gstin_differs=m.gstin_differs,
+            inactive=m.vendor.status == "inactive",
         )
     name = (data.vendor_name or "").strip()
     matches: list[NameMatch] = []

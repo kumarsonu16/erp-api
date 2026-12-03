@@ -54,6 +54,7 @@ class VendorSuggestion(BaseModel):
     name: str | None = None
     matched_by: Literal["gstin", "pan", "chosen"] | None = None
     gstin_differs: bool = False
+    inactive: bool = False
     name_matches: list[NameMatch] = []
 
 
