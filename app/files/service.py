@@ -114,5 +114,8 @@ def save_upload(
     )
     # Blob goes last: if the put fails the exception propagates and the caller
     # rolls back, leaving no row (and no orphan blob).
-    (storage or get_storage()).put(key, data, content_type)
+    result = (storage or get_storage()).put(key, data, content_type)
+    if result is not None:
+        row.external_id = result.external_id
+        row.web_url = result.web_url
     return row

@@ -45,8 +45,11 @@ class PurchaseInvoice(UUIDPk, Timestamps, Base):
     )
 
     number: Mapped[str | None] = mapped_column(String(30), unique=True)
-    file_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("stored_files.id"), nullable=False
+    file_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stored_files.id"), nullable=True
+    )
+    corrects_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_invoices.id"), index=True
     )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="draft", server_default="draft"

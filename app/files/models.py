@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, String, false
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,4 +28,9 @@ class StoredFile(UUIDPk, Timestamps, Base):
     purpose: Mapped[str] = mapped_column(String(30), nullable=False)
     uploaded_by_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    external_id: Mapped[str | None] = mapped_column(String(200))
+    web_url: Mapped[str | None] = mapped_column(String(500))
+    relocate_pending: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
     )

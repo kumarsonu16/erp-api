@@ -76,7 +76,7 @@ class DraftOut(BaseModel):
     id: uuid.UUID
     status: InvoiceStatus
     number: str | None
-    file_id: uuid.UUID
+    file_id: uuid.UUID | None
     data: InvoiceData
     extracted: ExtractedInvoice | None
     extraction_error: str | None

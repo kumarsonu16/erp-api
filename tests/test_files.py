@@ -268,7 +268,9 @@ def test_get_storage_local(monkeypatch, tmp_path):
     import app.files.storage as st
 
     monkeypatch.setattr(
-        st, "get_settings", lambda: Settings(local_storage_dir=str(tmp_path))
+        st,
+        "get_settings",
+        lambda: Settings(storage_backend="local", local_storage_dir=str(tmp_path)),
     )
     assert isinstance(get_storage(), LocalStorage)
 

@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 14
     cors_origins: list[str] = ["http://localhost:5173"]
-    storage_backend: Literal["local", "s3"] = "local"
+    storage_backend: Literal["local", "s3", "gdrive"] = "local"
     local_storage_dir: str = "var/uploads"
     s3_endpoint: str | None = None
     s3_bucket: str | None = None

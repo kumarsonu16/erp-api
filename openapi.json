@@ -306,9 +306,16 @@
             "title": "Extraction Error"
           },
           "file_id": {
-            "format": "uuid",
-            "title": "File Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
           },
           "has_corrections": {
             "title": "Has Corrections",

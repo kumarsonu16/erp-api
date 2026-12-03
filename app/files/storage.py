@@ -1,4 +1,6 @@
 import logging
+import shutil
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
@@ -6,8 +8,26 @@ from typing import Any, Protocol
 from app.config import get_settings
 
 
+class StorageError(Exception):
+    """A storage backend failed."""
+
+
+class StorageDisconnected(StorageError):
+    """The backend's credentials are missing, revoked or expired."""
+
+
+@dataclass
+class PutResult:
+    external_id: str | None = None
+    web_url: str | None = None
+
+
 class Storage(Protocol):
-    def put(self, key: str, data: bytes, content_type: str) -> None: ...
+    def put(self, key: str, data: bytes, content_type: str) -> PutResult: ...
+
+    def copy(self, src_key: str, dst_key: str) -> PutResult: ...
+
+    def relocate(self, key: str, folder_path: list[str], name: str) -> None: ...
 
     def get(self, key: str) -> bytes: ...
 
@@ -30,10 +50,20 @@ class LocalStorage:
             raise ValueError("storage key escapes the storage root")
         return p
 
-    def put(self, key: str, data: bytes, content_type: str) -> None:
+    def put(self, key: str, data: bytes, content_type: str) -> PutResult:
         p = self._path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
+        return PutResult()
+
+    def copy(self, src_key: str, dst_key: str) -> PutResult:
+        src, dst = self._path(src_key), self._path(dst_key)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        return PutResult()
+
+    def relocate(self, key: str, folder_path: list[str], name: str) -> None:
+        return None
 
     def get(self, key: str) -> bytes:
         return self._path(key).read_bytes()
@@ -83,7 +113,7 @@ class S3Storage:
         client = _s3_client(s.s3_endpoint, s.s3_region, s.s3_key, s.s3_secret)
         return cls(client=client, bucket=s.s3_bucket)
 
-    def put(self, key: str, data: bytes, content_type: str) -> None:
+    def put(self, key: str, data: bytes, content_type: str) -> PutResult:
         self.client.put_object(
             Bucket=self.bucket,
             Key=key,
@@ -91,6 +121,19 @@ class S3Storage:
             ContentType=content_type,
             ACL="private",
         )
+        return PutResult()
+
+    def copy(self, src_key: str, dst_key: str) -> PutResult:
+        self.client.copy_object(
+            Bucket=self.bucket,
+            Key=dst_key,
+            CopySource={"Bucket": self.bucket, "Key": src_key},
+            ACL="private",
+        )
+        return PutResult()
+
+    def relocate(self, key: str, folder_path: list[str], name: str) -> None:
+        return None
 
     def get(self, key: str) -> bytes:
         try:
@@ -129,4 +172,6 @@ def get_storage() -> Storage:
                 "STORAGE_BACKEND=s3 but missing settings: " + ", ".join(missing)
             )
         return S3Storage.from_settings()
+    if s.storage_backend == "gdrive":
+        raise NotImplementedError("STORAGE_BACKEND=gdrive is not wired yet")
     return LocalStorage(Path(s.local_storage_dir))
