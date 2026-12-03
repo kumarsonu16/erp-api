@@ -1,6 +1,7 @@
 """Manual purchase drafts, attaching a bill later, and Drive relocation on confirm."""
 
 import uuid
+from datetime import date
 
 import pytest
 from sqlalchemy import func, select
@@ -16,7 +17,9 @@ from app.files.storage import (
 )
 from app.inventory.models import StockMovement
 from app.invoice_ai.schema import to_invoice_data
+from app.purchases import service as purchase_service
 from app.purchases.models import PurchaseInvoice
+from app.purchases.service import confirmed_location
 from tests.purchase_fixtures import JPEG, URL, sample1, upload
 from tests.test_rbac import _hdr, _make, seeded  # noqa: F401
 
@@ -155,8 +158,57 @@ def test_attach_old_trash_failure_is_ignored(pclient, padmin, db, drive):
         raise StorageError("nope")
 
     drive.delete = boom
+    old_id = uuid.UUID(b["file_id"])
     r = _attach(pclient, padmin, b["id"], data=PNG, name="scan.png", ctype="image/png")
     assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["has_file"] is True
+    new_id = uuid.UUID(out["file_id"])
+    assert new_id != old_id
+    db.expire_all()
+    assert db.get(PurchaseInvoice, uuid.UUID(b["id"])).file_id == new_id
+    assert db.get(StoredFile, old_id) is None
+
+
+def test_attach_db_failure_trashes_new_file(pclient, padmin, db, drive, monkeypatch):
+    b = upload(pclient, padmin).json()
+    inv_id, old_id = uuid.UUID(b["id"]), uuid.UUID(b["file_id"])
+    old_key = db.get(StoredFile, old_id).key
+    real_record = purchase_service.record
+
+    def failing_record(*args, **kwargs):
+        if kwargs.get("action") == "purchase_invoice.file_attached":
+            raise RuntimeError("db write failed")
+        return real_record(*args, **kwargs)
+
+    # Fails after save_upload has stored the new blob, before the commit.
+    monkeypatch.setattr(purchase_service, "record", failing_record)
+    with pytest.raises(RuntimeError, match="db write failed"):
+        _attach(pclient, padmin, inv_id, data=PNG, name="scan.png", ctype="image/png")
+    assert len(drive.deleted) == 1
+    new_key = drive.deleted[0]
+    assert new_key != old_key
+    assert new_key.endswith(".png")
+    db.expire_all()
+    assert db.get(PurchaseInvoice, inv_id).file_id == old_id
+    assert db.get(StoredFile, old_id) is not None
+    assert db.scalar(select(func.count()).select_from(StoredFile)) == 1
+
+
+def test_confirmed_location_vendor_with_slash():
+    folders, name = confirmed_location(
+        date(2027, 2, 15), "A/B Traders", "PI/26-27/00007", "INV/9", ".pdf"
+    )
+    assert folders == ["Purchase Invoices", "2026-27", "02-February", "A/B Traders"]
+    assert name == "PI-26-27-00007 (INV-9).pdf"
+
+
+def test_confirmed_location_without_vendor_invoice_no():
+    folders, name = confirmed_location(
+        date(2026, 4, 1), "Digit", "PI/26-27/00001", None, ".jpg"
+    )
+    assert folders == ["Purchase Invoices", "2026-27", "04-April", "Digit"]
+    assert name == "PI-26-27-00001.jpg"
 
 
 def test_attach_on_confirmed_409(pclient, padmin, db, drive):
