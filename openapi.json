@@ -241,6 +241,39 @@
         "title": "CancelRequest",
         "type": "object"
       },
+      "CorrectOut": {
+        "properties": {
+          "cancelled": {
+            "$ref": "#/components/schemas/DraftOut"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/DraftOut"
+          }
+        },
+        "required": [
+          "cancelled",
+          "draft"
+        ],
+        "title": "CorrectOut",
+        "type": "object"
+      },
+      "CorrectRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CorrectRequest",
+        "type": "object"
+      },
       "DraftOut": {
         "properties": {
           "cancel_reason": {
@@ -276,6 +309,28 @@
               }
             ],
             "title": "Cancelled By Name"
+          },
+          "corrected_by_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By Number"
+          },
+          "corrects_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects Number"
           },
           "data": {
             "$ref": "#/components/schemas/InvoiceData-Output"
@@ -424,7 +479,9 @@
           "line_new_product",
           "cancelled_at",
           "cancelled_by_name",
-          "cancel_reason"
+          "cancel_reason",
+          "corrects_number",
+          "corrected_by_number"
         ],
         "title": "DraftOut",
         "type": "object"
@@ -4822,6 +4879,95 @@
           }
         },
         "summary": "Cancel Purchase Invoice",
+        "tags": [
+          "purchases"
+        ]
+      }
+    },
+    "/api/crm/purchase-invoices/{invoice_id}/cancel-and-correct": {
+      "post": {
+        "description": "Cancel a confirmed invoice and open a pre-filled draft (with a copy of\nits bill) to fix and confirm again.",
+        "operationId": "cancel_and_correct_invoice_api_crm_purchase_invoices__invoice_id__cancel_and_correct_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CorrectRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Not confirmed, or stock is lower than it added"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't save the bill to Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
+          }
+        },
+        "summary": "Cancel And Correct Invoice",
         "tags": [
           "purchases"
         ]

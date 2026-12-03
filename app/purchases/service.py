@@ -13,7 +13,7 @@ from app.audit.service import record
 from app.auth.models import User
 from app.common.time import fiscal_year
 from app.files.models import StoredFile
-from app.files.service import ALLOWED_TYPES, save_upload
+from app.files.service import ALLOWED_TYPES, new_file_key, save_upload
 from app.files.storage import Storage, get_storage
 from app.inventory.models import Product, StockMovement, Warehouse
 from app.inventory.service import (
@@ -500,7 +500,30 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         cancelled_at=draft.cancelled_at if cancelled else None,
         cancelled_by_name=cancelled_by.full_name if cancelled_by else None,
         cancel_reason=draft.cancel_reason if cancelled else None,
+        corrects_number=_corrects_number(db, draft),
+        corrected_by_number=_corrected_by_number(db, draft),
     )
+
+
+def _corrects_number(db: Session, inv: PurchaseInvoice) -> str | None:
+    if inv.corrects_id is None:
+        return None
+    return db.scalar(
+        select(PurchaseInvoice.number).where(PurchaseInvoice.id == inv.corrects_id)
+    )
+
+
+def _corrected_by_number(db: Session, inv: PurchaseInvoice) -> str | None:
+    """The newest invoice correcting this one: its number, or "Draft"."""
+    row = db.execute(
+        select(PurchaseInvoice.number)
+        .where(PurchaseInvoice.corrects_id == inv.id)
+        .order_by(PurchaseInvoice.created_at.desc(), PurchaseInvoice.id.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return row.number or "Draft"
 
 
 def _saved_new_product_flags(draft: PurchaseInvoice, n: int) -> list[bool]:
@@ -1088,6 +1111,59 @@ def delete_draft(
             log.exception("failed to delete blob %s of deleted draft", key)
 
 
+def _apply_cancel(
+    db: Session, inv: PurchaseInvoice, actor: User, reason: str | None
+) -> None:
+    """Reverse a confirmed invoice's stock and mark it cancelled; flushed, not
+    committed. Raises CancelBlocked when a balance would go below zero."""
+    receipts = db.scalars(
+        select(StockMovement)
+        .where(
+            StockMovement.purchase_invoice_id == inv.id,
+            StockMovement.type == "purchase_receipt",
+        )
+        # Fixed lock order across balances, so concurrent cancels sharing
+        # products cannot deadlock each other.
+        .order_by(StockMovement.product_id, StockMovement.warehouse_id)
+    ).all()
+    returned = []
+    for mv in receipts:
+        product = db.get(Product, mv.product_id)
+        warehouse = db.get(Warehouse, mv.warehouse_id)
+        assert product is not None and warehouse is not None
+        try:
+            remove_stock(
+                db,
+                actor=actor,
+                product=product,
+                warehouse=warehouse,
+                qty=mv.qty,
+                unit_cost=mv.unit_cost,
+                vendor_id=mv.vendor_id,
+                purchase_invoice_id=inv.id,
+            )
+        except InsufficientStock as e:
+            raise CancelBlocked(
+                f"Cannot cancel: stock for {e.product_name} "
+                "is lower than this invoice added"
+            ) from e
+        returned.append({"product_id": str(product.id), "qty": str(mv.qty)})
+    inv.status = "cancelled"
+    inv.cancelled_by = actor.id
+    inv.cancelled_at = datetime.now(UTC)
+    inv.cancel_reason = reason
+    record(
+        db,
+        actor=actor,
+        action="purchase_invoice.cancelled",
+        entity_type="purchase_invoice",
+        entity_id=inv.id,
+        before={"status": "confirmed", "number": inv.number},
+        after={"status": "cancelled", "reason": reason, "returned": returned},
+    )
+    db.flush()
+
+
 def cancel_invoice(
     db: Session, invoice_id: uuid.UUID, actor: User, reason: str | None
 ) -> PurchaseInvoice:
@@ -1105,55 +1181,133 @@ def cancel_invoice(
         db.rollback()
         raise DraftError("Only confirmed invoices can be cancelled", 409)
 
-    reason = _s(reason)
     try:
-        receipts = db.scalars(
-            select(StockMovement)
-            .where(
-                StockMovement.purchase_invoice_id == inv.id,
-                StockMovement.type == "purchase_receipt",
-            )
-            # Fixed lock order across balances, so concurrent cancels sharing
-            # products cannot deadlock each other.
-            .order_by(StockMovement.product_id, StockMovement.warehouse_id)
-        ).all()
-        returned = []
-        for mv in receipts:
-            product = db.get(Product, mv.product_id)
-            warehouse = db.get(Warehouse, mv.warehouse_id)
-            assert product is not None and warehouse is not None
-            try:
-                remove_stock(
-                    db,
-                    actor=actor,
-                    product=product,
-                    warehouse=warehouse,
-                    qty=mv.qty,
-                    unit_cost=mv.unit_cost,
-                    vendor_id=mv.vendor_id,
-                    purchase_invoice_id=inv.id,
-                )
-            except InsufficientStock as e:
-                raise CancelBlocked(
-                    f"Cannot cancel: stock for {e.product_name} "
-                    "is lower than this invoice added"
-                ) from e
-            returned.append({"product_id": str(product.id), "qty": str(mv.qty)})
-        inv.status = "cancelled"
-        inv.cancelled_by = actor.id
-        inv.cancelled_at = datetime.now(UTC)
-        inv.cancel_reason = reason
-        record(
-            db,
-            actor=actor,
-            action="purchase_invoice.cancelled",
-            entity_type="purchase_invoice",
-            entity_id=inv.id,
-            before={"status": "confirmed", "number": inv.number},
-            after={"status": "cancelled", "reason": reason, "returned": returned},
-        )
+        _apply_cancel(db, inv, actor, _s(reason))
         db.commit()
     except BaseException:
         db.rollback()
         raise
     return inv
+
+
+# --- Cancel & correct -------------------------------------------------------------
+
+NOT_CORRECTABLE = "Only confirmed invoices can be cancelled and corrected"
+
+
+def _booked_choices(db: Session, inv: PurchaseInvoice, data: InvoiceData) -> dict:
+    """`corrected` for a correction draft: the original's final data with the
+    vendor and each line's product it was booked against pinned as choices."""
+    booked = dict(
+        db.execute(
+            select(PurchaseInvoiceLine.line_no, PurchaseInvoiceLine.product_id).where(
+                PurchaseInvoiceLine.purchase_invoice_id == inv.id
+            )
+        ).all()
+    )
+    n = len(data.lines)
+    return DraftUpdate(
+        data=data,
+        vendor_id=inv.vendor_id,
+        line_product_ids=[booked.get(i + 1) for i in range(n)],
+        new_vendor=False,
+        line_new_product=[False] * n,
+    ).model_dump(mode="json")
+
+
+def cancel_and_correct(
+    db: Session,
+    invoice_id: uuid.UUID,
+    actor: User,
+    reason: str | None,
+    storage: Storage,
+) -> tuple[PurchaseInvoice, PurchaseInvoice]:
+    """Cancel a confirmed invoice and open a pre-filled draft correcting it.
+
+    The bill (if any) is copied first, outside the transaction: a copy failure
+    raises StorageError and nothing changes. Then one transaction cancels the
+    original (same checks as cancel_invoice) and inserts the draft with its own
+    stored_files row for the copy; if that fails the copy is deleted. Raises
+    DraftError(404/409), CancelBlocked, StorageError. Returns (cancelled, draft).
+    """
+    inv = db.get(PurchaseInvoice, invoice_id, populate_existing=True)
+    if inv is None:
+        db.rollback()
+        raise DraftError("Purchase invoice not found", 404)
+    if inv.status != "confirmed":
+        db.rollback()
+        raise DraftError(NOT_CORRECTABLE, 409)
+    src = db.get(StoredFile, inv.file_id) if inv.file_id is not None else None
+    copy_row: StoredFile | None = None
+    if src is not None:
+        file_id, key = new_file_key(src.purpose, src.content_type)
+        copy_row = StoredFile(
+            id=file_id,
+            key=key,
+            original_name=src.original_name,
+            content_type=src.content_type,
+            size_bytes=src.size_bytes,
+            sha256=src.sha256,
+            purpose=src.purpose,
+            uploaded_by_id=actor.id,
+        )
+        src_key, src_name = src.key, src.original_name
+        db.rollback()  # don't hold a transaction open across the storage call
+        result = storage.copy(src_key, key, filename=src_name)
+        copy_row.external_id = result.external_id
+        copy_row.web_url = result.web_url
+    else:
+        db.rollback()
+
+    try:
+        inv = _lock_invoice(db, invoice_id)
+        if inv.status != "confirmed":  # lost a race with another cancel
+            raise DraftError(NOT_CORRECTABLE, 409)
+        reason = _s(reason)
+        data = draft_data(inv)
+        corrected = _booked_choices(db, inv, data)
+        _apply_cancel(db, inv, actor, reason)
+        if copy_row is not None:
+            db.add(copy_row)
+            db.flush()
+            record(
+                db,
+                actor=actor,
+                action="file.copy",
+                entity_type="stored_file",
+                entity_id=copy_row.id,
+                before={"file_id": str(inv.file_id)},
+                after={"original_name": copy_row.original_name},
+            )
+        draft = PurchaseInvoice(
+            status="draft",
+            file_id=copy_row.id if copy_row is not None else None,
+            corrects_id=inv.id,
+            extracted=inv.extracted,
+            corrected=corrected,
+            created_by=actor.id,
+        )
+        db.add(draft)
+        db.flush()
+        record(
+            db,
+            actor=actor,
+            action="purchase_invoice.correction_created",
+            entity_type="purchase_invoice",
+            entity_id=draft.id,
+            after={
+                "corrects_id": str(inv.id),
+                "corrects_number": inv.number,
+                "file_id": str(draft.file_id) if draft.file_id else None,
+            },
+        )
+        db.commit()
+    except BaseException:
+        db.rollback()
+        if copy_row is not None:
+            try:
+                storage.delete(copy_row.key)
+            except Exception:
+                log.exception("failed to delete orphan copy %s", copy_row.key)
+        raise
+    return inv, draft

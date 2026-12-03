@@ -24,6 +24,8 @@ from app.invoice_ai.provider import InvoiceExtractionProvider, get_provider
 from app.purchases.models import PurchaseInvoice
 from app.purchases.schemas import (
     CancelRequest,
+    CorrectOut,
+    CorrectRequest,
     DraftOut,
     DraftUpdate,
     PurchaseInvoiceRow,
@@ -36,6 +38,7 @@ from app.purchases.service import (
     DuplicateInvoice,
     attach_file,
     build_draft_out,
+    cancel_and_correct,
     cancel_invoice,
     confirm_draft,
     create_draft,
@@ -229,6 +232,41 @@ def cancel_purchase_invoice(
     except CancelBlocked as e:
         raise HTTPException(409, str(e)) from e
     return build_draft_out(db, inv)
+
+
+@router.post(
+    "/{invoice_id}/cancel-and-correct",
+    response_model=CorrectOut,
+    responses={
+        404: {"description": "Not found"},
+        409: {"description": "Not confirmed, or stock is lower than it added"},
+        **STORAGE_ERROR_RESPONSES,
+    },
+)
+def cancel_and_correct_invoice(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("purchases.delete"))],
+    _: Annotated[User, Depends(require("invoice_ai.create"))],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[Storage, Depends(get_storage)],
+    body: Annotated[CorrectRequest | None, Body()] = None,
+) -> CorrectOut:
+    """Cancel a confirmed invoice and open a pre-filled draft (with a copy of
+    its bill) to fix and confirm again."""
+    try:
+        cancelled, draft = cancel_and_correct(
+            db, invoice_id, user, body.reason if body else None, storage
+        )
+    except DraftError as e:
+        raise HTTPException(e.status_code, str(e)) from e
+    except CancelBlocked as e:
+        raise HTTPException(409, str(e)) from e
+    except StorageError as e:
+        raise storage_http_error(e) from e
+    return CorrectOut(
+        cancelled=build_draft_out(db, cancelled),
+        draft=build_draft_out(db, draft),
+    )
 
 
 @router.delete(

@@ -96,6 +96,20 @@ class DraftOut(BaseModel):
     cancelled_at: datetime | None
     cancelled_by_name: str | None
     cancel_reason: str | None
+    # Cancel & correct links: the number of the invoice this draft/invoice
+    # corrects, and the newest invoice correcting this one (its number, or
+    # "Draft" while it is unconfirmed). Null when there is no such link.
+    corrects_number: str | None
+    corrected_by_number: str | None
+
+
+class CorrectRequest(BaseModel):
+    reason: str | None = None
+
+
+class CorrectOut(BaseModel):
+    cancelled: DraftOut
+    draft: DraftOut
 
 
 class PurchaseInvoiceRow(BaseModel):

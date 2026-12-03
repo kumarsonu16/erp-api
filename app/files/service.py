@@ -61,6 +61,14 @@ def scan(data: bytes) -> None:
     return None
 
 
+def new_file_key(purpose: str, content_type: str) -> tuple[uuid.UUID, str]:
+    """A fresh (file id, storage key) pair for a stored file."""
+    now = datetime.now(UTC)
+    file_id = uuid.uuid4()
+    ext = ALLOWED_TYPES.get(content_type, "")
+    return file_id, f"{purpose}/{now:%Y}/{now:%m}/{file_id}{ext}"
+
+
 def save_upload(
     db: Session,
     *,
@@ -82,9 +90,7 @@ def save_upload(
         raise UnsupportedFileType("Unsupported file type")
     scan(data)
 
-    now = datetime.now(UTC)
-    file_id = uuid.uuid4()
-    key = f"{purpose}/{now:%Y}/{now:%m}/{file_id}{ALLOWED_TYPES[content_type]}"
+    file_id, key = new_file_key(purpose, content_type)
     row = StoredFile(
         id=file_id,
         key=key,
