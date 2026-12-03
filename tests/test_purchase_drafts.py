@@ -1,6 +1,7 @@
 import uuid
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import func, select
 
 from app.inventory.models import Product, StockMovement
@@ -8,8 +9,9 @@ from app.inventory.service import create_product
 from app.invoice_ai.provider import ExtractionError
 from app.invoice_ai.schema import ExtractedInvoice, ExtractedLine
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
+from app.rbac.models import Permission, Role
 from app.vendors.models import Vendor
-from tests.purchase_fixtures import JPEG, URL, upload
+from tests.purchase_fixtures import JPEG, URL, sample1, upload
 from tests.test_rbac import _hdr, _make, seeded  # noqa: F401
 
 
@@ -261,3 +263,154 @@ def test_get_file_streams_bytes(pclient, padmin):
     assert r.status_code == 200
     assert r.content == JPEG
     assert r.headers["content-type"] == "image/jpeg"
+
+
+def _put(client, hdr, draft_id, data, **kw):
+    body = {"data": data, "vendor_id": None, "line_product_ids": [None]}
+    body.update(kw)
+    return client.put(f"{URL}/{draft_id}", headers=hdr, json=body)
+
+
+def test_retry_keeps_corrections_by_default(pclient, padmin, db, fake):
+    v = _vendor(db, name="Other", gstin=None, pan=None)
+    b = upload(pclient, padmin).json()
+    data = b["data"]
+    data["grand_total"] = "15105.00"
+    assert _put(pclient, padmin, b["id"], data, vendor_id=str(v.id)).status_code == 200
+    fake.result = sample1().model_copy(update={"grand_total": "15,999.00"})
+    r = pclient.post(f"{URL}/{b['id']}/extract", headers=padmin)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert Decimal(out["data"]["grand_total"]) == Decimal("15105.00")
+    assert out["vendor"]["matched_by"] == "chosen"
+    assert out["vendor"]["vendor_id"] == str(v.id)
+    assert out["extracted"]["grand_total"] == "15,999.00"
+
+
+def test_retry_discard_corrections(pclient, padmin, db, fake):
+    v = _vendor(db, name="Other", gstin=None, pan=None)
+    b = upload(pclient, padmin).json()
+    data = b["data"]
+    data["grand_total"] = "15105.00"
+    assert _put(pclient, padmin, b["id"], data, vendor_id=str(v.id)).status_code == 200
+    fake.result = sample1().model_copy(update={"grand_total": "15,999.00"})
+    r = pclient.post(
+        f"{URL}/{b['id']}/extract",
+        headers=padmin,
+        params={"discard_corrections": "true"},
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert Decimal(out["data"]["grand_total"]) == Decimal("15999.00")
+    assert out["extracted"]["grand_total"] == "15,999.00"
+    assert out["vendor"]["matched_by"] is None
+    assert out["vendor"]["vendor_id"] is None
+    row = db.get(PurchaseInvoice, uuid.UUID(b["id"]))
+    db.refresh(row)
+    assert row.corrected is None
+
+
+def test_override_auto_vendor_match_to_new(pclient, padmin, db):
+    _vendor(db)
+    b = upload(pclient, padmin).json()
+    assert b["vendor"]["matched_by"] == "gstin"
+    r = _put(pclient, padmin, b["id"], b["data"], new_vendor=True)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["vendor"]["vendor_id"] is None
+    assert out["vendor"]["matched_by"] is None
+    row = db.get(PurchaseInvoice, uuid.UUID(b["id"]))
+    db.refresh(row)
+    assert row.corrected["new_vendor"] is True
+    g = pclient.get(f"{URL}/{b['id']}", headers=padmin).json()
+    assert g["vendor"]["vendor_id"] is None
+
+
+def test_new_vendor_with_vendor_id_422(pclient, padmin, db):
+    v = _vendor(db)
+    b = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, b["id"], b["data"], new_vendor=True, vendor_id=str(v.id))
+    assert r.status_code == 422
+
+
+def test_override_part_code_match_to_new_product(pclient, padmin, db):
+    _chair(db)
+    b = upload(pclient, padmin).json()
+    assert b["lines"][0]["matched_by"] == "part_code"
+    r = _put(pclient, padmin, b["id"], b["data"], line_new_product=[True])
+    assert r.status_code == 200, r.text
+    line = r.json()["lines"][0]
+    assert line["product_id"] is None
+    assert line["matched_by"] is None
+    row = db.get(PurchaseInvoice, uuid.UUID(b["id"]))
+    db.refresh(row)
+    assert row.corrected["line_new_product"] == [True]
+
+
+def test_line_new_product_length_mismatch_422(pclient, padmin):
+    b = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, b["id"], b["data"], line_new_product=[True, False])
+    assert r.status_code == 422
+
+
+def test_line_new_product_with_product_id_422(pclient, padmin, db):
+    p = _chair(db)
+    b = upload(pclient, padmin).json()
+    r = _put(
+        pclient,
+        padmin,
+        b["id"],
+        b["data"],
+        line_product_ids=[str(p.id)],
+        line_new_product=[True],
+    )
+    assert r.status_code == 422
+
+
+def _call(client, hdr, method, path, draft_id, data):
+    url = URL + path.format(id=draft_id)
+    if method == "POST" and path == "":
+        return upload(client, hdr)
+    if method == "PUT":
+        body = {"data": data, "vendor_id": None, "line_product_ids": [None]}
+        return client.put(url, headers=hdr, json=body)
+    return client.request(method, url, headers=hdr)
+
+
+ROUTES = [
+    ("POST", ""),
+    ("GET", "/{id}"),
+    ("PUT", "/{id}"),
+    ("POST", "/{id}/extract"),
+    ("GET", "/{id}/file"),
+]
+
+
+@pytest.mark.parametrize("method,path", ROUTES)
+def test_employee_forbidden_on_all_routes(pclient, padmin, db, method, path):
+    b = upload(pclient, padmin).json()
+    _make(db, "emp2@x.com", ["Employee"])
+    hdr = _hdr(pclient, "emp2@x.com")
+    r = _call(pclient, hdr, method, path, b["id"], b["data"])
+    assert r.status_code == 403, r.text
+
+
+@pytest.mark.parametrize(
+    "method,path,expected",
+    [
+        ("GET", "/{id}", 200),
+        ("GET", "/{id}/file", 200),
+        ("PUT", "/{id}", 403),
+        ("POST", "/{id}/extract", 403),
+        ("POST", "", 403),
+    ],
+)
+def test_view_only_role(pclient, padmin, db, method, path, expected):
+    b = upload(pclient, padmin).json()
+    perm = db.scalar(select(Permission).where(Permission.code == "invoice_ai.view"))
+    db.add(Role(name="Invoice Viewer", permissions=[perm]))
+    db.commit()
+    _make(db, "viewer@x.com", ["Invoice Viewer"])
+    hdr = _hdr(pclient, "viewer@x.com")
+    r = _call(pclient, hdr, method, path, b["id"], b["data"])
+    assert r.status_code == expected, r.text

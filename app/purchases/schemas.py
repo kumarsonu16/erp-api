@@ -11,14 +11,34 @@ class DraftUpdate(BaseModel):
     data: InvoiceData
     vendor_id: uuid.UUID | None = None
     line_product_ids: list[uuid.UUID | None] = []
+    # Explicit "create new" overrides: beat any auto match (GSTIN/PAN, part code).
+    new_vendor: bool = False
+    line_new_product: list[bool] | None = None
 
     @model_validator(mode="after")
     def _choices_match_lines(self) -> Self:
-        if len(self.line_product_ids) != len(self.data.lines):
+        n = len(self.data.lines)
+        if len(self.line_product_ids) != n:
             raise ValueError(
                 "line_product_ids must have one entry per line "
-                f"({len(self.line_product_ids)} given, {len(self.data.lines)} lines)"
+                f"({len(self.line_product_ids)} given, {n} lines)"
             )
+        if self.new_vendor and self.vendor_id is not None:
+            raise ValueError("vendor_id must be null when new_vendor is true")
+        if self.line_new_product is not None:
+            if len(self.line_new_product) != n:
+                raise ValueError(
+                    "line_new_product must have one entry per line "
+                    f"({len(self.line_new_product)} given, {n} lines)"
+                )
+            for i, (new, pid) in enumerate(
+                zip(self.line_new_product, self.line_product_ids, strict=True)
+            ):
+                if new and pid is not None:
+                    raise ValueError(
+                        f"line_product_ids[{i}] must be null when "
+                        f"line_new_product[{i}] is true"
+                    )
         return self
 
 

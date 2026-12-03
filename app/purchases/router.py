@@ -96,10 +96,19 @@ def extract_invoice(
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[Storage, Depends(get_storage)],
     provider: Annotated[InvoiceExtractionProvider, Depends(get_provider)],
+    discard_corrections: bool = False,
 ) -> DraftOut:
+    """Retry extraction. Corrections are kept unless discard_corrections=true."""
     draft = _get(db, invoice_id)
     try:
-        rerun_extraction(db, draft, provider, actor=user, storage=storage)
+        rerun_extraction(
+            db,
+            draft,
+            provider,
+            actor=user,
+            storage=storage,
+            discard_corrections=discard_corrections,
+        )
     except DraftError as e:
         raise HTTPException(e.status_code, str(e)) from e
     return build_draft_out(db, draft)

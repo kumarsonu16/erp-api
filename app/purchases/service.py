@@ -130,9 +130,10 @@ def rerun_extraction(
     *,
     actor: User | None = None,
     storage: Storage | None = None,
+    discard_corrections: bool = False,
 ) -> PurchaseInvoice:
-    """Re-read the stored file. On success the new extraction replaces earlier
-    admin corrections (otherwise the retry would be invisible behind them)."""
+    """Re-read the stored file. A successful run always replaces `extracted`;
+    admin corrections are kept unless `discard_corrections` is true."""
     if draft.status != "draft":
         raise DraftConfirmed()
     f = db.get(StoredFile, draft.file_id)
@@ -152,7 +153,8 @@ def rerun_extraction(
         raise DraftConfirmed()
     if extracted is not None:
         draft.extracted = extracted
-        draft.corrected = None
+        if discard_corrections:
+            draft.corrected = None
     draft.extraction_error = error
     record(
         db,
@@ -160,7 +162,11 @@ def rerun_extraction(
         action="purchase_invoice.extracted",
         entity_type="purchase_invoice",
         entity_id=draft.id,
-        after={"ok": error is None, "error": error},
+        after={
+            "ok": error is None,
+            "error": error,
+            "discarded_corrections": discard_corrections and extracted is not None,
+        },
     )
     db.commit()
     return draft
@@ -206,7 +212,10 @@ def draft_data(draft: PurchaseInvoice) -> InvoiceData:
 def _vendor_suggestion(
     db: Session, draft: PurchaseInvoice, data: InvoiceData
 ) -> VendorSuggestion:
-    chosen_id = (draft.corrected or {}).get("vendor_id")
+    corrected = draft.corrected or {}
+    if corrected.get("new_vendor"):
+        return VendorSuggestion()  # admin chose "create new vendor"
+    chosen_id = corrected.get("vendor_id")
     if chosen_id:
         v = db.get(Vendor, uuid.UUID(chosen_id))
         if v is not None:
@@ -241,8 +250,12 @@ def _line_suggestions(
     db: Session, draft: PurchaseInvoice, data: InvoiceData
 ) -> list[LineSuggestion]:
     choices = (draft.corrected or {}).get("line_product_ids") or []
+    new_flags = (draft.corrected or {}).get("line_new_product") or []
     out: list[LineSuggestion] = []
     for i, ln in enumerate(data.lines):
+        if i < len(new_flags) and new_flags[i]:
+            out.append(LineSuggestion())  # admin chose "create new product"
+            continue
         pid = choices[i] if i < len(choices) else None
         p = db.get(Product, uuid.UUID(pid)) if pid else None
         if p is not None:

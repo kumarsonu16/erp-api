@@ -323,6 +323,20 @@
           "data": {
             "$ref": "#/components/schemas/InvoiceData-Input"
           },
+          "line_new_product": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line New Product"
+          },
           "line_product_ids": {
             "default": [],
             "items": {
@@ -338,6 +352,11 @@
             },
             "title": "Line Product Ids",
             "type": "array"
+          },
+          "new_vendor": {
+            "default": false,
+            "title": "New Vendor",
+            "type": "boolean"
           },
           "vendor_id": {
             "anyOf": [
@@ -3516,6 +3535,7 @@
     },
     "/api/crm/purchase-invoices/{invoice_id}/extract": {
       "post": {
+        "description": "Retry extraction. Corrections are kept unless discard_corrections=true.",
         "operationId": "extract_invoice_api_crm_purchase_invoices__invoice_id__extract_post",
         "parameters": [
           {
@@ -3526,6 +3546,16 @@
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "discard_corrections",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Discard Corrections",
+              "type": "boolean"
             }
           },
           {
