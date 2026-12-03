@@ -1,0 +1,434 @@
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+
+from sqlalchemy import func, select
+
+from app.audit.models import AuditLog
+from app.inventory.models import Product, StockBalance, StockMovement
+from app.inventory.service import create_product, main_warehouse
+from app.invoice_ai.schema import ExtractedLine
+from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
+from app.rbac.models import Permission, Role
+from app.vendors.models import Vendor
+from tests.purchase_fixtures import URL, sample1, upload
+from tests.test_rbac import _hdr, _make, seeded  # noqa: F401
+
+
+def _count(db, model):
+    return db.scalar(select(func.count()).select_from(model))
+
+
+def _confirm(client, hdr, draft_id):
+    return client.post(f"{URL}/{draft_id}/confirm", headers=hdr)
+
+
+def _put(client, hdr, draft_id, data, **kw):
+    body = {"data": data, "vendor_id": None, "line_product_ids": [None]}
+    body.update(kw)
+    return client.put(f"{URL}/{draft_id}", headers=hdr, json=body)
+
+
+def _balance(db, product_id):
+    wh = main_warehouse(db)
+    return db.scalar(
+        select(StockBalance).where(
+            StockBalance.product_id == product_id,
+            StockBalance.warehouse_id == wh.id,
+        )
+    )
+
+
+def _product(db, name, part_code):
+    p = create_product(
+        db,
+        actor=None,
+        name=name,
+        part_code=part_code,
+        hsn="94013900",
+        unit="Nos",
+        gst_rate=Decimal("18.00"),
+    )
+    db.commit()
+    return p
+
+
+def _second_invoice():
+    """Same vendor and part code as sample1; qty 2 @ 12,000."""
+    return sample1().model_copy(
+        update={
+            "invoice_number": "DCPL/10001/26-27",
+            "total_taxable": "24,000.00",
+            "total_cgst": "2,160.00",
+            "total_sgst": "2,160.00",
+            "grand_total": "28,320.00",
+            "lines": [
+                ExtractedLine(
+                    description="CORSAIR TC100 RELAXED FAB BLK/GREY CHAIR",
+                    part_code="CF-9010052-WW",
+                    hsn="94013900",
+                    quantity="2",
+                    unit="Nos",
+                    rate="12,000.00",
+                    taxable_value="24,000.00",
+                    cgst_pct="9",
+                    cgst_amount="2,160.00",
+                    sgst_pct="9",
+                    sgst_amount="2,160.00",
+                    total="28,320.00",
+                )
+            ],
+        }
+    )
+
+
+def test_confirm_creates_vendor_product_stock(pclient, padmin, db):
+    b = upload(pclient, padmin).json()
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["status"] == "confirmed"
+    assert out["number"] == "PI/26-27/00001"
+    assert out["errors"] == []
+
+    vendors = db.scalars(select(Vendor)).all()
+    assert len(vendors) == 1
+    assert vendors[0].gstin == "07AADCD9156G1ZJ"
+    assert vendors[0].pan == "AADCD9156G"
+    assert vendors[0].name == "Digit Computers Pvt Ltd"
+
+    products = db.scalars(select(Product)).all()
+    assert len(products) == 1
+    p = products[0]
+    assert p.part_code == "CF-9010052-WW"
+    assert p.gst_rate == Decimal("18.00")
+    assert p.name == "CORSAIR TC100 RELAXED FAB BLK/GREY CHAIR"
+
+    bal = _balance(db, p.id)
+    assert bal.on_hand == Decimal(1)
+    assert bal.avg_cost == Decimal("12800.0000")
+
+    inv = db.get(PurchaseInvoice, uuid.UUID(b["id"]))
+    assert inv.vendor_id == vendors[0].id
+    assert inv.vendor_invoice_no == "DCPL/09858/26-27"
+    assert inv.vendor_invoice_no_norm == "DCPL/09858/26-27"
+    assert inv.grand_total == Decimal("15104.00")
+    assert inv.taxable == Decimal("12800.00")
+    assert inv.cgst == Decimal("1152.00")
+    assert inv.confirmed_by is not None
+    assert inv.confirmed_at is not None
+
+    mv = db.scalars(select(StockMovement)).one()
+    assert mv.purchase_invoice_id == inv.id
+    assert mv.vendor_id == vendors[0].id
+    assert mv.qty == Decimal(1)
+    assert mv.unit_cost == Decimal("12800.0000")
+
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.purchase_invoice_id == inv.id
+    assert line.product_id == p.id
+    assert line.line_no == 1
+    assert line.taxable == Decimal("12800.00")
+
+    # Confirmed view shows the linked vendor and product.
+    assert out["vendor"]["vendor_id"] == str(vendors[0].id)
+    assert out["lines"][0]["product_id"] == str(p.id)
+
+
+def test_second_invoice_reuses_vendor_and_product(pclient, padmin, db, fake):
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    fake.result = _second_invoice()
+    second = upload(pclient, padmin).json()
+    r = _confirm(pclient, padmin, second["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["number"] == "PI/26-27/00002"
+    assert _count(db, Vendor) == 1
+    assert _count(db, Product) == 1
+    p = db.scalars(select(Product)).one()
+    bal = _balance(db, p.id)
+    assert bal.on_hand == Decimal(3)
+    assert bal.avg_cost == Decimal("12266.6667")
+
+
+def test_pan_match_reuses_vendor(pclient, padmin, db, fake):
+    v = Vendor(name="Digit Computers", gstin="07AADCD9156G1ZJ", pan="AADCD9156G")
+    db.add(v)
+    db.commit()
+    fake.result = sample1().model_copy(update={"vendor_gstin": "29AADCD9156G1ZK"})
+    b = upload(pclient, padmin).json()
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 200, r.text
+    assert _count(db, Vendor) == 1
+    assert db.get(PurchaseInvoice, uuid.UUID(b["id"])).vendor_id == v.id
+
+
+def test_admin_choice_overrides_match(pclient, padmin, db):
+    _product(db, "Corsair TC100", "CF-9010052-WW")
+    other = _product(db, "Other Chair", "OTHER-1")
+    b = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, b["id"], b["data"], line_product_ids=[str(other.id)])
+    assert r.status_code == 200, r.text
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 200, r.text
+    mv = db.scalars(select(StockMovement)).one()
+    assert mv.product_id == other.id
+    assert _balance(db, other.id).on_hand == Decimal(1)
+    assert _count(db, Product) == 2
+
+
+def test_admin_chosen_vendor_used(pclient, padmin, db):
+    v = Vendor(name="Chosen Vendor", gstin=None, pan=None)
+    db.add(v)
+    db.commit()
+    b = upload(pclient, padmin).json()
+    assert (
+        _put(pclient, padmin, b["id"], b["data"], vendor_id=str(v.id)).status_code
+        == 200
+    )
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    assert _count(db, Vendor) == 1
+    assert db.get(PurchaseInvoice, uuid.UUID(b["id"])).vendor_id == v.id
+
+
+def test_double_confirm_is_idempotent(pclient, padmin, db):
+    b = upload(pclient, padmin).json()
+    r1 = _confirm(pclient, padmin, b["id"])
+    r2 = _confirm(pclient, padmin, b["id"])
+    assert r1.status_code == 200, r1.text
+    assert r2.status_code == 200, r2.text
+    assert r1.json()["number"] == r2.json()["number"] == "PI/26-27/00001"
+    p = db.scalars(select(Product)).one()
+    assert _balance(db, p.id).on_hand == Decimal(1)
+    assert _count(db, StockMovement) == 1
+    assert _count(db, PurchaseInvoiceLine) == 1
+
+
+def test_duplicate_invoice_blocked(pclient, padmin, db):
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    second = upload(pclient, padmin).json()
+    assert second["duplicate_of"] == "PI/26-27/00001"
+    moves = _count(db, StockMovement)
+    lines = _count(db, PurchaseInvoiceLine)
+    r = _confirm(pclient, padmin, second["id"])
+    assert r.status_code == 409, r.text
+    assert r.json() == {"detail": "Duplicate of PI/26-27/00001"}
+    assert _count(db, StockMovement) == moves
+    assert _count(db, PurchaseInvoiceLine) == lines
+    row = db.get(PurchaseInvoice, uuid.UUID(second["id"]))
+    db.refresh(row)
+    assert row.status == "draft"
+    assert row.number is None
+
+
+def test_duplicate_check_normalises_invoice_number(pclient, padmin, db, fake):
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    fake.result = sample1().model_copy(update={"invoice_number": "dcpl/09858/26-27 "})
+    second = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, second["id"]).status_code == 409
+
+
+def test_duplicate_blocked_before_new_products_written(pclient, padmin, db, fake):
+    """409 rolls back everything: a new product on the duplicate is not kept."""
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    dup = sample1()
+    dup.lines[0].part_code = "BRAND-NEW-1"
+    fake.result = dup
+    second = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, second["id"]).status_code == 409
+    assert _count(db, Product) == 1
+
+
+def test_confirm_blocked_by_errors(pclient, padmin, db, fake):
+    fake.result = sample1().model_copy(update={"invoice_number": None})
+    b = upload(pclient, padmin).json()
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 422, r.text
+    codes = {e["code"] for e in r.json()["detail"]["errors"]}
+    assert "missing_invoice_number" in codes
+    assert _count(db, Vendor) == 0
+    assert _count(db, Product) == 0
+    assert _count(db, StockMovement) == 0
+    assert _count(db, PurchaseInvoiceLine) == 0
+    row = db.get(PurchaseInvoice, uuid.UUID(b["id"]))
+    db.refresh(row)
+    assert row.status == "draft"
+
+
+def test_new_vendor_with_existing_gstin_blocked(pclient, padmin, db):
+    v = Vendor(name="Digit Computers", gstin="07AADCD9156G1ZJ", pan="AADCD9156G")
+    db.add(v)
+    db.commit()
+    b = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, b["id"], b["data"], new_vendor=True)
+    assert r.status_code == 200, r.text
+    issue = next(e for e in r.json()["errors"] if e["code"] == "vendor_gstin_exists")
+    assert issue["field"] == "vendor_gstin"
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 422, r.text
+    assert "vendor_gstin_exists" in {e["code"] for e in r.json()["detail"]["errors"]}
+    assert _count(db, Vendor) == 1
+    assert _count(db, StockMovement) == 0
+
+
+def test_new_product_with_existing_part_code_blocked(pclient, padmin, db):
+    _product(db, "Corsair TC100", "CF-9010052-WW")
+    b = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, b["id"], b["data"], line_new_product=[True])
+    assert r.status_code == 200, r.text
+    issue = next(e for e in r.json()["errors"] if e["code"] == "part_code_exists")
+    assert issue["field"] == "lines[0].part_code"
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 422, r.text
+    assert "part_code_exists" in {e["code"] for e in r.json()["detail"]["errors"]}
+    assert _count(db, Product) == 1
+    assert _count(db, Vendor) == 0
+
+
+def test_new_vendor_and_product_forced_create(pclient, padmin, db, fake):
+    """Forced "create new" with no conflicting keys creates fresh rows."""
+    v = Vendor(name="Digit Computers", gstin=None, pan="AADCD9156G")
+    db.add(v)
+    db.commit()
+    _product(db, "Corsair TC100", "CF-9010052-WW")
+    x = sample1()
+    x.lines[0].part_code = None
+    fake.result = x
+    b = upload(pclient, padmin).json()
+    assert b["vendor"]["matched_by"] == "pan"
+    r = _put(
+        pclient, padmin, b["id"], b["data"], new_vendor=True, line_new_product=[True]
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["errors"] == []
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    assert _count(db, Vendor) == 2
+    assert _count(db, Product) == 2
+
+
+def test_unit_cost_without_taxable_value(pclient, padmin, db, fake):
+    x = sample1()
+    x.lines[0].quantity = "3"
+    x.lines[0].rate = "100.00"
+    x.lines[0].discount = "10.00"
+    x.lines[0].taxable_value = None
+    fake.result = x
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    mv = db.scalars(select(StockMovement)).one()
+    assert mv.unit_cost == Decimal("96.6667")  # (3 × 100 − 10) / 3
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.taxable == Decimal("290.00")
+
+
+def test_confirm_requires_purchases_create(pclient, padmin, db):
+    b = upload(pclient, padmin).json()
+    perms = db.scalars(
+        select(Permission).where(
+            Permission.code.in_(["invoice_ai.view", "invoice_ai.create"])
+        )
+    ).all()
+    db.add(Role(name="Invoice Clerk", permissions=list(perms)))
+    db.commit()
+    _make(db, "clerk@x.com", ["Invoice Clerk"])
+    hdr = _hdr(pclient, "clerk@x.com")
+    r = _confirm(pclient, hdr, b["id"])
+    assert r.status_code == 403
+    assert _count(db, StockMovement) == 0
+
+
+def test_confirm_missing_404(pclient, padmin):
+    assert _confirm(pclient, padmin, uuid.uuid4()).status_code == 404
+
+
+def test_confirm_writes_audit(pclient, padmin, db):
+    b = upload(pclient, padmin).json()
+    data = b["data"]
+    data["vendor_name"] = "Digit Computers Private Limited"
+    assert _put(pclient, padmin, b["id"], data).status_code == 200
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    a = db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "purchase_invoice.confirmed",
+            AuditLog.entity_id == uuid.UUID(b["id"]),
+        )
+    ).one()
+    assert a.before["vendor_name"] == "Digit Computers Pvt Ltd"
+    assert a.after["data"]["vendor_name"] == "Digit Computers Private Limited"
+    actions = set(db.scalars(select(AuditLog.action)))
+    assert {"vendor.created", "product.created"} <= actions
+    assert db.get(
+        Vendor, db.get(PurchaseInvoice, uuid.UUID(b["id"])).vendor_id
+    ).name == ("Digit Computers Private Limited")
+
+
+def test_list_purchase_invoices(pclient, padmin, db, fake):
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    # now() is the transaction start in tests; make the order unambiguous.
+    row = db.get(PurchaseInvoice, uuid.UUID(first["id"]))
+    row.created_at = row.created_at - timedelta(minutes=5)
+    db.commit()
+    fake.result = _second_invoice()
+    second = upload(pclient, padmin).json()
+    r = pclient.get(URL, headers=padmin)
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert [row["id"] for row in rows] == [second["id"], first["id"]]
+    c = rows[1]
+    assert c["number"] == "PI/26-27/00001"
+    assert c["status"] == "confirmed"
+    assert c["vendor_name"] == "Digit Computers Pvt Ltd"
+    assert c["vendor_invoice_no"] == "DCPL/09858/26-27"
+    assert c["invoice_date"] == "2026-11-02"
+    assert Decimal(c["grand_total"]) == Decimal("15104.00")
+    assert c["created_at"]
+    d = rows[0]
+    assert d["status"] == "draft"
+    assert d["number"] is None
+    assert d["vendor_name"] == "Digit Computers Pvt Ltd"
+    assert d["vendor_invoice_no"] == "DCPL/10001/26-27"
+    assert Decimal(d["grand_total"]) == Decimal("28320.00")
+
+
+def test_list_requires_purchases_view(pclient, db, seeded):  # noqa: F811
+    perm = db.scalar(select(Permission).where(Permission.code == "invoice_ai.view"))
+    db.add(Role(name="Invoice Viewer Only", permissions=[perm]))
+    db.commit()
+    _make(db, "iv@x.com", ["Invoice Viewer Only"])
+    assert pclient.get(URL, headers=_hdr(pclient, "iv@x.com")).status_code == 403
+
+
+def test_unique_race_returns_retry_409(pclient, padmin, db, monkeypatch):
+    """A lost unique-key race (e.g. two first receipts of one product) is a
+    retryable 409, never a 500, and nothing is kept."""
+    from sqlalchemy.exc import IntegrityError
+
+    import app.purchases.service as svc
+
+    def boom(*a, **kw):
+        raise IntegrityError("INSERT", {}, Exception('violates "uq_stock_balance"'))
+
+    monkeypatch.setattr(svc, "receive_stock", boom)
+    b = upload(pclient, padmin).json()
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 409, r.text
+    assert r.json() == {"detail": "Another confirmation is in progress, please retry"}
+    assert _count(db, Vendor) == 0
+    assert _count(db, Product) == 0
+    assert _count(db, PurchaseInvoiceLine) == 0
+
+
+def test_value_too_long_for_column_blocks(pclient, padmin, db, fake):
+    fake.result = sample1().model_copy(update={"vendor_state_code": "Delhi (07)"})
+    b = upload(pclient, padmin).json()
+    assert any(
+        e["code"] == "too_long" and e["field"] == "vendor_state_code"
+        for e in b["errors"]
+    )
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 422, r.text
+    assert _count(db, Vendor) == 0

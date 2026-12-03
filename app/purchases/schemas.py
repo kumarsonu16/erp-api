@@ -1,4 +1,6 @@
 import uuid
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal, Self
 
 from pydantic import BaseModel, model_validator
@@ -74,3 +76,14 @@ class DraftOut(BaseModel):
     errors: list[Issue]
     warnings: list[Issue]
     duplicate_of: str | None
+
+
+class PurchaseInvoiceRow(BaseModel):
+    id: uuid.UUID
+    number: str | None
+    status: Literal["draft", "confirmed"]
+    vendor_name: str | None
+    vendor_invoice_no: str | None
+    invoice_date: date | None
+    grand_total: Decimal | None
+    created_at: datetime

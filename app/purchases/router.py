@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -13,11 +13,16 @@ from app.files.service import FileError
 from app.files.storage import Storage, get_storage
 from app.invoice_ai.provider import InvoiceExtractionProvider, get_provider
 from app.purchases.models import PurchaseInvoice
-from app.purchases.schemas import DraftOut, DraftUpdate
+from app.purchases.schemas import DraftOut, DraftUpdate, PurchaseInvoiceRow
 from app.purchases.service import (
+    ConfirmBlocked,
+    ConfirmConflict,
     DraftError,
+    DuplicateInvoice,
     build_draft_out,
+    confirm_draft,
     create_draft,
+    list_invoices,
     rerun_extraction,
     update_draft,
 )
@@ -62,6 +67,42 @@ def upload_invoice(
     except Exception:
         db.rollback()
         raise
+    return build_draft_out(db, draft)
+
+
+@router.get("", response_model=list[PurchaseInvoiceRow])
+def list_purchase_invoices(
+    _: Annotated[User, Depends(require("purchases.view"))],
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[PurchaseInvoiceRow]:
+    """Purchase invoices (drafts and confirmed), newest first."""
+    return list_invoices(db, limit=limit, offset=offset)
+
+
+@router.post(
+    "/{invoice_id}/confirm",
+    response_model=DraftOut,
+    responses={
+        409: {"description": "Duplicate invoice, or a concurrent confirmation"},
+        422: {"description": "Blocking errors: {detail: {errors: [Issue]}}"},
+    },
+)
+def confirm_invoice(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("purchases.create"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> DraftOut:
+    """Book the invoice into vendors, products and stock. Idempotent."""
+    try:
+        draft = confirm_draft(db, invoice_id, user)
+    except DraftError as e:
+        raise HTTPException(e.status_code, str(e)) from e
+    except ConfirmBlocked as e:
+        raise HTTPException(422, {"errors": [i.model_dump() for i in e.issues]}) from e
+    except (DuplicateInvoice, ConfirmConflict) as e:
+        raise HTTPException(409, str(e)) from e
     return build_draft_out(db, draft)
 
 

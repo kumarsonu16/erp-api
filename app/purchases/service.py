@@ -1,8 +1,11 @@
 import logging
 import re
 import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import Column, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
@@ -11,21 +14,34 @@ from app.files.models import StoredFile
 from app.files.service import save_upload
 from app.files.storage import Storage, get_storage
 from app.inventory.models import Product
-from app.inventory.service import find_product_by_part_code
+from app.inventory.service import (
+    create_product,
+    find_product_by_part_code,
+    main_warehouse,
+    normalise_part_code,
+    receive_stock,
+)
 from app.invoice_ai.provider import ExtractionError, InvoiceExtractionProvider
-from app.invoice_ai.schema import ExtractedInvoice, InvoiceData, to_invoice_data
-from app.purchases.models import PurchaseInvoice
+from app.invoice_ai.schema import (
+    ExtractedInvoice,
+    InvoiceData,
+    InvoiceLine,
+    to_invoice_data,
+)
+from app.numbering.service import next_number
+from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.purchases.schemas import (
     DraftOut,
     DraftUpdate,
     LineSuggestion,
     NameMatch,
+    PurchaseInvoiceRow,
     VendorSuggestion,
 )
-from app.purchases.validation import validate
+from app.purchases.validation import Issue, line_taxable, validate
 from app.vendors.gstin import normalise_gstin
 from app.vendors.models import Vendor
-from app.vendors.service import match_vendor
+from app.vendors.service import create_vendor, match_vendor
 
 log = logging.getLogger(__name__)
 
@@ -297,10 +313,38 @@ def find_duplicate(
     return db.scalar(q.limit(1))
 
 
+def _confirmed_links(
+    db: Session, draft: PurchaseInvoice
+) -> tuple[VendorSuggestion, list[LineSuggestion]]:
+    """The vendor and products a confirmed invoice was actually booked against."""
+    v = db.get(Vendor, draft.vendor_id) if draft.vendor_id else None
+    vendor = (
+        VendorSuggestion(vendor_id=v.id, name=v.name, matched_by="chosen")
+        if v is not None
+        else VendorSuggestion()
+    )
+    rows = db.execute(
+        select(PurchaseInvoiceLine.product_id, Product.name)
+        .join(Product, Product.id == PurchaseInvoiceLine.product_id)
+        .where(PurchaseInvoiceLine.purchase_invoice_id == draft.id)
+        .order_by(PurchaseInvoiceLine.line_no)
+    ).all()
+    lines = [
+        LineSuggestion(product_id=pid, product_name=name, matched_by="chosen")
+        for pid, name in rows
+    ]
+    return vendor, lines
+
+
 def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
     data = draft_data(draft)
-    vendor = _vendor_suggestion(db, draft, data)
     errors, warnings = validate(data)
+    if draft.status == "confirmed":
+        vendor, lines = _confirmed_links(db, draft)
+    else:
+        vendor = _vendor_suggestion(db, draft, data)
+        lines = _line_suggestions(db, draft, data)
+        errors += _confirm_issues(db, draft, data, vendor, lines)
     dup = find_duplicate(db, vendor.vendor_id, data.invoice_number, exclude_id=draft.id)
     return DraftOut(
         id=draft.id,
@@ -315,8 +359,402 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         ),
         extraction_error=draft.extraction_error,
         vendor=vendor,
-        lines=_line_suggestions(db, draft, data),
+        lines=lines,
         errors=errors,
         warnings=warnings,
         duplicate_of=dup.number if dup else None,
     )
+
+
+# --- Confirm -----------------------------------------------------------------
+
+DUPLICATE_INDEX = "uq_purchase_invoices_vendor_invoice_no"
+RETRY_MESSAGE = "Another confirmation is in progress, please retry"
+_COST_Q = Decimal("0.0001")
+_MONEY_Q = Decimal("0.01")
+_QTY_Q = Decimal("0.001")
+
+
+class ConfirmBlocked(Exception):
+    """Blocking issues prevent confirmation (HTTP 422)."""
+
+    def __init__(self, issues: list[Issue]) -> None:
+        super().__init__("Invoice has blocking errors")
+        self.issues = issues
+
+
+class DuplicateInvoice(Exception):
+    """Same vendor + invoice number is already confirmed (HTTP 409)."""
+
+    def __init__(self, existing_number: str) -> None:
+        super().__init__(f"Duplicate of {existing_number}")
+        self.existing_number = existing_number
+
+
+class ConfirmConflict(Exception):
+    """A concurrent transaction won a unique-key race; safe to retry (HTTP 409)."""
+
+    def __init__(self) -> None:
+        super().__init__(RETRY_MESSAGE)
+
+
+def _s(v: str | None) -> str | None:
+    """Stripped string, or None when blank."""
+    return (v or "").strip() or None
+
+
+def _qty(ln: InvoiceLine) -> Decimal:
+    return (ln.quantity or Decimal(0)).quantize(_QTY_Q)
+
+
+def _taxable(ln: InvoiceLine) -> Decimal:
+    t = line_taxable(ln)
+    return (t if t is not None else Decimal(0)).quantize(_MONEY_Q)
+
+
+def _gst_rate(ln: InvoiceLine) -> Decimal:
+    split = (ln.cgst_pct or Decimal(0)) + (ln.sgst_pct or Decimal(0))
+    return (split or ln.igst_pct or Decimal(0)).quantize(_MONEY_Q)
+
+
+def _product_name(ln: InvoiceLine, i: int) -> str:
+    return _s(ln.description) or normalise_part_code(ln.part_code) or f"Item {i + 1}"
+
+
+def _new_product_flags(draft: PurchaseInvoice, n: int) -> list[bool]:
+    flags = (draft.corrected or {}).get("line_new_product") or []
+    return [bool(flags[i]) if i < len(flags) else False for i in range(n)]
+
+
+def _too_long(field: str, value: str | None, column: Column) -> Issue | None:
+    limit = column.type.length
+    if value is None or limit is None or len(value) <= limit:
+        return None
+    return Issue(
+        code="too_long",
+        field=field,
+        message=f"{field} is longer than {limit} characters",
+    )
+
+
+def _confirm_issues(
+    db: Session,
+    draft: PurchaseInvoice,
+    data: InvoiceData,
+    vendor: VendorSuggestion,
+    lines: list[LineSuggestion],
+) -> list[Issue]:
+    """Blocking issues that need the database or the column limits: a forced new
+    vendor/product clashing with an existing key, or values that would not fit.
+    Shown on the review screen and enforced by confirm, so confirm never fails
+    with a raw IntegrityError/DataError for these."""
+    out: list[Issue] = []
+
+    def check(issue: Issue | None) -> None:
+        if issue is not None:
+            out.append(issue)
+
+    inv, line_t, vt, pt = (
+        PurchaseInvoice.__table__.c,
+        PurchaseInvoiceLine.__table__.c,
+        Vendor.__table__.c,
+        Product.__table__.c,
+    )
+    check(_too_long("invoice_number", _s(data.invoice_number), inv.vendor_invoice_no))
+    check(_too_long("place_of_supply", _s(data.place_of_supply), inv.place_of_supply))
+    check(_too_long("irn", _s(data.irn), inv.irn))
+
+    if vendor.vendor_id is None:  # confirm will create the vendor
+        g = normalise_gstin(data.vendor_gstin)
+        if g and db.scalar(select(Vendor.id).where(Vendor.gstin == g)) is not None:
+            out.append(
+                Issue(
+                    code="vendor_gstin_exists",
+                    field="vendor_gstin",
+                    message=f"A vendor with GSTIN {g} already exists; "
+                    "choose it instead of creating a new vendor",
+                )
+            )
+        check(_too_long("vendor_name", _s(data.vendor_name), vt.name))
+        check(_too_long("vendor_pan", _s(data.vendor_pan), vt.pan))
+        check(_too_long("vendor_state", _s(data.vendor_state), vt.state))
+        check(_too_long("vendor_state_code", _s(data.vendor_state_code), vt.state_code))
+        check(_too_long("vendor_phone", _s(data.vendor_phone), vt.phone))
+        check(_too_long("vendor_email", _s(data.vendor_email), vt.email))
+
+    forced = _new_product_flags(draft, len(data.lines))
+    pending: set[str] = set()  # part codes this confirm will create
+    for i, (ln, sug) in enumerate(zip(data.lines, lines, strict=True)):
+        if ln.quantity is not None and ln.quantity > 0 and _qty(ln) == 0:
+            out.append(
+                Issue(
+                    code="bad_quantity",
+                    field=f"lines[{i}].quantity",
+                    message=f"Line {i + 1}: quantity must be at least 0.001",
+                )
+            )
+        t = line_taxable(ln)
+        if t is not None and t < 0:
+            out.append(
+                Issue(
+                    code="bad_taxable",
+                    field=f"lines[{i}].taxable_value",
+                    message=f"Line {i + 1}: taxable value cannot be negative",
+                )
+            )
+        check(_too_long(f"lines[{i}].hsn", _s(ln.hsn), line_t.hsn))
+        check(_too_long(f"lines[{i}].unit", _s(ln.unit), line_t.unit))
+        if sug.product_id is not None:
+            continue
+        code = normalise_part_code(ln.part_code)
+        if code and (
+            (forced[i] and code in pending)
+            or find_product_by_part_code(db, code) is not None
+        ):
+            out.append(
+                Issue(
+                    code="part_code_exists",
+                    field=f"lines[{i}].part_code",
+                    message=f"Line {i + 1}: a product with part code {code} "
+                    "already exists; choose it instead of creating a new product",
+                )
+            )
+        elif code:
+            pending.add(code)
+        check(_too_long(f"lines[{i}].part_code", code, pt.part_code))
+        check(_too_long(f"lines[{i}].description", _product_name(ln, i), pt.name))
+    return out
+
+
+def _sum_or(header: Decimal | None, values: list[Decimal | None]) -> Decimal | None:
+    if header is not None:
+        return header
+    present = [v for v in values if v is not None]
+    return sum(present, Decimal(0)) if present else None
+
+
+def _apply_confirm(
+    db: Session,
+    draft: PurchaseInvoice,
+    data: InvoiceData,
+    vendor_s: VendorSuggestion,
+    line_s: list[LineSuggestion],
+    actor: User,
+) -> None:
+    """All confirm writes, flushed but not committed."""
+    if vendor_s.vendor_id is not None:
+        vendor = db.get(Vendor, vendor_s.vendor_id)
+        assert vendor is not None
+    else:
+        vendor = create_vendor(
+            db,
+            actor=actor,
+            name=_s(data.vendor_name) or "",
+            gstin=data.vendor_gstin,
+            pan=_s(data.vendor_pan),
+            state=_s(data.vendor_state),
+            state_code=_s(data.vendor_state_code),
+            address=_s(data.vendor_address),
+            phone=_s(data.vendor_phone),
+            email=_s(data.vendor_email),
+        )
+
+    # Duplicate check before any product/line/stock write.
+    dup = find_duplicate(db, vendor.id, data.invoice_number, exclude_id=draft.id)
+    if dup is not None:
+        raise DuplicateInvoice(dup.number or "a confirmed invoice")
+
+    warehouse = main_warehouse(db)
+    forced = _new_product_flags(draft, len(data.lines))
+    for i, (ln, sug) in enumerate(zip(data.lines, line_s, strict=True)):
+        product = db.get(Product, sug.product_id) if sug.product_id else None
+        if product is None and not forced[i]:
+            # Picks up a product created by an earlier line of this invoice.
+            product = find_product_by_part_code(db, ln.part_code)
+        if product is None:
+            product = create_product(
+                db,
+                actor=actor,
+                name=_product_name(ln, i),
+                part_code=ln.part_code,
+                hsn=_s(ln.hsn),
+                unit=_s(ln.unit) or "Nos",
+                gst_rate=_gst_rate(ln),
+            )
+        qty = _qty(ln)
+        taxable = _taxable(ln)
+        db.add(
+            PurchaseInvoiceLine(
+                purchase_invoice_id=draft.id,
+                line_no=i + 1,
+                product_id=product.id,
+                description=_s(ln.description) or product.name,
+                hsn=_s(ln.hsn),
+                qty=qty,
+                unit=_s(ln.unit),
+                rate=ln.rate if ln.rate is not None else Decimal(0),
+                discount=ln.discount,
+                taxable=taxable,
+                cgst_pct=ln.cgst_pct,
+                cgst_amount=ln.cgst_amount,
+                sgst_pct=ln.sgst_pct,
+                sgst_amount=ln.sgst_amount,
+                igst_pct=ln.igst_pct,
+                igst_amount=ln.igst_amount,
+                cess=ln.cess,
+                total=ln.total,
+            )
+        )
+        receive_stock(
+            db,
+            actor=actor,
+            product=product,
+            warehouse=warehouse,
+            qty=qty,
+            unit_cost=(taxable / qty).quantize(_COST_Q),
+            vendor_id=vendor.id,
+            purchase_invoice_id=draft.id,
+        )
+
+    assert data.invoice_date is not None  # guaranteed by validate()
+    taxable_total = _sum_or(data.total_taxable, [_taxable(ln) for ln in data.lines])
+    cgst = _sum_or(data.total_cgst, [ln.cgst_amount for ln in data.lines])
+    sgst = _sum_or(data.total_sgst, [ln.sgst_amount for ln in data.lines])
+    igst = _sum_or(data.total_igst, [ln.igst_amount for ln in data.lines])
+    cess = _sum_or(None, [ln.cess for ln in data.lines])
+    other = _sum_or(None, [data.other_charges, data.freight])
+    grand_total = data.grand_total
+    if grand_total is None:
+        grand_total = sum(
+            (
+                v
+                for v in (taxable_total, cgst, sgst, igst, cess, other, data.round_off)
+                if v is not None
+            ),
+            Decimal(0),
+        )
+
+    draft.number = next_number(db, "purchase_invoice", data.invoice_date)
+    draft.vendor_id = vendor.id
+    draft.vendor_invoice_no = _s(data.invoice_number)
+    draft.vendor_invoice_no_norm = normalise_invoice_no(data.invoice_number)
+    draft.invoice_date = data.invoice_date
+    draft.place_of_supply = _s(data.place_of_supply)
+    draft.irn = _s(data.irn)
+    draft.taxable = taxable_total
+    draft.cgst = cgst
+    draft.sgst = sgst
+    draft.igst = igst
+    draft.other_charges = other
+    draft.round_off = data.round_off
+    draft.grand_total = grand_total
+    draft.status = "confirmed"
+    draft.confirmed_by = actor.id
+    draft.confirmed_at = datetime.now(UTC)
+    record(
+        db,
+        actor=actor,
+        action="purchase_invoice.confirmed",
+        entity_type="purchase_invoice",
+        entity_id=draft.id,
+        before=draft.extracted,
+        after=draft.corrected or {"data": data.model_dump(mode="json")},
+    )
+    db.flush()
+
+
+def confirm_draft(db: Session, draft_id: uuid.UUID, actor: User) -> PurchaseInvoice:
+    """Book a draft: vendor, products, lines, stock, number — one transaction.
+
+    Idempotent: an already confirmed invoice is returned unchanged.
+    Raises DraftError(404), ConfirmBlocked, DuplicateInvoice, ConfirmConflict;
+    on any failure the transaction is rolled back and nothing is written.
+    """
+    draft = db.scalar(
+        select(PurchaseInvoice)
+        .where(PurchaseInvoice.id == draft_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if draft is None:
+        db.rollback()
+        raise DraftError("Purchase invoice not found", 404)
+    if draft.status == "confirmed":
+        db.commit()  # release the row lock
+        return draft
+
+    data = draft_data(draft)
+    vendor_s = _vendor_suggestion(db, draft, data)
+    line_s = _line_suggestions(db, draft, data)
+    errors, _ = validate(data)
+    errors += _confirm_issues(db, draft, data, vendor_s, line_s)
+    if errors:
+        db.rollback()
+        raise ConfirmBlocked(errors)
+
+    try:
+        _apply_confirm(db, draft, data, vendor_s, line_s, actor)
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        diag = getattr(e.orig, "diag", None)
+        constraint = getattr(diag, "constraint_name", None) or str(e.orig)
+        if DUPLICATE_INDEX in constraint:
+            dup = find_duplicate(
+                db, vendor_s.vendor_id, data.invoice_number, exclude_id=draft_id
+            )
+            raise DuplicateInvoice(
+                dup.number if dup and dup.number else "a confirmed invoice"
+            ) from e
+        log.warning("confirm %s lost a unique-key race: %s", draft_id, constraint)
+        raise ConfirmConflict() from e
+    except BaseException:
+        db.rollback()
+        raise
+    return draft
+
+
+# --- List ----------------------------------------------------------------------
+
+
+def list_invoices(
+    db: Session, *, limit: int = 200, offset: int = 0
+) -> list[PurchaseInvoiceRow]:
+    """Newest first. Drafts show the (corrected or extracted) values under review."""
+    rows = db.execute(
+        select(PurchaseInvoice, Vendor.name)
+        .outerjoin(Vendor, Vendor.id == PurchaseInvoice.vendor_id)
+        .order_by(PurchaseInvoice.created_at.desc(), PurchaseInvoice.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    out: list[PurchaseInvoiceRow] = []
+    for inv, vendor_name in rows:
+        if inv.status == "confirmed":
+            out.append(
+                PurchaseInvoiceRow(
+                    id=inv.id,
+                    number=inv.number,
+                    status="confirmed",
+                    vendor_name=vendor_name,
+                    vendor_invoice_no=inv.vendor_invoice_no,
+                    invoice_date=inv.invoice_date,
+                    grand_total=inv.grand_total,
+                    created_at=inv.created_at,
+                )
+            )
+            continue
+        d = draft_data(inv)
+        out.append(
+            PurchaseInvoiceRow(
+                id=inv.id,
+                number=None,
+                status="draft",
+                vendor_name=d.vendor_name,
+                vendor_invoice_no=d.invoice_number,
+                invoice_date=d.invoice_date,
+                grand_total=d.grand_total,
+                created_at=inv.created_at,
+            )
+        )
+    return out

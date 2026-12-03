@@ -2205,6 +2205,96 @@
         "title": "NameMatch",
         "type": "object"
       },
+      "PurchaseInvoiceRow": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "grand_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grand Total"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_invoice_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Invoice No"
+          },
+          "vendor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Name"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "vendor_name",
+          "vendor_invoice_no",
+          "invoice_date",
+          "grand_total",
+          "created_at"
+        ],
+        "title": "PurchaseInvoiceRow",
+        "type": "object"
+      },
       "Purpose": {
         "enum": [
           "invoice_upload",
@@ -3349,6 +3439,81 @@
       }
     },
     "/api/crm/purchase-invoices": {
+      "get": {
+        "description": "Purchase invoices (drafts and confirmed), newest first.",
+        "operationId": "list_purchase_invoices_api_crm_purchase_invoices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PurchaseInvoiceRow"
+                  },
+                  "title": "Response List Purchase Invoices Api Crm Purchase Invoices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Purchase Invoices",
+        "tags": [
+          "purchases"
+        ]
+      },
       "post": {
         "operationId": "upload_invoice_api_crm_purchase_invoices_post",
         "parameters": [
@@ -3528,6 +3693,62 @@
           }
         },
         "summary": "Put Invoice",
+        "tags": [
+          "purchases"
+        ]
+      }
+    },
+    "/api/crm/purchase-invoices/{invoice_id}/confirm": {
+      "post": {
+        "description": "Book the invoice into vendors, products and stock. Idempotent.",
+        "operationId": "confirm_invoice_api_crm_purchase_invoices__invoice_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Duplicate invoice, or a concurrent confirmation"
+          },
+          "422": {
+            "description": "Blocking errors: {detail: {errors: [Issue]}}"
+          }
+        },
+        "summary": "Confirm Invoice",
         "tags": [
           "purchases"
         ]

@@ -30,7 +30,7 @@ def _positive(v: Decimal | None) -> bool:
     return v is not None and v > 0
 
 
-def _line_taxable(ln: InvoiceLine) -> Decimal | None:
+def line_taxable(ln: InvoiceLine) -> Decimal | None:
     if ln.taxable_value is not None:
         return ln.taxable_value
     if ln.quantity is not None and ln.rate is not None:
@@ -140,7 +140,7 @@ def _gst_type_warning(data: InvoiceData, buyer_state_code: str) -> Issue | None:
 
 
 def _computed_total(data: InvoiceData) -> Decimal | None:
-    taxable = [_line_taxable(ln) for ln in data.lines]
+    taxable = [line_taxable(ln) for ln in data.lines]
     if any(t is None for t in taxable):
         return None
 
