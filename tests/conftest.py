@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -12,6 +13,10 @@ from alembic import command
 from app.auth.ratelimit import InMemoryRateLimiter, get_login_limiter
 from app.db import get_db
 from app.main import create_app
+
+# Hermetic tests: the developer's .env may select a real backend (e.g.
+# STORAGE_BACKEND=gdrive); environment variables take precedence over .env.
+os.environ["STORAGE_BACKEND"] = "local"
 
 API_DIR = Path(__file__).resolve().parent.parent
 

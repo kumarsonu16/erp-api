@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pytest
-
 from app.files.service import save_upload
 from app.files.storage import (
     LocalStorage,
@@ -60,7 +58,7 @@ def test_error_hierarchy():
 
 
 class LinkStorage(LocalStorage):
-    def put(self, key, data, content_type):
+    def put(self, key, data, content_type, filename=None):
         super().put(key, data, content_type)
         return PutResult("abc", "https://drive/x")
 
@@ -80,15 +78,3 @@ def test_save_upload_records_external_link(db, seeded, tmp_path):  # noqa: F811
     assert row.external_id == "abc"
     assert row.web_url == "https://drive/x"
     assert row.relocate_pending is False
-
-
-@pytest.mark.parametrize("name", ["gdrive"])
-def test_gdrive_backend_not_wired(monkeypatch, name):
-    import app.files.storage as st
-
-    class S:
-        storage_backend = name
-
-    monkeypatch.setattr(st, "get_settings", lambda: S())
-    with pytest.raises(NotImplementedError):
-        st.get_storage()

@@ -280,7 +280,7 @@ def test_app_creates():
 
 
 class BoomStorage(LocalStorage):
-    def put(self, key, data, content_type):
+    def put(self, key, data, content_type, filename=None):
         raise RuntimeError("storage down")
 
 

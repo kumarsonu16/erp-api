@@ -19,7 +19,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.files.models import StoredFile
 from app.files.service import FileError
-from app.files.storage import Storage, get_storage
+from app.files.storage import Storage, StorageDisconnected, StorageError, get_storage
 from app.invoice_ai.provider import InvoiceExtractionProvider, get_provider
 from app.purchases.models import PurchaseInvoice
 from app.purchases.schemas import (
@@ -52,6 +52,23 @@ router = APIRouter(prefix="/api/crm/purchase-invoices", tags=["purchases"])
 can_view = require_any("invoice_ai.view", "purchases.view")
 
 
+DRIVE_DISCONNECTED = (
+    "Google Drive is disconnected — ask an admin to run scripts/gdrive_connect.py"
+)
+DRIVE_SAVE_FAILED = "Couldn't save the bill to Google Drive, please try again"
+STORAGE_ERROR_RESPONSES: dict[int | str, dict[str, str]] = {
+    502: {"description": DRIVE_SAVE_FAILED},
+    503: {"description": DRIVE_DISCONNECTED},
+}
+
+
+def storage_http_error(e: StorageError) -> HTTPException:
+    """503 when Drive needs reconnecting, 502 for any other storage failure."""
+    if isinstance(e, StorageDisconnected):
+        return HTTPException(503, DRIVE_DISCONNECTED)
+    return HTTPException(502, DRIVE_SAVE_FAILED)
+
+
 def _get(db: Session, invoice_id: uuid.UUID) -> PurchaseInvoice:
     row = db.get(PurchaseInvoice, invoice_id)
     if row is None:
@@ -61,7 +78,9 @@ def _get(db: Session, invoice_id: uuid.UUID) -> PurchaseInvoice:
 
 # Sync handlers: FastAPI runs them in a threadpool, so a slow (up to 60 s)
 # extraction call does not block the event loop.
-@router.post("", status_code=201, response_model=DraftOut)
+@router.post(
+    "", status_code=201, response_model=DraftOut, responses=STORAGE_ERROR_RESPONSES
+)
 def upload_invoice(
     request: Request,
     file: Annotated[UploadFile, File()],
@@ -85,6 +104,9 @@ def upload_invoice(
     except FileError as e:
         db.rollback()
         raise HTTPException(e.status_code, str(e)) from e
+    except StorageError as e:
+        db.rollback()
+        raise storage_http_error(e) from e
     except Exception:
         db.rollback()
         raise

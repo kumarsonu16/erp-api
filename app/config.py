@@ -9,7 +9,12 @@ DEV_JWT_SECRET = "dev-only-insecure-secret-change-me"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        # Startup errors must not echo .env values (secrets) into logs.
+        hide_input_in_errors=True,
+    )
 
     database_url: str = "postgresql+psycopg://erp:erp@localhost:5434/erp"
     redis_url: str = "redis://localhost:6379/0"
@@ -24,6 +29,10 @@ class Settings(BaseSettings):
     s3_key: str | None = None
     s3_secret: str | None = None
     s3_region: str | None = None
+    gdrive_client_id: str | None = None
+    gdrive_client_secret: str | None = None
+    gdrive_refresh_token: str | None = None
+    gdrive_root_folder_name: str = "ERP"
     max_upload_mb: int = 15
     invoice_ai_provider: Literal["gemini", "none"] = "none"
     gemini_api_key: str | None = None
@@ -37,11 +46,19 @@ class Settings(BaseSettings):
         "s3_secret",
         "s3_region",
         "gemini_api_key",
+        "gdrive_client_id",
+        "gdrive_client_secret",
+        "gdrive_refresh_token",
         mode="before",
     )
     @classmethod
     def _empty_s3_is_none(cls, v: object) -> object:
         return None if isinstance(v, str) and v.strip() == "" else v
+
+    @field_validator("gdrive_root_folder_name", mode="before")
+    @classmethod
+    def _blank_root_folder_is_default(cls, v: object) -> object:
+        return "ERP" if v is None or (isinstance(v, str) and v.strip() == "") else v
 
     @field_validator("database_url", mode="after")
     @classmethod
@@ -79,6 +96,17 @@ class Settings(BaseSettings):
                 "jwt_secret must be set to a value of at least 32 characters "
                 "in staging/production"
             )
+        if self.storage_backend == "gdrive":
+            required = (
+                "gdrive_client_id",
+                "gdrive_client_secret",
+                "gdrive_refresh_token",
+            )
+            missing = [f for f in required if not getattr(self, f)]
+            if missing:
+                raise ValueError(
+                    "STORAGE_BACKEND=gdrive but missing settings: " + ", ".join(missing)
+                )
         return self
 
 

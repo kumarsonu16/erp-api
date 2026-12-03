@@ -93,9 +93,14 @@ def download_url(
     storage: Annotated[Storage, Depends(get_storage)],
 ) -> dict[str, str]:
     row = _get_file(db, file_id)
-    if isinstance(storage, LocalStorage):
-        return {"url": f"/api/crm/files/{row.id}/content"}
-    return {"url": storage.presigned_url(row.key, content_type=row.content_type)}
+    if not isinstance(storage, LocalStorage):
+        try:
+            return {
+                "url": storage.presigned_url(row.key, content_type=row.content_type)
+            }
+        except NotImplementedError:
+            pass  # e.g. Google Drive: stream through the API instead
+    return {"url": f"/api/crm/files/{row.id}/content"}
 
 
 @router.get("/{file_id}/content")

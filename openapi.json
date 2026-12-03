@@ -4449,6 +4449,12 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't save the bill to Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
           }
         },
         "summary": "Upload Invoice",
@@ -5548,6 +5554,7 @@
     },
     "/api/health": {
       "get": {
+        "description": "Liveness plus storage reachability (\"ok\" | \"drive_disconnected\").\n\nOnly the Drive backend has a check (a cheap ``about.get``); any failure\nthere means uploads will not work, so it is reported as disconnected.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {

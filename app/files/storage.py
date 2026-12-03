@@ -23,7 +23,12 @@ class PutResult:
 
 
 class Storage(Protocol):
-    def put(self, key: str, data: bytes, content_type: str) -> PutResult: ...
+    def put(
+        self, key: str, data: bytes, content_type: str, filename: str | None = None
+    ) -> PutResult:
+        """Store data under key. ``filename`` (the sanitised original name) is
+        only used by backends that show names to people (Google Drive)."""
+        ...
 
     def copy(self, src_key: str, dst_key: str) -> PutResult: ...
 
@@ -50,7 +55,9 @@ class LocalStorage:
             raise ValueError("storage key escapes the storage root")
         return p
 
-    def put(self, key: str, data: bytes, content_type: str) -> PutResult:
+    def put(
+        self, key: str, data: bytes, content_type: str, filename: str | None = None
+    ) -> PutResult:
         p = self._path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
@@ -113,7 +120,9 @@ class S3Storage:
         client = _s3_client(s.s3_endpoint, s.s3_region, s.s3_key, s.s3_secret)
         return cls(client=client, bucket=s.s3_bucket)
 
-    def put(self, key: str, data: bytes, content_type: str) -> PutResult:
+    def put(
+        self, key: str, data: bytes, content_type: str, filename: str | None = None
+    ) -> PutResult:
         self.client.put_object(
             Bucket=self.bucket,
             Key=key,
@@ -173,5 +182,7 @@ def get_storage() -> Storage:
             )
         return S3Storage.from_settings()
     if s.storage_backend == "gdrive":
-        raise NotImplementedError("STORAGE_BACKEND=gdrive is not wired yet")
+        from app.files.gdrive import GoogleDriveStorage
+
+        return GoogleDriveStorage.from_settings(s)
     return LocalStorage(Path(s.local_storage_dir))
