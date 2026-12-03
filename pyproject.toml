@@ -7,6 +7,7 @@ dependencies = [
     "boto3>=1.44.13",
     "celery[redis]>=5.7.0",
     "fastapi[standard]>=0.165.0",
+    "google-genai>=3.7.0",
     "psycopg[binary]>=3",
     "puremagic>=2.3.0",
     "pwdlib[argon2]>=0.4.2",

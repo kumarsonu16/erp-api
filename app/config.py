@@ -25,10 +25,19 @@ class Settings(BaseSettings):
     s3_secret: str | None = None
     s3_region: str | None = None
     max_upload_mb: int = 15
+    invoice_ai_provider: Literal["gemini", "none"] = "none"
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.8-flash"
     environment: Literal["development", "staging", "production", "test"] = "development"
 
     @field_validator(
-        "s3_endpoint", "s3_bucket", "s3_key", "s3_secret", "s3_region", mode="before"
+        "s3_endpoint",
+        "s3_bucket",
+        "s3_key",
+        "s3_secret",
+        "s3_region",
+        "gemini_api_key",
+        mode="before",
     )
     @classmethod
     def _empty_s3_is_none(cls, v: object) -> object:
