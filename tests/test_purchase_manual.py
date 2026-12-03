@@ -104,7 +104,7 @@ def test_manual_draft_has_no_file_and_confirms(pclient, padmin, db, fake):
         .where(StockMovement.purchase_invoice_id == uuid.UUID(b["id"]))
     )
     assert n == 1
-    rows = pclient.get(URL, headers=padmin).json()
+    rows = pclient.get(URL, headers=padmin).json()["items"]
     row = next(x for x in rows if x["id"] == b["id"])
     assert row["has_file"] is False
     assert row["file_url"] is None
@@ -125,7 +125,7 @@ def test_attach_file_to_manual_draft(pclient, padmin, db, fake, drive):
     g = pclient.get(f"{URL}/{b['id']}/file", headers=padmin)
     assert g.status_code == 200
     assert g.content == JPEG
-    rows = pclient.get(URL, headers=padmin).json()
+    rows = pclient.get(URL, headers=padmin).json()["items"]
     row = next(x for x in rows if x["id"] == b["id"])
     assert row["has_file"] is True
     assert row["file_url"] == "https://drive/x"

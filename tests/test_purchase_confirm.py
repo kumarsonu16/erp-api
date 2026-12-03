@@ -376,7 +376,7 @@ def test_list_purchase_invoices(pclient, padmin, db, fake):
     second = upload(pclient, padmin).json()
     r = pclient.get(URL, headers=padmin)
     assert r.status_code == 200, r.text
-    rows = r.json()
+    rows = r.json()["items"]
     assert [row["id"] for row in rows] == [second["id"], first["id"]]
     c = rows[1]
     assert c["number"] == "PI/26-27/00001"

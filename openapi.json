@@ -2607,6 +2607,27 @@
         "title": "ProductUpdate",
         "type": "object"
       },
+      "PurchaseInvoicePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseInvoiceRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PurchaseInvoicePage",
+        "type": "object"
+      },
       "PurchaseInvoiceRow": {
         "properties": {
           "created_at": {
@@ -4430,16 +4451,84 @@
     },
     "/api/crm/purchase-invoices": {
       "get": {
-        "description": "Purchase invoices (drafts, confirmed and cancelled), newest first.",
+        "description": "Purchase invoices, newest first. `active` = draft + confirmed.",
         "operationId": "list_purchase_invoices_api_crm_purchase_invoices_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "draft",
+                "confirmed",
+                "cancelled",
+                "all"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
           {
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 200,
-              "maximum": 500,
+              "default": 50,
+              "maximum": 200,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -4478,11 +4567,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PurchaseInvoiceRow"
-                  },
-                  "title": "Response List Purchase Invoices Api Crm Purchase Invoices Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/PurchaseInvoicePage"
                 }
               }
             },

@@ -123,3 +123,8 @@ class PurchaseInvoiceRow(BaseModel):
     created_at: datetime
     has_file: bool
     file_url: str | None
+
+
+class PurchaseInvoicePage(BaseModel):
+    items: list[PurchaseInvoiceRow]
+    total: int

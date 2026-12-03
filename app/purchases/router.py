@@ -1,5 +1,6 @@
 import uuid
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -28,7 +29,7 @@ from app.purchases.schemas import (
     CorrectRequest,
     DraftOut,
     DraftUpdate,
-    PurchaseInvoiceRow,
+    PurchaseInvoicePage,
 )
 from app.purchases.service import (
     CancelBlocked,
@@ -173,15 +174,31 @@ def attach_invoice_file(
     return build_draft_out(db, draft)
 
 
-@router.get("", response_model=list[PurchaseInvoiceRow])
+@router.get("", response_model=PurchaseInvoicePage)
 def list_purchase_invoices(
     _: Annotated[User, Depends(require("purchases.view"))],
     db: Annotated[Session, Depends(get_db)],
-    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    status: Annotated[
+        Literal["active", "draft", "confirmed", "cancelled", "all"], Query()
+    ] = "active",
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[PurchaseInvoiceRow]:
-    """Purchase invoices (drafts, confirmed and cancelled), newest first."""
-    return list_invoices(db, limit=limit, offset=offset)
+) -> PurchaseInvoicePage:
+    """Purchase invoices, newest first. `active` = draft + confirmed."""
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(422, "date_from must not be after date_to")
+    return list_invoices(
+        db,
+        status=status,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(

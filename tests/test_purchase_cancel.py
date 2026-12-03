@@ -139,7 +139,7 @@ def test_cancel_reverses_stock(pclient, padmin, db):
     assert audit.entity_id == inv.id
     assert audit.after["reason"] == "Wrong bill"
 
-    rows = pclient.get(URL, headers=padmin).json()
+    rows = pclient.get(URL, headers=padmin, params={"status": "all"}).json()["items"]
     assert rows[0]["status"] == "cancelled"
     assert rows[0]["number"] == "PI/26-27/00001"
 

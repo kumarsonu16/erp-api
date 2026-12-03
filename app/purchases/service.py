@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import PurePath
 
-from sqlalchemy import Column, func, select
+from sqlalchemy import Column, Date, and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -39,6 +39,7 @@ from app.purchases.schemas import (
     DraftUpdate,
     LineSuggestion,
     NameMatch,
+    PurchaseInvoicePage,
     PurchaseInvoiceRow,
     VendorSuggestion,
 )
@@ -995,15 +996,72 @@ def relocate_confirmed_file(
 # --- List ----------------------------------------------------------------------
 
 
+def _current_text(key: str):
+    # corrected wins wholesale when present (even if the key is null in it).
+    return case(
+        (
+            PurchaseInvoice.corrected.is_not(None),
+            PurchaseInvoice.corrected["data"][key].astext,
+        ),
+        else_=PurchaseInvoice.extracted[key].astext,
+    )
+
+
 def list_invoices(
-    db: Session, *, limit: int = 200, offset: int = 0
-) -> list[PurchaseInvoiceRow]:
+    db: Session,
+    *,
+    status: str = "active",
+    q: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> PurchaseInvoicePage:
     """Newest first. Drafts show the (corrected or extracted) values under review."""
-    rows = db.execute(
+    conds = []
+    if status == "active":
+        conds.append(PurchaseInvoice.status.in_(("draft", "confirmed")))
+    elif status != "all":
+        conds.append(PurchaseInvoice.status == status)
+    term = (q or "").strip()
+    if term:
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        conds.append(
+            or_(
+                PurchaseInvoice.number.ilike(like, escape="\\"),
+                PurchaseInvoice.vendor_invoice_no.ilike(like, escape="\\"),
+                Vendor.name.ilike(like, escape="\\"),
+                Vendor.gstin.ilike(like, escape="\\"),
+                and_(
+                    PurchaseInvoice.vendor_id.is_(None),
+                    or_(
+                        _current_text("vendor_name").ilike(like, escape="\\"),
+                        _current_text("vendor_gstin").ilike(like, escape="\\"),
+                        _current_text("invoice_number").ilike(like, escape="\\"),
+                    ),
+                ),
+            )
+        )
+    if date_from is not None or date_to is not None:
+        eff = func.coalesce(
+            PurchaseInvoice.invoice_date,
+            func.timezone("Asia/Kolkata", PurchaseInvoice.created_at).cast(Date),
+        )
+        if date_from is not None:
+            conds.append(eff >= date_from)
+        if date_to is not None:
+            conds.append(eff <= date_to)
+
+    base = (
         select(PurchaseInvoice, Vendor.name, StoredFile.id, StoredFile.web_url)
         .outerjoin(Vendor, Vendor.id == PurchaseInvoice.vendor_id)
         .outerjoin(StoredFile, StoredFile.id == PurchaseInvoice.file_id)
-        .order_by(PurchaseInvoice.created_at.desc(), PurchaseInvoice.id.desc())
+        .where(*conds)
+    )
+    total = db.scalar(select(func.count()).select_from(base.order_by(None).subquery()))
+    rows = db.execute(
+        base.order_by(PurchaseInvoice.created_at.desc(), PurchaseInvoice.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
@@ -1032,7 +1090,7 @@ def list_invoices(
                 id=inv.id,
                 number=None,
                 status="draft",
-                vendor_name=d.vendor_name,
+                vendor_name=d.vendor_name or vendor_name,
                 vendor_invoice_no=d.invoice_number,
                 invoice_date=d.invoice_date,
                 grand_total=d.grand_total,
@@ -1041,7 +1099,7 @@ def list_invoices(
                 file_url=web_url,
             )
         )
-    return out
+    return PurchaseInvoicePage(items=out, total=total or 0)
 
 
 # --- Delete / cancel ------------------------------------------------------------
