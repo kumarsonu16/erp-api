@@ -242,3 +242,20 @@ def test_permissions(pclient, padmin, db, seeded):  # noqa: F811
     assert pclient.get(f"{P}/{p.id}", headers=emp).status_code == 200
     assert pclient.patch(f"{P}/{p.id}", headers=emp, json={}).status_code == 403
     assert pclient.delete(f"{P}/{p.id}", headers=emp).status_code == 403
+
+
+def test_patch_product_over_long_fields_422(pclient, padmin, db):
+    p = _product(db)
+    for key, limit in (("name", 300), ("part_code", 100), ("hsn", 20), ("unit", 20)):
+        r = pclient.patch(f"{P}/{p.id}", headers=padmin, json={key: "A" * (limit + 1)})
+        assert r.status_code == 422, key
+        ok = pclient.patch(f"{P}/{p.id}", headers=padmin, json={key: "B" * limit})
+        assert ok.status_code == 200, key
+    assert (
+        len(
+            db.scalars(
+                select(AuditLog).where(AuditLog.action == "product.updated")
+            ).all()
+        )
+        == 4
+    )

@@ -192,6 +192,9 @@ def remove_stock(
     return movement
 
 
+_MAX_LEN = {"name": 300, "part_code": 100, "hsn": 20, "unit": 20}
+
+
 class ProductError(Exception):
     def __init__(self, message: str, status_code: int) -> None:
         super().__init__(message)
@@ -228,6 +231,10 @@ def update_product(
                 raise ProductError("Another product already has this part code", 409)
     if "hsn" in fields and fields["hsn"] is not None:
         fields["hsn"] = fields["hsn"].strip() or None
+    for key, limit in _MAX_LEN.items():
+        val = fields.get(key)
+        if isinstance(val, str) and len(val) > limit:
+            raise ProductError(f"{key} must be at most {limit} characters", 422)
     before = {
         k: getattr(product, k) for k in fields if getattr(product, k) != fields[k]
     }
