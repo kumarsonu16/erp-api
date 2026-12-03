@@ -66,8 +66,9 @@ class StockMovement(UUIDPk, Base):
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("vendors.id")
     )
-    # FK to purchase_invoices is added in a later migration.
-    purchase_invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    purchase_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_invoices.id")
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id")
     )

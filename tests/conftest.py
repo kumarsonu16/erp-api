@@ -15,6 +15,8 @@ from app.main import create_app
 
 API_DIR = Path(__file__).resolve().parent.parent
 
+pytest_plugins = ["tests.purchase_fixtures"]
+
 
 @pytest.fixture(scope="session")
 def pg_url() -> Iterator[str]:
