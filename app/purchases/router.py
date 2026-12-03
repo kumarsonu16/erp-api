@@ -1,7 +1,16 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -13,15 +22,23 @@ from app.files.service import FileError
 from app.files.storage import Storage, get_storage
 from app.invoice_ai.provider import InvoiceExtractionProvider, get_provider
 from app.purchases.models import PurchaseInvoice
-from app.purchases.schemas import DraftOut, DraftUpdate, PurchaseInvoiceRow
+from app.purchases.schemas import (
+    CancelRequest,
+    DraftOut,
+    DraftUpdate,
+    PurchaseInvoiceRow,
+)
 from app.purchases.service import (
+    CancelBlocked,
     ConfirmBlocked,
     ConfirmConflict,
     DraftError,
     DuplicateInvoice,
     build_draft_out,
+    cancel_invoice,
     confirm_draft,
     create_draft,
+    delete_draft,
     list_invoices,
     rerun_extraction,
     update_draft,
@@ -81,7 +98,7 @@ def list_purchase_invoices(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[PurchaseInvoiceRow]:
-    """Purchase invoices (drafts and confirmed), newest first."""
+    """Purchase invoices (drafts, confirmed and cancelled), newest first."""
     return list_invoices(db, limit=limit, offset=offset)
 
 
@@ -108,6 +125,52 @@ def confirm_invoice(
     except (DuplicateInvoice, ConfirmConflict) as e:
         raise HTTPException(409, str(e)) from e
     return build_draft_out(db, draft)
+
+
+@router.post(
+    "/{invoice_id}/cancel",
+    response_model=DraftOut,
+    responses={
+        404: {"description": "Not found"},
+        409: {"description": "Not confirmed, or stock is lower than it added"},
+    },
+)
+def cancel_purchase_invoice(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("purchases.delete"))],
+    db: Annotated[Session, Depends(get_db)],
+    body: Annotated[CancelRequest | None, Body()] = None,
+) -> DraftOut:
+    """Reverse a confirmed invoice's stock and mark it cancelled. Idempotent."""
+    try:
+        inv = cancel_invoice(db, invoice_id, user, body.reason if body else None)
+    except DraftError as e:
+        raise HTTPException(e.status_code, str(e)) from e
+    except CancelBlocked as e:
+        raise HTTPException(409, str(e)) from e
+    return build_draft_out(db, inv)
+
+
+@router.delete(
+    "/{invoice_id}",
+    status_code=204,
+    responses={
+        404: {"description": "Not found"},
+        409: {"description": "Not a draft (cancel it instead)"},
+    },
+)
+def delete_purchase_invoice(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("purchases.delete"))],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[Storage, Depends(get_storage)],
+) -> Response:
+    """Delete a draft and its uploaded file."""
+    try:
+        delete_draft(db, invoice_id, user, storage)
+    except DraftError as e:
+        raise HTTPException(e.status_code, str(e)) from e
+    return Response(status_code=204)
 
 
 @router.get("/{invoice_id}", response_model=DraftOut)

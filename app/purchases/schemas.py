@@ -63,9 +63,16 @@ class LineSuggestion(BaseModel):
     matched_by: Literal["part_code", "chosen"] | None = None
 
 
+InvoiceStatus = Literal["draft", "confirmed", "cancelled"]
+
+
+class CancelRequest(BaseModel):
+    reason: str | None = None
+
+
 class DraftOut(BaseModel):
     id: uuid.UUID
-    status: Literal["draft", "confirmed"]
+    status: InvoiceStatus
     number: str | None
     file_id: uuid.UUID
     data: InvoiceData
@@ -80,12 +87,16 @@ class DraftOut(BaseModel):
     has_corrections: bool
     new_vendor: bool
     line_new_product: list[bool]
+    # Null unless status is "cancelled".
+    cancelled_at: datetime | None
+    cancelled_by_name: str | None
+    cancel_reason: str | None
 
 
 class PurchaseInvoiceRow(BaseModel):
     id: uuid.UUID
     number: str | None
-    status: Literal["draft", "confirmed"]
+    status: InvoiceStatus
     vendor_name: str | None
     vendor_invoice_no: str | None
     invoice_date: date | None

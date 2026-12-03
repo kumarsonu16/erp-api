@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models_base import Base, Timestamps, UUIDPk
 
-STATUSES = ("draft", "confirmed")
+STATUSES = ("draft", "confirmed", "cancelled")
 
 
 def _money() -> Mapped[Decimal | None]:
@@ -32,7 +32,8 @@ class PurchaseInvoice(UUIDPk, Timestamps, Base):
     __tablename__ = "purchase_invoices"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('draft','confirmed')", name="ck_purchase_invoices_status"
+            "status IN ('draft','confirmed','cancelled')",
+            name="ck_purchase_invoices_status",
         ),
         Index(
             "uq_purchase_invoices_vendor_invoice_no",
@@ -77,6 +78,11 @@ class PurchaseInvoice(UUIDPk, Timestamps, Base):
         UUID(as_uuid=True), ForeignKey("users.id")
     )
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class PurchaseInvoiceLine(UUIDPk, Base):

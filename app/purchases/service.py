@@ -13,13 +13,15 @@ from app.auth.models import User
 from app.files.models import StoredFile
 from app.files.service import save_upload
 from app.files.storage import Storage, get_storage
-from app.inventory.models import Product
+from app.inventory.models import Product, StockMovement, Warehouse
 from app.inventory.service import (
+    InsufficientStock,
     create_product,
     find_product_by_part_code,
     main_warehouse,
     normalise_part_code,
     receive_stock,
+    remove_stock,
 )
 from app.invoice_ai.provider import ExtractionError, InvoiceExtractionProvider
 from app.invoice_ai.schema import (
@@ -57,11 +59,17 @@ class DraftError(Exception):
             self.status_code = status_code
 
 
-class DraftConfirmed(DraftError):
+class DraftLocked(DraftError):
+    """The invoice is no longer a draft, so it cannot be edited (HTTP 409)."""
+
     status_code = 409
 
-    def __init__(self) -> None:
-        super().__init__("Invoice is already confirmed")
+    def __init__(self, status: str) -> None:
+        super().__init__(
+            "Invoice is cancelled"
+            if status == "cancelled"
+            else "Invoice is already confirmed"
+        )
 
 
 def normalise_invoice_no(s: str | None) -> str | None:
@@ -151,7 +159,7 @@ def rerun_extraction(
     """Re-read the stored file. A successful run always replaces `extracted`;
     admin corrections are kept unless `discard_corrections` is true."""
     if draft.status != "draft":
-        raise DraftConfirmed()
+        raise DraftLocked(draft.status)
     f = db.get(StoredFile, draft.file_id)
     if f is None:
         raise DraftError("Invoice file not found", 404)
@@ -164,9 +172,9 @@ def rerun_extraction(
 
     extracted, error = _extract(provider, content, content_type)
     db.refresh(draft, with_for_update=True)
-    if draft.status != "draft":
+    if (status := draft.status) != "draft":
         db.rollback()
-        raise DraftConfirmed()
+        raise DraftLocked(status)
     if extracted is not None:
         draft.extracted = extracted
         if discard_corrections:
@@ -193,9 +201,9 @@ def update_draft(
 ) -> PurchaseInvoice:
     """Save admin corrections into `corrected`; `extracted` is never touched."""
     db.refresh(draft, with_for_update=True)
-    if draft.status != "draft":
+    if (status := draft.status) != "draft":
         db.rollback()
-        raise DraftConfirmed()
+        raise DraftLocked(status)
     if upd.vendor_id is not None and db.get(Vendor, upd.vendor_id) is None:
         db.rollback()
         raise DraftError("Vendor not found", 422)
@@ -357,15 +365,24 @@ def _confirmed_links(
 def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
     data = draft_data(draft)
     errors, warnings = validate(data)
-    if draft.status == "confirmed":
-        vendor, lines = _confirmed_links(db, draft)
-    else:
+    if draft.status == "draft":
         vendor = _vendor_suggestion(db, draft, data)
         lines = _line_suggestions(db, draft, data)
         errors += _confirm_issues(db, draft, data, vendor, lines)
-    dup = find_duplicate(db, vendor.vendor_id, data.invoice_number, exclude_id=draft.id)
-    if dup is None and draft.status != "confirmed":
+    else:
+        vendor, lines = _confirmed_links(db, draft)
+    dup = None
+    # A cancelled invoice is history: it never points at its re-entered bill.
+    if draft.status != "cancelled":
+        dup = find_duplicate(
+            db, vendor.vendor_id, data.invoice_number, exclude_id=draft.id
+        )
+    if dup is None and draft.status == "draft":
         dup = find_name_duplicate(db, draft, data, vendor)
+    cancelled = draft.status == "cancelled"
+    cancelled_by = (
+        db.get(User, draft.cancelled_by) if cancelled and draft.cancelled_by else None
+    )
     return DraftOut(
         id=draft.id,
         status=draft.status,
@@ -386,6 +403,9 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         has_corrections=draft.corrected is not None,
         new_vendor=bool((draft.corrected or {}).get("new_vendor")),
         line_new_product=_saved_new_product_flags(draft, len(data.lines)),
+        cancelled_at=draft.cancelled_at if cancelled else None,
+        cancelled_by_name=cancelled_by.full_name if cancelled_by else None,
+        cancel_reason=draft.cancel_reason if cancelled else None,
     )
 
 
@@ -725,6 +745,9 @@ def confirm_draft(db: Session, draft_id: uuid.UUID, actor: User) -> PurchaseInvo
     if draft.status == "confirmed":
         db.commit()  # release the row lock
         return draft
+    if draft.status != "draft":
+        db.rollback()
+        raise DraftLocked("cancelled")
 
     data = draft_data(draft)
     vendor_s = _vendor_suggestion(db, draft, data)
@@ -773,12 +796,12 @@ def list_invoices(
     ).all()
     out: list[PurchaseInvoiceRow] = []
     for inv, vendor_name in rows:
-        if inv.status == "confirmed":
+        if inv.status != "draft":  # confirmed or cancelled: the booked values
             out.append(
                 PurchaseInvoiceRow(
                     id=inv.id,
                     number=inv.number,
-                    status="confirmed",
+                    status=inv.status,
                     vendor_name=vendor_name,
                     vendor_invoice_no=inv.vendor_invoice_no,
                     invoice_date=inv.invoice_date,
@@ -801,3 +824,141 @@ def list_invoices(
             )
         )
     return out
+
+
+# --- Delete / cancel ------------------------------------------------------------
+
+
+class DraftNotDeletable(DraftError):
+    """Only drafts can be deleted; confirmed invoices are cancelled (HTTP 409)."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("Only draft invoices can be deleted; cancel it instead")
+
+
+class CancelBlocked(Exception):
+    """Reversing the stock would take a balance below zero (HTTP 409)."""
+
+
+def _lock_invoice(db: Session, invoice_id: uuid.UUID) -> PurchaseInvoice:
+    inv = db.scalar(
+        select(PurchaseInvoice)
+        .where(PurchaseInvoice.id == invoice_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if inv is None:
+        db.rollback()
+        raise DraftError("Purchase invoice not found", 404)
+    return inv
+
+
+def delete_draft(
+    db: Session, draft_id: uuid.UUID, actor: User, storage: Storage
+) -> None:
+    """Delete a draft with its stored file row; the blob goes after the commit."""
+    draft = _lock_invoice(db, draft_id)
+    if draft.status != "draft":
+        db.rollback()
+        raise DraftNotDeletable()
+    f = db.get(StoredFile, draft.file_id)
+    key = f.key if f is not None else None
+    record(
+        db,
+        actor=actor,
+        action="purchase_invoice.deleted",
+        entity_type="purchase_invoice",
+        entity_id=draft.id,
+        before={
+            "file_id": str(draft.file_id),
+            "original_name": f.original_name if f is not None else None,
+            "corrected": draft.corrected,
+        },
+    )
+    try:
+        db.delete(draft)
+        db.flush()  # the invoice references the file; delete it first
+        if f is not None:
+            db.delete(f)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    if key is not None:
+        try:
+            storage.delete(key)
+        except Exception:
+            log.exception("failed to delete blob %s of deleted draft", key)
+
+
+def cancel_invoice(
+    db: Session, invoice_id: uuid.UUID, actor: User, reason: str | None
+) -> PurchaseInvoice:
+    """Reverse a confirmed invoice's stock and mark it cancelled — one transaction.
+
+    Idempotent: an already cancelled invoice is returned unchanged. The number is
+    kept. Raises DraftError(404/409) and CancelBlocked; on failure nothing is
+    written.
+    """
+    inv = _lock_invoice(db, invoice_id)
+    if inv.status == "cancelled":
+        db.commit()  # release the row lock
+        return inv
+    if inv.status != "confirmed":
+        db.rollback()
+        raise DraftError("Only confirmed invoices can be cancelled", 409)
+
+    reason = _s(reason)
+    try:
+        receipts = db.scalars(
+            select(StockMovement)
+            .where(
+                StockMovement.purchase_invoice_id == inv.id,
+                StockMovement.type == "purchase_receipt",
+            )
+            # Fixed lock order across balances, so concurrent cancels sharing
+            # products cannot deadlock each other.
+            .order_by(StockMovement.product_id, StockMovement.warehouse_id)
+        ).all()
+        returned = []
+        for mv in receipts:
+            product = db.get(Product, mv.product_id)
+            warehouse = db.get(Warehouse, mv.warehouse_id)
+            assert product is not None and warehouse is not None
+            try:
+                remove_stock(
+                    db,
+                    actor=actor,
+                    product=product,
+                    warehouse=warehouse,
+                    qty=mv.qty,
+                    unit_cost=mv.unit_cost,
+                    vendor_id=mv.vendor_id,
+                    purchase_invoice_id=inv.id,
+                )
+            except InsufficientStock as e:
+                raise CancelBlocked(
+                    f"Cannot cancel: stock for {e.product_name} "
+                    "is lower than this invoice added"
+                ) from e
+            returned.append({"product_id": str(product.id), "qty": str(mv.qty)})
+        inv.status = "cancelled"
+        inv.cancelled_by = actor.id
+        inv.cancelled_at = datetime.now(UTC)
+        inv.cancel_reason = reason
+        record(
+            db,
+            actor=actor,
+            action="purchase_invoice.cancelled",
+            entity_type="purchase_invoice",
+            entity_id=inv.id,
+            before={"status": "confirmed", "number": inv.number},
+            after={"status": "cancelled", "reason": reason, "returned": returned},
+        )
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    return inv

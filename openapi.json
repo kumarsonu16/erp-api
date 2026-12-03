@@ -210,8 +210,59 @@
         "title": "Body_upload_invoice_api_crm_purchase_invoices_post",
         "type": "object"
       },
+      "CancelRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CancelRequest",
+        "type": "object"
+      },
       "DraftOut": {
         "properties": {
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By Name"
+          },
           "data": {
             "$ref": "#/components/schemas/InvoiceData-Output"
           },
@@ -300,7 +351,8 @@
           "status": {
             "enum": [
               "draft",
-              "confirmed"
+              "confirmed",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -331,7 +383,10 @@
           "duplicate_of",
           "has_corrections",
           "new_vendor",
-          "line_new_product"
+          "line_new_product",
+          "cancelled_at",
+          "cancelled_by_name",
+          "cancel_reason"
         ],
         "title": "DraftOut",
         "type": "object"
@@ -2272,7 +2327,8 @@
           "status": {
             "enum": [
               "draft",
-              "confirmed"
+              "confirmed",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -3458,7 +3514,7 @@
     },
     "/api/crm/purchase-invoices": {
       "get": {
-        "description": "Purchase invoices (drafts and confirmed), newest first.",
+        "description": "Purchase invoices (drafts, confirmed and cancelled), newest first.",
         "operationId": "list_purchase_invoices_api_crm_purchase_invoices_get",
         "parameters": [
           {
@@ -3591,6 +3647,63 @@
       }
     },
     "/api/crm/purchase-invoices/{invoice_id}": {
+      "delete": {
+        "description": "Delete a draft and its uploaded file.",
+        "operationId": "delete_purchase_invoice_api_crm_purchase_invoices__invoice_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Not a draft (cancel it instead)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Purchase Invoice",
+        "tags": [
+          "purchases"
+        ]
+      },
       "get": {
         "operationId": "get_invoice_api_crm_purchase_invoices__invoice_id__get",
         "parameters": [
@@ -3711,6 +3824,89 @@
           }
         },
         "summary": "Put Invoice",
+        "tags": [
+          "purchases"
+        ]
+      }
+    },
+    "/api/crm/purchase-invoices/{invoice_id}/cancel": {
+      "post": {
+        "description": "Reverse a confirmed invoice's stock and mark it cancelled. Idempotent.",
+        "operationId": "cancel_purchase_invoice_api_crm_purchase_invoices__invoice_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CancelRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Not confirmed, or stock is lower than it added"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Purchase Invoice",
         "tags": [
           "purchases"
         ]
