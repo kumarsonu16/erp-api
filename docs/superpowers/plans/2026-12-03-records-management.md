@@ -46,7 +46,7 @@
 - Produces in `app/purchases/service.py`: `delete_draft(db, draft_id, actor, storage) -> None` (409 `DraftNotDeletable` unless draft); `cancel_invoice(db, invoice_id, actor, reason: str | None) -> PurchaseInvoice` (idempotent; `CancelBlocked(message)` on insufficient stock).
 - Produces routes: `DELETE /api/crm/purchase-invoices/{id}` → 204; `POST /api/crm/purchase-invoices/{id}/cancel` body `{"reason": str | null}` → 200 DraftOut; both `purchases.delete`. DraftOut: `status: Literal["draft","confirmed","cancelled"]`, plus `cancelled_at`, `cancelled_by_name`, `cancel_reason` (null unless cancelled). `PurchaseInvoiceRow.status` includes `cancelled`. Cancelled invoices are read-only: PUT/extract/confirm → 409.
 
-- [ ] **Step 1: Failing tests** (reuse `tests/purchase_fixtures.py`: `fake`, `pclient`, `padmin`):
+- [x] **Step 1: Failing tests** (reuse `tests/purchase_fixtures.py`: `fake`, `pclient`, `padmin`):
   - `test_delete_draft_removes_row_and_file` (204; GET → 404; storage key gone).
   - `test_delete_confirmed_409`; `test_delete_requires_purchases_delete` (Employee and a role with only `invoice_ai.*` → 403).
   - `test_cancel_reverses_stock`: confirm sample (1 @ 12800) → cancel → `status="cancelled"`, balance `on_hand=0`, `avg_cost=0`; one `purchase_return` movement `qty=-1`, `unit_cost=12800.0000`, linked to invoice + vendor; number unchanged `PI/26-27/00001`; audit `purchase_invoice.cancelled` with reason.
@@ -55,8 +55,8 @@
   - `test_cancel_blocked_when_stock_too_low`: confirm A (qty 1), then insert a `manual_adjustment` movement −1 via `remove_stock(..., movement_type="manual_adjustment")` → cancel 409 with the exact message naming the product; no new movement; status still confirmed.
   - `test_cancelled_invoice_can_be_reentered` (upload same bill → `duplicate_of is None`, confirm 200 new number `PI/26-27/00002`).
   - `test_cancelled_is_read_only` (PUT/extract/confirm → 409); `test_cancel_draft_409`.
-- [ ] **Step 2:** `uv run pytest tests/test_purchase_cancel.py -v` → FAIL. **Step 3:** Implement. **Step 4:** `uv run pytest -q`, `uv run ruff check .` → PASS (regenerate `openapi.json`).
-- [ ] **Step 5: Commit** `feat(api): delete draft and cancel confirmed purchase invoices`.
+- [x] **Step 2:** `uv run pytest tests/test_purchase_cancel.py -v` → FAIL. **Step 3:** Implement. **Step 4:** `uv run pytest -q`, `uv run ruff check .` → PASS (regenerate `openapi.json`).
+- [x] **Step 5: Commit** `feat(api): delete draft and cancel confirmed purchase invoices`.
 
 ### Task 2: API — vendor detail, edit, delete/deactivate
 
@@ -70,9 +70,9 @@
 - Produces service: `update_vendor(db, vendor, upd: VendorUpdate, actor) -> Vendor`; `delete_or_deactivate_vendor(db, vendor, actor) -> Literal["deleted","deactivated"]`; `vendor_usage(db, vendor_id) -> tuple[int, bool]` (invoice count any status, has movements).
 - Produces: `VendorSuggestion.inactive: bool` (true when the suggested vendor's status is `inactive`).
 
-- [ ] **Step 1: Failing tests:** `test_vendor_detail_with_recent_invoices`; `test_patch_vendor_fields_and_audit` (before/after in audit); `test_patch_vendor_invalid_gstin_422`; `test_patch_vendor_invalid_pan_422`; `test_patch_vendor_gstin_clash_409` (nothing changed); `test_patch_vendor_normalises_spaced_gstin`; `test_delete_unused_vendor_deletes`; `test_delete_vendor_with_confirmed_invoice_deactivates`; `test_delete_vendor_with_cancelled_invoice_deactivates`; `test_inactive_vendor_still_matches_and_flagged` (draft suggestion `matched_by="gstin"`, `inactive=True`; confirm allowed); permissions: Employee 403 on GET detail/PATCH/DELETE; role with only `vendors.view` 200 GET, 403 PATCH/DELETE.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** full suite + ruff → PASS.
-- [ ] **Step 5: Commit** `feat(api): vendor detail, edit and delete/deactivate`.
+- [x] **Step 1: Failing tests:** `test_vendor_detail_with_recent_invoices`; `test_patch_vendor_fields_and_audit` (before/after in audit); `test_patch_vendor_invalid_gstin_422`; `test_patch_vendor_invalid_pan_422`; `test_patch_vendor_gstin_clash_409` (nothing changed); `test_patch_vendor_normalises_spaced_gstin`; `test_delete_unused_vendor_deletes`; `test_delete_vendor_with_confirmed_invoice_deactivates`; `test_delete_vendor_with_cancelled_invoice_deactivates`; `test_inactive_vendor_still_matches_and_flagged` (draft suggestion `matched_by="gstin"`, `inactive=True`; confirm allowed); permissions: Employee 403 on GET detail/PATCH/DELETE; role with only `vendors.view` 200 GET, 403 PATCH/DELETE.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** full suite + ruff → PASS.
+- [x] **Step 5: Commit** `feat(api): vendor detail, edit and delete/deactivate`.
 
 ### Task 3: API — product detail, edit, delete/deactivate; inventory list status
 
@@ -85,9 +85,9 @@
 - Produces service: `update_product(db, product, upd, actor) -> Product`; `delete_or_deactivate_product(db, product, actor) -> Literal["deleted","deactivated"]`.
 - Produces: `LineSuggestion.inactive: bool`.
 
-- [ ] **Step 1: Failing tests:** `test_product_detail_with_movements` (after confirm + cancel: two movements newest first, on_hand 0); `test_patch_product_fields_and_audit`; `test_patch_product_part_code_clash_409`; `test_patch_product_gst_rate_out_of_range_422`; `test_patch_product_rejects_on_hand_422`; `test_delete_unused_product_deletes`; `test_delete_product_with_movements_deactivates`; `test_stock_list_hides_inactive_by_default` (+ `include_inactive=true` shows it with `status="inactive"`); `test_inactive_product_still_matches_and_flagged`; permissions: Employee (has `inventory.view`) 200 GET detail, 403 PATCH/DELETE.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** full suite + ruff → PASS.
-- [ ] **Step 5: Commit** `feat(api): product detail, edit and delete/deactivate`.
+- [x] **Step 1: Failing tests:** `test_product_detail_with_movements` (after confirm + cancel: two movements newest first, on_hand 0); `test_patch_product_fields_and_audit`; `test_patch_product_part_code_clash_409`; `test_patch_product_gst_rate_out_of_range_422`; `test_patch_product_rejects_on_hand_422`; `test_delete_unused_product_deletes`; `test_delete_product_with_movements_deactivates`; `test_stock_list_hides_inactive_by_default` (+ `include_inactive=true` shows it with `status="inactive"`); `test_inactive_product_still_matches_and_flagged`; permissions: Employee (has `inventory.view`) 200 GET detail, 403 PATCH/DELETE.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** full suite + ruff → PASS.
+- [x] **Step 5: Commit** `feat(api): product detail, edit and delete/deactivate`.
 
 ### Task 4: CRM — purchases: review Cancel/Back, list View/Delete/Cancel
 
@@ -100,9 +100,9 @@
 - Consumes: Task 1 routes and DraftOut cancel fields.
 - Copy (exact): review buttons "Cancel" (draft) / "Back" (read-only); dirty prompt title "Discard unsaved changes?", confirm "Discard"; list delete dialog title "Delete draft invoice?", confirm "Delete"; cancel dialog title "Cancel invoice <number>?", body "This takes the stock it added back out. The invoice stays in the list as Cancelled.", optional "Reason" textarea, confirm "Cancel invoice"; cancelled banner "Cancelled on <dd-mm-yyyy> by <name>" + ": <reason>" when present; status badges "Draft" / "Confirmed" / "Cancelled".
 
-- [ ] **Step 1: Failing tests:** `cancel_with_clean_form_navigates_back`; `cancel_with_dirty_form_asks_first` (Discard → navigates, no PUT; dismiss → stays); `read_only_shows_back`; `cancelled_banner_shows_reason`; list: `view_button_opens_review`; `delete_draft_with_confirmation` (DELETE sent only after confirm; row disappears after refetch); `cancel_confirmed_with_reason` (POST body `{"reason":"wrong bill"}`); `cancel_409_shows_message` (toast with server detail); `actions_hidden_without_purchases_delete`; `cancelled_row_has_no_actions_but_view`; rows still have `cursor-pointer`.
-- [ ] **Step 2:** `pnpm test` → FAIL. **Step 3:** Implement. **Step 4:** `pnpm test`, `pnpm build`, `pnpm lint` (no new warnings) → PASS.
-- [ ] **Step 5: Commit** `feat(crm): purchase cancel/delete actions and review cancel`.
+- [x] **Step 1: Failing tests:** `cancel_with_clean_form_navigates_back`; `cancel_with_dirty_form_asks_first` (Discard → navigates, no PUT; dismiss → stays); `read_only_shows_back`; `cancelled_banner_shows_reason`; list: `view_button_opens_review`; `delete_draft_with_confirmation` (DELETE sent only after confirm; row disappears after refetch); `cancel_confirmed_with_reason` (POST body `{"reason":"wrong bill"}`); `cancel_409_shows_message` (toast with server detail); `actions_hidden_without_purchases_delete`; `cancelled_row_has_no_actions_but_view`; rows still have `cursor-pointer`.
+- [x] **Step 2:** `pnpm test` → FAIL. **Step 3:** Implement. **Step 4:** `pnpm test`, `pnpm build`, `pnpm lint` (no new warnings) → PASS.
+- [x] **Step 5: Commit** `feat(crm): purchase cancel/delete actions and review cancel`.
 
 ### Task 5: CRM — vendor detail, edit, delete; inactive badge
 
@@ -115,9 +115,9 @@
 - Consumes: Task 2 routes, `ConfirmDialog` (Task 4).
 - Copy: delete dialog title "Delete vendor <name>?"; body when `can_delete` "This vendor has never been used and will be deleted." else "This vendor has purchase history, so it will be marked Inactive instead of deleted."; confirm "Delete" / "Make inactive"; success toasts "Vendor deleted" / "Vendor marked inactive"; review badge "Inactive vendor".
 
-- [ ] **Step 1: Failing tests:** `list_row_opens_detail`; `detail_shows_recent_invoices` (row → `/purchases/{id}`); `edit_saves_patch` (PATCH body has only changed fields; form validates GSTIN format client-side with the same regex as the API); `patch_409_shows_message`; `delete_dialog_wording_unused` / `_used`; `delete_navigates_to_list`; `edit_and_delete_hidden_without_permissions`; review `inactive_vendor_badge`.
-- [ ] **Step 2–4:** RED → implement → `pnpm test/build/lint` GREEN.
-- [ ] **Step 5: Commit** `feat(crm): vendor detail, edit and delete`.
+- [x] **Step 1: Failing tests:** `list_row_opens_detail`; `detail_shows_recent_invoices` (row → `/purchases/{id}`); `edit_saves_patch` (PATCH body has only changed fields; form validates GSTIN format client-side with the same regex as the API); `patch_409_shows_message`; `delete_dialog_wording_unused` / `_used`; `delete_navigates_to_list`; `edit_and_delete_hidden_without_permissions`; review `inactive_vendor_badge`.
+- [x] **Step 2–4:** RED → implement → `pnpm test/build/lint` GREEN.
+- [x] **Step 5: Commit** `feat(crm): vendor detail, edit and delete`.
 
 ### Task 6: CRM — Stock → Inventory; product detail, edit, delete; inactive badge
 
@@ -131,10 +131,23 @@
 - Consumes: Task 3 routes, `ConfirmDialog`.
 - Copy: page title "Inventory"; checkbox "Show inactive"; delete dialog title "Delete product <name>?"; bodies "This product has never been stocked and will be deleted." / "This product has stock history, so it will be marked Inactive instead of deleted."; confirm "Delete" / "Make inactive"; review badge "Inactive product"; detail shows on-hand and average cost read-only with note "Stock changes only through purchases and cancellations."
 
-- [ ] **Step 1: Failing tests:** `nav_shows_inventory_label`; `stock_path_redirects_to_inventory`; `show_inactive_toggles_param`; `row_opens_detail`; `detail_shows_movements` (types rendered "Purchase receipt" / "Purchase return"); `edit_saves_patch_without_quantity_fields` (no on_hand input exists); `delete_dialog_wording_unused` / `_used`; `edit_delete_hidden_without_permissions`; review `inactive_product_badge`.
-- [ ] **Step 2–4:** RED → implement → `pnpm test/build/lint` GREEN.
-- [ ] **Step 5: Commit** `feat(crm): inventory rename with product detail, edit and delete`.
+- [x] **Step 1: Failing tests:** `nav_shows_inventory_label`; `stock_path_redirects_to_inventory`; `show_inactive_toggles_param`; `row_opens_detail`; `detail_shows_movements` (types rendered "Purchase receipt" / "Purchase return"); `edit_saves_patch_without_quantity_fields` (no on_hand input exists); `delete_dialog_wording_unused` / `_used`; `edit_delete_hidden_without_permissions`; review `inactive_product_badge`.
+- [x] **Step 2–4:** RED → implement → `pnpm test/build/lint` GREEN.
+- [x] **Step 5: Commit** `feat(crm): inventory rename with product detail, edit and delete`.
 
 ### Task 7: Manual check
 
-- [ ] `uv run alembic upgrade head`; restart API (it caches settings). In the CRM as admin: open `PI/26-27/00001` → Back; Cancel it with a reason → banner + Cancelled badge; Inventory shows the cabinet at 0 (Show inactive not needed; product still active); delete the leftover drafts; open Shri Infotech → Delete → dialog says Make inactive → vendor Inactive; `/stock` lands on `/inventory`.
+- [x] `uv run alembic upgrade head`; restart API (it caches settings). In the CRM as admin: open `PI/26-27/00001` → Back; Cancel it with a reason → banner + Cancelled badge; Inventory shows the cabinet at 0 (Show inactive not needed; product still active); delete the leftover drafts; open Shri Infotech → Delete → dialog says Make inactive → vendor Inactive; `/stock` lands on `/inventory`.
+
+---
+
+## Execution notes (2026-12-03)
+
+- All 7 tasks done plus final-review fixes (erp-api `0212acf`, erp-crm `83f3330`). erp-api 393 passed / 1 skipped; erp-crm 148 passed.
+- Rulings beyond the plan: average cost never goes below 0 on cancel; vendor edit re-derives PAN from GSTIN and rejects mismatches; confirm and cancel lock stock in the same product order; Delete/"Make inactive" hidden for records already inactive with history.
+
+### Follow-ups (triaged "can wait")
+- Draft deleted while its Gemini extraction is running returns a 500 (should be 404).
+- Movement-history tests: multi-line partial-failure cancel, avg-floor branch, blob-delete failure.
+- `confirmed_invoice_count` via count(*); 404/409 documented in OpenAPI responses; length limits in schemas (OpenAPI) not only service.
+- CRM: rows without link semantics; background refetch can reset a dirty form; sidebar navigation not dirty-guarded; cancel-dialog title flicker on close; `['vendor'|'product', id]` not evicted after delete (refetch then 404 message).
