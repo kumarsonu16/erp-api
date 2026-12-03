@@ -229,3 +229,42 @@ def test_permissions(pclient, padmin, db, seeded):  # noqa: F811
     assert pclient.get(f"{V}/{v.id}", headers=vv).status_code == 200
     assert pclient.patch(f"{V}/{v.id}", headers=vv, json={}).status_code == 403
     assert pclient.delete(f"{V}/{v.id}", headers=vv).status_code == 403
+
+
+def test_gstin_only_edit_rederives_pan(pclient, padmin, db):
+    v = _vendor(db, pan="ZZZZZ9999Z")
+    r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={"gstin": GSTIN})
+    assert r.status_code == 200, r.text
+    assert r.json()["pan"] == "AADCD9156G"
+
+
+def test_clearing_gstin_keeps_pan(pclient, padmin, db):
+    v = _vendor(db, gstin=GSTIN, pan="AADCD9156G")
+    r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={"gstin": None})
+    assert r.status_code == 200, r.text
+    assert r.json()["gstin"] is None and r.json()["pan"] == "AADCD9156G"
+
+
+def test_gstin_pan_mismatch_422_and_match_ok(pclient, padmin, db):
+    v = _vendor(db)
+    r = pclient.patch(
+        f"{V}/{v.id}", headers=padmin, json={"gstin": GSTIN, "pan": "ABCDE1234F"}
+    )
+    assert r.status_code == 422
+    r = pclient.patch(
+        f"{V}/{v.id}", headers=padmin, json={"gstin": GSTIN, "pan": "AADCD9156G"}
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_delete_race_falls_back_to_deactivate(pclient, padmin, db, monkeypatch):
+    import app.vendors.service as svc
+
+    _booked(pclient, padmin)
+    v = db.scalars(select(Vendor)).one()
+    monkeypatch.setattr(svc, "vendor_usage", lambda db, vid: (0, False))
+    r = pclient.delete(f"{V}/{v.id}", headers=padmin)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"result": "deactivated"}
+    db.expire_all()
+    assert db.get(Vendor, v.id).status == "inactive"

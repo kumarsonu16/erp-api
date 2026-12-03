@@ -117,6 +117,12 @@ def update_vendor(
             raise VendorError("Invalid PAN", 422)
         fields["pan"] = p
     if fields.get("gstin"):
+        derived = pan_from_gstin(fields["gstin"])
+        if fields.get("pan") and fields["pan"] != derived:
+            raise VendorError("PAN does not match GSTIN", 422)
+        if "pan" not in fields:
+            fields["pan"] = derived
+    if fields.get("gstin"):
         clash = db.scalar(
             select(Vendor.id).where(
                 Vendor.gstin == fields["gstin"], Vendor.id != vendor.id
@@ -173,17 +179,23 @@ def delete_or_deactivate_vendor(
     snap = {"name": vendor.name, "gstin": vendor.gstin, "pan": vendor.pan}
     if count == 0 and not has_mv:
         vid = vendor.id
-        db.delete(vendor)
-        db.flush()
-        record(
-            db,
-            actor=actor,
-            action="vendor.deleted",
-            entity_type="vendor",
-            entity_id=vid,
-            before=snap,
-        )
-        return "deleted"
+        try:
+            with db.begin_nested():
+                db.delete(vendor)
+                db.flush()
+        except IntegrityError:
+            # A reference landed after the usage check: deactivate instead.
+            db.refresh(vendor)
+        else:
+            record(
+                db,
+                actor=actor,
+                action="vendor.deleted",
+                entity_type="vendor",
+                entity_id=vid,
+                before=snap,
+            )
+            return "deleted"
     before_status = vendor.status
     vendor.status = "inactive"
     db.flush()
