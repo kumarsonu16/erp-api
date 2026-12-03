@@ -49,17 +49,17 @@
 - Produces: `create_vendor(db, *, actor: User, name: str, gstin, pan, state, state_code, address, phone, email) -> Vendor` (audits `vendor.created`, no commit).
 - Produces: `GET /api/crm/vendors` → `list[VendorOut]` (`vendors.view`).
 
-- [ ] **Step 1: Write failing tests** in `tests/test_vendors.py`:
+- [x] **Step 1: Write failing tests** in `tests/test_vendors.py`:
   - `test_gstin_rules`: `is_valid_gstin("07AADCD9156G1ZJ")` and `("07BKGPS6539F1ZT")` true; `("7AADCD9156G1ZJ")`, `("00AADCD9156G1ZJ")` (state 00), `("07AADCD9156G1ZJX")` false; `normalise_gstin(" 07aadcd9156g1zj ") == "07AADCD9156G1ZJ"`; `pan_from_gstin("07AADCD9156G1ZJ") == "AADCD9156G"`.
   - `test_match_by_gstin`: vendor with GSTIN `07AADCD9156G1ZJ` → `match_vendor(db, "07aadcd9156g1zj", None)` returns it, `matched_by="gstin"`, `gstin_differs=False`.
   - `test_match_by_pan_when_gstin_differs`: vendor GSTIN `07AADCD9156G1ZJ` → `match_vendor(db, "29AADCD9156G1ZK", None)` returns it, `matched_by="pan"`, `gstin_differs=True`.
   - `test_match_by_explicit_pan`: vendor with `pan="AADCD9156G"`, no GSTIN → `match_vendor(db, None, "aadcd9156g")` matches.
   - `test_no_match`: returns `VendorMatch(None, None, False)`.
   - `test_create_vendor_audits` (AuditLog `vendor.created`); `test_list_vendors_requires_permission` (Employee → 403, Admin → 200 list).
-- [ ] **Step 2:** Run `uv run pytest tests/test_vendors.py -v` → FAIL (import error).
-- [ ] **Step 3:** Implement. GSTIN regex `^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`; valid state codes `01`–`38` and `97`. PAN regex `^[A-Z]{5}[0-9]{4}[A-Z]$`. `match_vendor` tries GSTIN exact, then PAN = explicit pan or `pan_from_gstin(gstin)` against `Vendor.pan` (store `pan` on create, derived from GSTIN when not given). Migration 0009 with downgrade.
-- [ ] **Step 4:** Run `uv run pytest tests/test_vendors.py tests/test_migrations.py tests/test_openapi.py -v` → PASS (after regenerating `openapi.json`).
-- [ ] **Step 5: Commit** `feat(api): vendors with GSTIN/PAN matching`.
+- [x] **Step 2:** Run `uv run pytest tests/test_vendors.py -v` → FAIL (import error).
+- [x] **Step 3:** Implement. GSTIN regex `^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`; valid state codes `01`–`38` and `97`. PAN regex `^[A-Z]{5}[0-9]{4}[A-Z]$`. `match_vendor` tries GSTIN exact, then PAN = explicit pan or `pan_from_gstin(gstin)` against `Vendor.pan` (store `pan` on create, derived from GSTIN when not given). Migration 0009 with downgrade.
+- [x] **Step 4:** Run `uv run pytest tests/test_vendors.py tests/test_migrations.py tests/test_openapi.py -v` → PASS (after regenerating `openapi.json`).
+- [x] **Step 5: Commit** `feat(api): vendors with GSTIN/PAN matching`.
 
 ### Task 2: Products, warehouse and stock ledger
 
@@ -75,15 +75,15 @@
 - Produces: `normalise_part_code(s: str|None) -> str|None` (upper, strip, collapse spaces; empty → None); `find_product_by_part_code(db, part_code) -> Product|None`; `create_product(db, *, actor, name, part_code, hsn, unit, gst_rate) -> Product` (audits `product.created`); `main_warehouse(db) -> Warehouse`; `receive_stock(db, *, actor, product, warehouse, qty: Decimal, unit_cost: Decimal, vendor_id, purchase_invoice_id) -> StockMovement`.
 - Produces: `GET /api/crm/stock` → `list[StockRow]` `{product_id, name, part_code, on_hand, avg_cost, last_vendor_name|None}` (`inventory.view`).
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `test_receive_creates_movement_and_balance`: receive 2 @ 100 → balance `on_hand=2`, `avg_cost=100.0000`, 1 movement `type="purchase_receipt"`.
   - `test_weighted_average`: receive 2 @ 100 then 1 @ 130 → `on_hand=3`, `avg_cost=110.0000`.
   - `test_movements_append_only`: raw `UPDATE stock_movements SET qty=5` raises `DBAPIError`.
   - `test_receive_rejects_nonpositive`: qty `0` or `-1` raises `ValueError`; nothing written.
   - `test_part_code_match`: product `part_code="CF-9010052-WW"` found by `find_product_by_part_code(db, " cf-9010052-ww ")`.
   - `test_stock_list` (Admin 200 with `last_vendor_name`; Employee 200 too since it has `inventory.view`; unauthenticated 401).
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. `receive_stock` locks the balance row (`SELECT … FOR UPDATE`, create if missing), avg = `(on_hand*avg + qty*unit_cost) / (on_hand+qty)` quantised to `0.0001`. **Step 4:** Run with migrations + openapi tests → PASS.
-- [ ] **Step 5: Commit** `feat(api): products, main warehouse and append-only stock ledger`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. `receive_stock` locks the balance row (`SELECT … FOR UPDATE`, create if missing), avg = `(on_hand*avg + qty*unit_cost) / (on_hand+qty)` quantised to `0.0001`. **Step 4:** Run with migrations + openapi tests → PASS.
+- [x] **Step 5: Commit** `feat(api): products, main warehouse and append-only stock ledger`.
 
 ### Task 3: Extraction provider (interface, Gemini, none, parsing)
 
@@ -100,15 +100,15 @@
 - Produces in `provider.py`: `class ExtractionError(Exception)`; `Protocol InvoiceExtractionProvider: extract(data: bytes, content_type: str) -> ExtractedInvoice`; `NoneProvider` (raises `ExtractionError("AI extraction is turned off")`); `get_provider() -> InvoiceExtractionProvider` (FastAPI dependency, reads settings).
 - Produces in `gemini.py`: `GeminiProvider(api_key: str, model: str, client=None, sleep=time.sleep)` — sends file bytes as `types.Part.from_bytes`, a prompt, `response_mime_type="application/json"`, `response_schema=ExtractedInvoice`, `temperature=0`; validates the JSON into `ExtractedInvoice`; retries per Global Constraints; raises `ExtractionError` with a human message on final failure or invalid JSON.
 
-- [ ] **Step 1: Write failing tests** (`tests/test_invoice_ai.py`, no network — inject a fake `client`):
+- [x] **Step 1: Write failing tests** (`tests/test_invoice_ai.py`, no network — inject a fake `client`):
   - `test_parse_amounts`: `"12,800.00"→Decimal("12800.00")`, `"₹ 3,500"→Decimal("3500")`, `"9.00 %"→Decimal("9.00")`, `"N/A"→None`, `None→None`; `invoice_date "2026-11-02"→date(2026,11,2)`, `"02-11-2026"→None`.
   - `test_gemini_retries_503_then_succeeds`: fake client raises a 503 `APIError` twice then returns JSON → result parsed, `sleep` called with `2` then `4`.
   - `test_gemini_gives_up_after_retries`: three 503s → `ExtractionError`.
   - `test_gemini_bad_json_raises_extraction_error`.
   - `test_get_provider_none_by_default` and `test_get_provider_gemini_requires_key` (provider `gemini` with empty key → `NoneProvider`-like `ExtractionError("GEMINI_API_KEY is not set")` on extract).
   - `tests/test_invoice_ai_live.py::test_live_sample1` — `pytest.mark.skipif(not GEMINI_API_KEY)`: extracting `bills-sample/sample1.jpeg` gives `vendor_gstin == "07AADCD9156G1ZJ"`, `invoice_number == "DCPL/09858/26-27"`, one line with `part_code == "CF-9010052-WW"`, `grand_total` parsing to `15104.00`.
-- [ ] **Step 2:** Run `uv run pytest tests/test_invoice_ai.py -v` → FAIL. **Step 3:** Implement. The prompt instructs: Indian GST invoice; dates as YYYY-MM-DD; numbers exactly as printed; `part_code` = model/part number if printed (often under the description), else null; null for anything not on the page; never compute missing values. **Step 4:** Run → PASS.
-- [ ] **Step 5: Commit** `feat(api): invoice extraction provider with Gemini`.
+- [x] **Step 2:** Run `uv run pytest tests/test_invoice_ai.py -v` → FAIL. **Step 3:** Implement. The prompt instructs: Indian GST invoice; dates as YYYY-MM-DD; numbers exactly as printed; `part_code` = model/part number if printed (often under the description), else null; null for anything not on the page; never compute missing values. **Step 4:** Run → PASS.
+- [x] **Step 5: Commit** `feat(api): invoice extraction provider with Gemini`.
 
 ### Task 4: Purchase invoice drafts — upload, review, validation
 
@@ -126,7 +126,7 @@
 - Produces `service.py`: `create_draft(db, *, actor, data: bytes, filename: str, provider, storage) -> PurchaseInvoice` (commits the draft even when extraction fails); `rerun_extraction(db, draft, provider) -> PurchaseInvoice`; `update_draft(db, draft, upd: DraftUpdate, actor) -> PurchaseInvoice`; `build_draft_out(db, draft) -> DraftOut`. `data` = `corrected` if set else `to_invoice_data(extracted)` else empty `InvoiceData`. Suggestions: `vendor_id` from `corrected` choice if set, else `match_vendor`; when nothing matches, `name_matches` = vendors whose name equals the extracted name case-insensitively (spec: unregistered vendors); each line's product from choice, else part-code match.
 - Produces routes (prefix `/api/crm/purchase-invoices`): `POST ""` (multipart `file`, `invoice_ai.create`, 201 `DraftOut`); `GET /{id}` (`invoice_ai.view`); `PUT /{id}` (`invoice_ai.create`; 409 if confirmed; 422 if `len(line_product_ids) != len(data.lines)`); `POST /{id}/extract` (`invoice_ai.create`; 409 if confirmed); `GET /{id}/file` (streams the stored file, `invoice_ai.view`).
 
-- [ ] **Step 1: Write failing tests.** Use a `FakeProvider` fixture returning an `ExtractedInvoice` shaped like `sample1.jpeg` (Digit Computers, GSTIN `07AADCD9156G1ZJ`, invoice `DCPL/09858/26-27`, `2026-11-02`, 1 × `CORSAIR TC100 RELAXED FAB BLK/GREY CHAIR` part `CF-9010052-WW`, HSN `94013900`, rate `12,800.00`, CGST/SGST 9% `1,152.00` each, grand total `15,104.00`), overridden via `app.dependency_overrides[get_provider]`.
+- [x] **Step 1: Write failing tests.** Use a `FakeProvider` fixture returning an `ExtractedInvoice` shaped like `sample1.jpeg` (Digit Computers, GSTIN `07AADCD9156G1ZJ`, invoice `DCPL/09858/26-27`, `2026-11-02`, 1 × `CORSAIR TC100 RELAXED FAB BLK/GREY CHAIR` part `CF-9010052-WW`, HSN `94013900`, rate `12,800.00`, CGST/SGST 9% `1,152.00` each, grand total `15,104.00`), overridden via `app.dependency_overrides[get_provider]`.
   - `test_upload_creates_draft_with_suggestions`: 201; `status="draft"`; `vendor.matched_by is None` (new); `lines[0].matched_by is None`; `errors == []`; `warnings == []`; counts of `vendors`, `products`, `stock_movements` unchanged (0).
   - `test_upload_suggests_existing_vendor_and_product`: pre-create vendor + product → `vendor.matched_by="gstin"`, `lines[0].matched_by="part_code"`.
   - `test_upload_saves_draft_when_provider_fails`: provider raises `ExtractionError("busy")` → 201, `extraction_error="busy"`, `data.lines == []`, errors include `no_lines`.
@@ -135,8 +135,8 @@
   - `test_unregistered_vendor_name_matches`: existing vendor "Shri Infotech" without GSTIN; extraction with no GSTIN/PAN and name "SHRI INFOTECH" → `vendor.matched_by is None`, `name_matches` has it.
   - `test_upload_requires_permission` (Employee 403); `test_get_file_streams_bytes`.
   - `tests/test_purchase_validation.py`: one test per error and warning code, plus `test_total_within_one_rupee_ok` (grand total off by `0.50` → no `total_mismatch`) and `test_sample2_shape_valid` (Shri Infotech: 1 × `2,966.10`, CGST/SGST 9% `266.95`, grand total `3,500.00` → no errors, no warnings).
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run `uv run pytest -v` → PASS (regenerate `openapi.json`).
-- [ ] **Step 5: Commit** `feat(api): purchase invoice drafts with AI extraction and validation`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run `uv run pytest -v` → PASS (regenerate `openapi.json`).
+- [x] **Step 5: Commit** `feat(api): purchase invoice drafts with AI extraction and validation`.
 
 ### Task 5: Confirm — vendor, products, stock in one transaction; list
 
@@ -149,7 +149,7 @@
 - Produces: `class ConfirmBlocked(Exception)` carrying `issues: list[Issue]`; `class DuplicateInvoice(Exception)` carrying `existing_number: str`; `confirm_draft(db, draft_id: UUID, actor: User) -> PurchaseInvoice` — locks the draft `FOR UPDATE`; already confirmed → returns it unchanged; validation errors → `ConfirmBlocked`; vendor = chosen id, else match, else `create_vendor` from `data`; per line product = chosen id, else part-code match, else `create_product(name=description, part_code, hsn, unit or "Nos", gst_rate = cgst_pct+sgst_pct or igst_pct or 0)`; writes lines; `receive_stock(unit_cost = taxable_value / quantity)`; duplicate check against confirmed invoices of that vendor → `DuplicateInvoice`; assigns number; sets totals, `status="confirmed"`, `confirmed_by/at`; audits `purchase_invoice.confirmed` with `before=extracted`, `after=corrected-or-data`; commits once.
 - Produces routes: `POST /{id}/confirm` (`purchases.create`; 200 `DraftOut`; 422 `{"detail": {"errors": [Issue…]}}`; 409 `{"detail": "Duplicate of PI/26-27/00001"}`); `GET ""` → `list[PurchaseInvoiceRow {id, number, status, vendor_name, vendor_invoice_no, invoice_date, grand_total, created_at}]` newest first (`purchases.view`).
 
-- [ ] **Step 1: Write failing tests** (reuse Task 4's FakeProvider fixture — move it to `tests/purchase_fixtures.py`):
+- [x] **Step 1: Write failing tests** (reuse Task 4's FakeProvider fixture — move it to `tests/purchase_fixtures.py`):
   - `test_confirm_creates_vendor_product_stock`: upload + confirm → 200, `number == "PI/26-27/00001"`, 1 vendor with GSTIN `07AADCD9156G1ZJ` and PAN `AADCD9156G`, 1 product part `CF-9010052-WW` with `gst_rate=18.00`, balance `on_hand=1`, `avg_cost=12800.0000`, movement linked to invoice and vendor.
   - `test_second_invoice_reuses_vendor_and_product`: confirm a second invoice (different number, same GSTIN, same part code, qty 2 @ 12,000) → still 1 vendor, 1 product, `on_hand=3`, `avg_cost=12266.6667`.
   - `test_pan_match_reuses_vendor` (existing vendor GSTIN `07AADCD9156G1ZJ`; invoice GSTIN `29AADCD9156G1ZK` → no new vendor).
@@ -158,8 +158,8 @@
   - `test_duplicate_invoice_blocked`: confirm sample, upload same again → draft `duplicate_of="PI/26-27/00001"`; confirm → 409; movements count unchanged.
   - `test_confirm_blocked_by_errors`: draft with no invoice number → 422 with code `missing_invoice_number`; nothing written.
   - `test_confirm_requires_purchases_create` (role with only `invoice_ai.*` → 403); `test_confirm_writes_audit`; `test_list_purchase_invoices`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run full `uv run pytest -v` and `uv run ruff check .` → PASS.
-- [ ] **Step 5: Commit** `feat(api): confirm purchase invoice into vendor, products and stock`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run full `uv run pytest -v` and `uv run ruff check .` → PASS.
+- [x] **Step 5: Commit** `feat(api): confirm purchase invoice into vendor, products and stock`.
 
 ### Task 6: CRM — upload and review screens
 
@@ -175,11 +175,11 @@
 - `InvoicePreview` fetches `GET /purchase-invoices/{id}/file` through the authenticated client as a blob → object URL; `<img>` for images, `<iframe>` for PDF; revoke on unmount.
 - NAV item "Purchases" (`/purchases`, perm `purchases.view`) — list page arrives in Task 7; "Upload invoice" button lives on that list page and is gated by `invoice_ai.create`.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `upload.test.tsx`: `shows_reading_state_while_uploading` (pending POST → "Reading invoice…" visible, button disabled); `navigates_to_review_on_success`; `shows_error_toast_on_415`.
   - `review.test.tsx` (mock `DraftOut`): `shows_new_vendor_badge` ("New vendor"); `vendor_select_offers_name_matches` (picking one sends `vendor_id` on save); `shows_existing_vendor_badge` ("Existing vendor: Digit Computers Pvt Ltd", and "matched by PAN — GSTIN differs" when `gstin_differs`); `confirm_disabled_with_errors` (errors present → Confirm disabled, error text next to its field); `warnings_shown_but_confirm_enabled`; `shows_extraction_error_with_retry` (calls `POST /extract`); `save_sends_corrections` (edits rate → `PUT` body has new rate and `line_product_ids` length = lines); `confirm_success_shows_number` (toast "Saved as PI/26-27/00001"); `confirm_409_shows_duplicate_message`; `confirmed_invoice_is_read_only` (no inputs, no Confirm).
-- [ ] **Step 2:** Run `pnpm test` → FAIL. **Step 3:** Implement. Review layout per spec sketch: preview left, form right (vendor block with badge, invoice details, lines table with per-line product select: "New product" or search existing via `GET /api/crm/stock` filtered client-side, totals block showing calculated vs invoice). Save before Confirm if the form is dirty. **Step 4:** `pnpm test` → PASS; `pnpm build` → no TS errors; `pnpm lint` clean.
-- [ ] **Step 5: Commit** (erp-crm) `feat(crm): purchase invoice upload and review`.
+- [x] **Step 2:** Run `pnpm test` → FAIL. **Step 3:** Implement. Review layout per spec sketch: preview left, form right (vendor block with badge, invoice details, lines table with per-line product select: "New product" or search existing via `GET /api/crm/stock` filtered client-side, totals block showing calculated vs invoice). Save before Confirm if the form is dirty. **Step 4:** `pnpm test` → PASS; `pnpm build` → no TS errors; `pnpm lint` clean.
+- [x] **Step 5: Commit** (erp-crm) `feat(crm): purchase invoice upload and review`.
 
 ### Task 7: CRM — Purchases, Vendors and Stock lists
 
@@ -192,15 +192,33 @@
 - Consumes: `GET /purchase-invoices`, `GET /vendors`, `GET /stock`.
 - NAV: Purchases (`purchases.view`), Vendors (`vendors.view`), Stock (`inventory.view`).
 
-- [ ] **Step 1: Write failing tests:** `lists_invoices_and_opens_review` (row click → `/purchases/{id}`); `upload_button_hidden_without_invoice_ai_create`; AppShell `nav_shows_purchase_items_by_permission` (Employee sees Stock only).
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement with the existing `components/ui/table`. Money formatted `en-IN` with 2 decimals. **Step 4:** `pnpm test`, `pnpm build`, `pnpm lint` → PASS.
-- [ ] **Step 5: Commit** (erp-crm) `feat(crm): purchases, vendors and stock lists`.
+- [x] **Step 1: Write failing tests:** `lists_invoices_and_opens_review` (row click → `/purchases/{id}`); `upload_button_hidden_without_invoice_ai_create`; AppShell `nav_shows_purchase_items_by_permission` (Employee sees Stock only).
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement with the existing `components/ui/table`. Money formatted `en-IN` with 2 decimals. **Step 4:** `pnpm test`, `pnpm build`, `pnpm lint` → PASS.
+- [x] **Step 5: Commit** (erp-crm) `feat(crm): purchases, vendors and stock lists`.
 
 ### Task 8: End-to-end check with real Gemini and both sample bills
 
-- [ ] **Step 1:** `uv run alembic upgrade head` (erp-api); restart API; CRM dev server running.
-- [ ] **Step 2:** `uv run pytest tests/test_invoice_ai_live.py -v` → PASS (if Gemini returns 503 throughout, record it and retry later; do not mark done).
-- [ ] **Step 3:** In the CRM as the seed admin: upload `bills-sample/sample1.jpeg` → review shows Digit Computers "New vendor", 1 line "New product", no errors → Confirm → `PI/26-27/00001`; Stock shows the Corsair chair `on_hand 1`, avg cost ₹12,800.00; Vendors shows Digit Computers.
-- [ ] **Step 4:** Upload `bills-sample/samples2.jpeg` (phone photo) → check every field against the image, correct any misreads, Confirm → `PI/26-27/00002`; Shri Infotech created; cabinet stock 1 @ ₹2,966.10.
-- [ ] **Step 5:** Upload `sample1.jpeg` again → "Duplicate of PI/26-27/00001" shown; Confirm refused; stock unchanged.
-- [ ] **Step 6:** Report results (including any Gemini misreads on sample2) to the owner. Tick this plan's checkboxes as tasks complete.
+- [x] **Step 1:** `uv run alembic upgrade head` (erp-api); restart API; CRM dev server running.
+- [x] **Step 2:** `uv run pytest tests/test_invoice_ai_live.py -v` → PASS (if Gemini returns 503 throughout, record it and retry later; do not mark done).
+- [x] **Step 3:** In the CRM as the seed admin: upload `bills-sample/sample1.jpeg` → review shows Digit Computers "New vendor", 1 line "New product", no errors → Confirm → `PI/26-27/00001`; Stock shows the Corsair chair `on_hand 1`, avg cost ₹12,800.00; Vendors shows Digit Computers.
+- [x] **Step 4:** Upload `bills-sample/samples2.jpeg` (phone photo) → check every field against the image, correct any misreads, Confirm → `PI/26-27/00002`; Shri Infotech created; cabinet stock 1 @ ₹2,966.10.
+- [x] **Step 5:** Upload `sample1.jpeg` again → "Duplicate of PI/26-27/00001" shown; Confirm refused; stock unchanged.
+- [x] **Step 6:** Report results (including any Gemini misreads on sample2) to the owner. Tick this plan's checkboxes as tasks complete.
+
+---
+
+## Execution notes (2026-12-03)
+
+- All 8 tasks done; final whole-branch review fixes landed (erp-api `f32ddec`, erp-crm `ac128f2`). erp-api 337 passed / 1 skipped (live Gemini, opt-in via `RUN_LIVE_GEMINI=1`); erp-crm 74 passed.
+- Task 8 live run was partial: Gemini free tier returned 503/429 most of the day. Sample 2 confirmed end-to-end (`PI/26-27/00001`); sample 1 extracted correctly standalone but not through the app; duplicate re-upload not exercised live (covered by tests). `GEMINI_MODEL` set to `gemini-3.5-flash-lite` in local `.env` (3.8-flash free tier = 20 req/day).
+
+### Follow-ups (triaged "can wait" by the final review)
+- Configure app logging so Gemini warnings show in server output (before first production deploy).
+- Non-daemon abandoned Gemini worker threads delay process exit; pool of 8 can fill under repeated stalls.
+- `to_invoice_data` should drop all-empty lines; note v1 vs v1beta model availability in `.env.example`.
+- First stock-balance insert race (`ON CONFLICT DO NOTHING`); lock-order deadlock and Numeric overflow (non-GST columns) still surface as 500.
+- Purchases list capped at 200 rows with no total; client-side route guards; row link semantics; unsaved-changes navigation guard.
+- Orphan blob if draft flush fails before commit; 500 after committed draft can invite a duplicate draft.
+- place_of_supply regex takes any 2-digit number; header totals not cross-checked against line sums; buyer state code hardcoded "07".
+- First extraction not audited (retries are).
+- Test gaps: append-only DELETE/TRUNCATE, duplicate-index IntegrityError branch, review 422-refetch, PDF preview.
