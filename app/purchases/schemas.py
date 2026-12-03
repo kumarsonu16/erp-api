@@ -77,6 +77,9 @@ class DraftOut(BaseModel):
     status: InvoiceStatus
     number: str | None
     file_id: uuid.UUID | None
+    has_file: bool
+    # Google Drive web link when the bill is stored there; null otherwise.
+    file_url: str | None
     data: InvoiceData
     extracted: ExtractedInvoice | None
     extraction_error: str | None
@@ -104,3 +107,5 @@ class PurchaseInvoiceRow(BaseModel):
     invoice_date: date | None
     grand_total: Decimal | None
     created_at: datetime
+    has_file: bool
+    file_url: str | None

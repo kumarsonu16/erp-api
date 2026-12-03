@@ -34,12 +34,15 @@ from app.purchases.service import (
     ConfirmConflict,
     DraftError,
     DuplicateInvoice,
+    attach_file,
     build_draft_out,
     cancel_invoice,
     confirm_draft,
     create_draft,
+    create_manual_draft,
     delete_draft,
     list_invoices,
+    relocate_confirmed_file,
     rerun_extraction,
     update_draft,
 )
@@ -113,6 +116,60 @@ def upload_invoice(
     return build_draft_out(db, draft)
 
 
+@router.post("/manual", status_code=201, response_model=DraftOut)
+def create_manual_invoice(
+    user: Annotated[User, Depends(require("invoice_ai.create"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> DraftOut:
+    """Start a draft with no bill, to type the invoice in by hand."""
+    return build_draft_out(db, create_manual_draft(db, user))
+
+
+@router.post(
+    "/{invoice_id}/file",
+    response_model=DraftOut,
+    responses={
+        404: {"description": "Not found"},
+        409: {"description": "Not a draft"},
+        **STORAGE_ERROR_RESPONSES,
+    },
+)
+def attach_invoice_file(
+    request: Request,
+    invoice_id: uuid.UUID,
+    file: Annotated[UploadFile, File()],
+    user: Annotated[User, Depends(require("invoice_ai.create"))],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[Storage, Depends(get_storage)],
+) -> DraftOut:
+    """Attach or replace the bill on a draft. Does not run extraction."""
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    data = file.file.read(limit + 1)  # never read more than limit + 1 bytes
+    try:
+        draft = attach_file(
+            db,
+            invoice_id,
+            user,
+            data,
+            file.filename or "upload",
+            storage,
+            ip=request.client.host if request.client else None,
+        )
+    except DraftError as e:
+        db.rollback()
+        raise HTTPException(e.status_code, str(e)) from e
+    except FileError as e:
+        db.rollback()
+        raise HTTPException(e.status_code, str(e)) from e
+    except StorageError as e:
+        db.rollback()
+        raise storage_http_error(e) from e
+    except Exception:
+        db.rollback()
+        raise
+    return build_draft_out(db, draft)
+
+
 @router.get("", response_model=list[PurchaseInvoiceRow])
 def list_purchase_invoices(
     _: Annotated[User, Depends(require("purchases.view"))],
@@ -136,10 +193,11 @@ def confirm_invoice(
     invoice_id: uuid.UUID,
     user: Annotated[User, Depends(require("purchases.create"))],
     db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[Storage, Depends(get_storage)],
 ) -> DraftOut:
     """Book the invoice into vendors, products and stock. Idempotent."""
     try:
-        draft = confirm_draft(db, invoice_id, user)
+        draft = confirm_draft(db, invoice_id, user, storage)
     except DraftError as e:
         raise HTTPException(e.status_code, str(e)) from e
     except ConfirmBlocked as e:
@@ -200,8 +258,12 @@ def get_invoice(
     invoice_id: uuid.UUID,
     _: Annotated[User, Depends(can_view)],
     db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[Storage, Depends(get_storage)],
 ) -> DraftOut:
-    return build_draft_out(db, _get(db, invoice_id))
+    inv = _get(db, invoice_id)
+    # Best-effort retry of a Drive move that failed after confirm; never fails.
+    relocate_confirmed_file(db, inv, storage)
+    return build_draft_out(db, inv)
 
 
 @router.put("/{invoice_id}", response_model=DraftOut)
@@ -219,7 +281,11 @@ def put_invoice(
     return build_draft_out(db, draft)
 
 
-@router.post("/{invoice_id}/extract", response_model=DraftOut)
+@router.post(
+    "/{invoice_id}/extract",
+    response_model=DraftOut,
+    responses={409: {"description": "Not a draft, or no bill attached"}},
+)
 def extract_invoice(
     invoice_id: uuid.UUID,
     user: Annotated[User, Depends(require("invoice_ai.create"))],
@@ -252,7 +318,7 @@ def get_invoice_file(
     storage: Annotated[Storage, Depends(get_storage)],
 ) -> Response:
     draft = _get(db, invoice_id)
-    f = db.get(StoredFile, draft.file_id)
+    f = db.get(StoredFile, draft.file_id) if draft.file_id is not None else None
     if f is None:
         raise HTTPException(404, "File not found")
     try:

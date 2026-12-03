@@ -178,6 +178,20 @@
         "title": "AuditLogOut",
         "type": "object"
       },
+      "Body_attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post",
+        "type": "object"
+      },
       "Body_upload_api_crm_files_post": {
         "properties": {
           "file": {
@@ -317,8 +331,23 @@
             ],
             "title": "File Id"
           },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Url"
+          },
           "has_corrections": {
             "title": "Has Corrections",
+            "type": "boolean"
+          },
+          "has_file": {
+            "title": "Has File",
             "type": "boolean"
           },
           "id": {
@@ -380,6 +409,8 @@
           "status",
           "number",
           "file_id",
+          "has_file",
+          "file_url",
           "data",
           "extracted",
           "extraction_error",
@@ -2526,6 +2557,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Url"
+          },
           "grand_total": {
             "anyOf": [
               {
@@ -2536,6 +2578,10 @@
               }
             ],
             "title": "Grand Total"
+          },
+          "has_file": {
+            "title": "Has File",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -2605,7 +2651,9 @@
           "vendor_invoice_no",
           "invoice_date",
           "grand_total",
-          "created_at"
+          "created_at",
+          "has_file",
+          "file_url"
         ],
         "title": "PurchaseInvoiceRow",
         "type": "object"
@@ -4463,6 +4511,56 @@
         ]
       }
     },
+    "/api/crm/purchase-invoices/manual": {
+      "post": {
+        "description": "Start a draft with no bill, to type the invoice in by hand.",
+        "operationId": "create_manual_invoice_api_crm_purchase_invoices_manual_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Manual Invoice",
+        "tags": [
+          "purchases"
+        ]
+      }
+    },
     "/api/crm/purchase-invoices/{invoice_id}": {
       "delete": {
         "description": "Delete a draft and its uploaded file.",
@@ -4838,6 +4936,9 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "description": "Not a draft, or no bill attached"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4907,6 +5008,86 @@
           }
         },
         "summary": "Get Invoice File",
+        "tags": [
+          "purchases"
+        ]
+      },
+      "post": {
+        "description": "Attach or replace the bill on a draft. Does not run extraction.",
+        "operationId": "attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Not a draft"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't save the bill to Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
+          }
+        },
+        "summary": "Attach Invoice File",
         "tags": [
           "purchases"
         ]

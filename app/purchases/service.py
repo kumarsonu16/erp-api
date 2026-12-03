@@ -1,8 +1,9 @@
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import PurePath
 
 from sqlalchemy import Column, func, select
 from sqlalchemy.exc import IntegrityError
@@ -10,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
+from app.common.time import fiscal_year
 from app.files.models import StoredFile
-from app.files.service import save_upload
+from app.files.service import ALLOWED_TYPES, save_upload
 from app.files.storage import Storage, get_storage
 from app.inventory.models import Product, StockMovement, Warehouse
 from app.inventory.service import (
@@ -48,6 +50,7 @@ from app.vendors.service import create_vendor, match_vendor
 log = logging.getLogger(__name__)
 
 UNEXPECTED_ERROR = "Extraction failed unexpectedly; retry or enter the invoice manually"
+NO_FILE_MESSAGE = "Attach the bill first"
 
 
 class DraftError(Exception):
@@ -147,6 +150,84 @@ def create_draft(
     return draft
 
 
+def create_manual_draft(db: Session, actor: User) -> PurchaseInvoice:
+    """An empty draft with no bill; the admin types the invoice in."""
+    draft = PurchaseInvoice(file_id=None, status="draft", created_by=actor.id)
+    db.add(draft)
+    db.flush()
+    record(
+        db,
+        actor=actor,
+        action="purchase_invoice.created_manual",
+        entity_type="purchase_invoice",
+        entity_id=draft.id,
+    )
+    db.commit()
+    return draft
+
+
+def attach_file(
+    db: Session,
+    draft_id: uuid.UUID,
+    actor: User,
+    data: bytes,
+    filename: str,
+    storage: Storage,
+    ip: str | None = None,
+) -> PurchaseInvoice:
+    """Attach (or replace) the bill on a draft. Never runs extraction.
+
+    The replaced file's row is deleted in the same transaction and its blob is
+    removed after commit (failures logged and ignored). Raises DraftError
+    (404/409), FileError and StorageError; the caller rolls back on those.
+    """
+    draft = _lock_invoice(db, draft_id)
+    if (status := draft.status) != "draft":
+        db.rollback()
+        raise DraftLocked(status)
+    old = db.get(StoredFile, draft.file_id) if draft.file_id is not None else None
+    old_key = old.key if old is not None else None
+    f = save_upload(
+        db,
+        data=data,
+        original_name=filename,
+        purpose="invoice_upload",
+        actor=actor,
+        storage=storage,
+        ip=ip,
+    )
+    new_key = f.key
+    try:
+        draft.file_id = f.id
+        db.flush()  # repoint the invoice before deleting the old file row
+        if old is not None:
+            db.delete(old)
+        record(
+            db,
+            actor=actor,
+            action="purchase_invoice.file_attached",
+            entity_type="purchase_invoice",
+            entity_id=draft.id,
+            before={"file_id": str(old.id) if old is not None else None},
+            after={"file_id": str(f.id), "original_name": f.original_name},
+            ip=ip,
+        )
+        db.commit()
+    except BaseException:
+        db.rollback()
+        try:
+            storage.delete(new_key)
+        except Exception:
+            log.exception("failed to delete orphan blob %s", new_key)
+        raise
+    if old_key is not None:
+        try:
+            storage.delete(old_key)
+        except Exception:
+            log.exception("failed to delete replaced blob %s", old_key)
+    return draft
+
+
 def rerun_extraction(
     db: Session,
     draft: PurchaseInvoice,
@@ -160,6 +241,8 @@ def rerun_extraction(
     admin corrections are kept unless `discard_corrections` is true."""
     if draft.status != "draft":
         raise DraftLocked(draft.status)
+    if draft.file_id is None:
+        raise DraftError(NO_FILE_MESSAGE, 409)
     f = db.get(StoredFile, draft.file_id)
     if f is None:
         raise DraftError("Invoice file not found", 404)
@@ -391,11 +474,14 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
     cancelled_by = (
         db.get(User, draft.cancelled_by) if cancelled and draft.cancelled_by else None
     )
+    f = db.get(StoredFile, draft.file_id) if draft.file_id is not None else None
     return DraftOut(
         id=draft.id,
         status=draft.status,
         number=draft.number,
         file_id=draft.file_id,
+        has_file=f is not None,
+        file_url=f.web_url if f is not None else None,
         data=data,
         extracted=(
             ExtractedInvoice.model_validate(draft.extracted)
@@ -729,6 +815,10 @@ def _apply_confirm(
     draft.status = "confirmed"
     draft.confirmed_by = actor.id
     draft.confirmed_at = datetime.now(UTC)
+    if draft.file_id is not None:
+        f = db.get(StoredFile, draft.file_id)
+        if f is not None and f.external_id:
+            f.relocate_pending = True  # moved into its folder after commit
     record(
         db,
         actor=actor,
@@ -741,10 +831,17 @@ def _apply_confirm(
     db.flush()
 
 
-def confirm_draft(db: Session, draft_id: uuid.UUID, actor: User) -> PurchaseInvoice:
+def confirm_draft(
+    db: Session,
+    draft_id: uuid.UUID,
+    actor: User,
+    storage: Storage | None = None,
+) -> PurchaseInvoice:
     """Book a draft: vendor, products, lines, stock, number — one transaction.
 
-    Idempotent: an already confirmed invoice is returned unchanged.
+    Idempotent: an already confirmed invoice is returned unchanged. After the
+    commit a Drive-backed bill is moved into its confirmed folder (best effort,
+    never fails the confirm; retried on GET while pending).
     Raises DraftError(404), ConfirmBlocked, DuplicateInvoice, ConfirmConflict;
     on any failure the transaction is rolled back and nothing is written.
     """
@@ -792,7 +889,84 @@ def confirm_draft(db: Session, draft_id: uuid.UUID, actor: User) -> PurchaseInvo
     except BaseException:
         db.rollback()
         raise
+    if storage is not None:
+        relocate_confirmed_file(db, draft, storage)
     return draft
+
+
+# --- Drive relocation ------------------------------------------------------------
+
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+CONFIRMED_ROOT = "Purchase Invoices"
+
+
+def confirmed_location(
+    invoice_date: date,
+    vendor_name: str,
+    number: str,
+    vendor_invoice_no: str | None,
+    ext: str,
+) -> tuple[list[str], str]:
+    """(folder path relative to the storage root, file name) for a confirmed
+    bill, e.g. (["Purchase Invoices", "2026-27", "11-November", "Digit"],
+    "PI-26-27-00001 (DCPL-09858-26-27).jpg")."""
+    month = f"{invoice_date.month:02d}-{_MONTHS[invoice_date.month - 1]}"
+    folders = [CONFIRMED_ROOT, fiscal_year(invoice_date), month, vendor_name]
+    name = number.replace("/", "-")
+    if vendor_invoice_no:
+        name += f" ({vendor_invoice_no.replace('/', '-')})"
+    return folders, name + ext
+
+
+def _file_ext(f: StoredFile) -> str:
+    return ALLOWED_TYPES.get(f.content_type) or PurePath(f.original_name).suffix
+
+
+def relocate_confirmed_file(
+    db: Session, invoice: PurchaseInvoice, storage: Storage
+) -> None:
+    """Move a confirmed invoice's pending Drive file into its folder and clear
+    `relocate_pending`. Best effort: never raises; failures are logged and the
+    flag stays set so a later call retries."""
+    invoice_id = invoice.id
+    try:
+        if invoice.file_id is None:
+            return
+        f = db.get(StoredFile, invoice.file_id)
+        if f is None or not f.relocate_pending:
+            return
+        vendor = db.get(Vendor, invoice.vendor_id) if invoice.vendor_id else None
+        if vendor is None or invoice.number is None or invoice.invoice_date is None:
+            log.warning("cannot relocate file of unbooked invoice %s", invoice.id)
+            return
+        folders, name = confirmed_location(
+            invoice.invoice_date,
+            vendor.name.strip() or "Unknown vendor",
+            invoice.number,
+            invoice.vendor_invoice_no,
+            _file_ext(f),
+        )
+        key = f.key
+        db.commit()  # don't hold a transaction open across the Drive call
+        storage.relocate(key, folders, name)
+        f.relocate_pending = False
+        db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("failed to relocate file of purchase invoice %s", invoice_id)
 
 
 # --- List ----------------------------------------------------------------------
@@ -803,14 +977,16 @@ def list_invoices(
 ) -> list[PurchaseInvoiceRow]:
     """Newest first. Drafts show the (corrected or extracted) values under review."""
     rows = db.execute(
-        select(PurchaseInvoice, Vendor.name)
+        select(PurchaseInvoice, Vendor.name, StoredFile.id, StoredFile.web_url)
         .outerjoin(Vendor, Vendor.id == PurchaseInvoice.vendor_id)
+        .outerjoin(StoredFile, StoredFile.id == PurchaseInvoice.file_id)
         .order_by(PurchaseInvoice.created_at.desc(), PurchaseInvoice.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
     out: list[PurchaseInvoiceRow] = []
-    for inv, vendor_name in rows:
+    for inv, vendor_name, file_id, web_url in rows:
+        has_file = file_id is not None
         if inv.status != "draft":  # confirmed or cancelled: the booked values
             out.append(
                 PurchaseInvoiceRow(
@@ -822,6 +998,8 @@ def list_invoices(
                     invoice_date=inv.invoice_date,
                     grand_total=inv.grand_total,
                     created_at=inv.created_at,
+                    has_file=has_file,
+                    file_url=web_url,
                 )
             )
             continue
@@ -836,6 +1014,8 @@ def list_invoices(
                 invoice_date=d.invoice_date,
                 grand_total=d.grand_total,
                 created_at=inv.created_at,
+                has_file=has_file,
+                file_url=web_url,
             )
         )
     return out
@@ -878,7 +1058,7 @@ def delete_draft(
     if draft.status != "draft":
         db.rollback()
         raise DraftNotDeletable()
-    f = db.get(StoredFile, draft.file_id)
+    f = db.get(StoredFile, draft.file_id) if draft.file_id is not None else None
     key = f.key if f is not None else None
     record(
         db,
@@ -887,7 +1067,7 @@ def delete_draft(
         entity_type="purchase_invoice",
         entity_id=draft.id,
         before={
-            "file_id": str(draft.file_id),
+            "file_id": str(draft.file_id) if draft.file_id is not None else None,
             "original_name": f.original_name if f is not None else None,
             "corrected": draft.corrected,
         },
