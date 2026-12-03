@@ -637,6 +637,7 @@ def _apply_confirm(
 
     warehouse = main_warehouse(db)
     forced = _new_product_flags(draft, len(data.lines))
+    receipts: list[tuple[Product, Decimal, Decimal]] = []
     for i, (ln, sug) in enumerate(zip(data.lines, line_s, strict=True)):
         product = db.get(Product, sug.product_id) if sug.product_id else None
         if product is None and not forced[i]:
@@ -676,13 +677,19 @@ def _apply_confirm(
                 total=ln.total,
             )
         )
+        receipts.append((product, qty, (taxable / qty).quantize(_COST_Q)))
+
+    # Receive in fixed (product, warehouse) order so balance row locks are taken
+    # in the same order as cancel's, and concurrent confirms/cancels cannot
+    # deadlock. Line rows above keep their original order.
+    for product, qty, unit_cost in sorted(receipts, key=lambda r: str(r[0].id)):
         receive_stock(
             db,
             actor=actor,
             product=product,
             warehouse=warehouse,
             qty=qty,
-            unit_cost=(taxable / qty).quantize(_COST_Q),
+            unit_cost=unit_cost,
             vendor_id=vendor.id,
             purchase_invoice_id=draft.id,
         )

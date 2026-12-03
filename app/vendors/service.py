@@ -85,6 +85,17 @@ def create_vendor(
     return v
 
 
+_MAX_LEN = {
+    "name": 200,
+    "state": 100,
+    "state_code": 2,
+    "city": 100,
+    "pin": 10,
+    "phone": 30,
+    "email": 255,
+}
+
+
 class VendorError(Exception):
     def __init__(self, message: str, status_code: int) -> None:
         super().__init__(message)
@@ -116,12 +127,19 @@ def update_vendor(
         if p is not None and not is_valid_pan(p):
             raise VendorError("Invalid PAN", 422)
         fields["pan"] = p
-    if fields.get("gstin"):
-        derived = pan_from_gstin(fields["gstin"])
+    eff_gstin = fields.get("gstin", vendor.gstin)
+    if eff_gstin:
+        derived = pan_from_gstin(eff_gstin)
         if fields.get("pan") and fields["pan"] != derived:
             raise VendorError("PAN does not match GSTIN", 422)
-        if "pan" not in fields:
+        if ("pan" not in fields and "gstin" in fields) or (
+            "pan" in fields and fields["pan"] is None
+        ):
             fields["pan"] = derived
+    for key, limit in _MAX_LEN.items():
+        val = fields.get(key)
+        if isinstance(val, str) and len(val) > limit:
+            raise VendorError(f"{key} must be at most {limit} characters", 422)
     if fields.get("gstin"):
         clash = db.scalar(
             select(Vendor.id).where(

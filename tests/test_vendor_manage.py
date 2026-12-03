@@ -268,3 +268,39 @@ def test_delete_race_falls_back_to_deactivate(pclient, padmin, db, monkeypatch):
     assert r.json() == {"result": "deactivated"}
     db.expire_all()
     assert db.get(Vendor, v.id).status == "inactive"
+
+
+def test_edit_length_limits_422_at_limit_ok(pclient, padmin, db):
+    v = _vendor(db)
+    limits = {
+        "name": 200, "state": 100, "state_code": 2, "city": 100,
+        "pin": 10, "phone": 30, "email": 255,
+    }  # fmt: skip
+    for field, n in limits.items():
+        n_audit = len(list(db.scalars(select(AuditLog))))
+        r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={field: "x" * (n + 1)})
+        assert r.status_code == 422, (field, r.text)
+        assert field in r.json()["detail"]
+        db.expire_all()
+        assert len(list(db.scalars(select(AuditLog)))) == n_audit
+        r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={field: "x" * n})
+        assert r.status_code == 200, (field, r.text)
+
+
+def test_pan_only_edit_validated_against_existing_gstin(pclient, padmin, db):
+    v = _vendor(db, gstin=GSTIN, pan="AADCD9156G")
+    r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={"pan": "ABCDE1234F"})
+    assert r.status_code == 422
+    assert "PAN does not match GSTIN" in r.text
+    r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={"pan": "AADCD9156G"})
+    assert r.status_code == 200, r.text
+
+
+def test_pan_null_rederived_from_gstin(pclient, padmin, db):
+    v = _vendor(db, gstin=GSTIN, pan="AADCD9156G")
+    r = pclient.patch(f"{V}/{v.id}", headers=padmin, json={"pan": None})
+    assert r.status_code == 200, r.text
+    assert r.json()["pan"] == "AADCD9156G"
+    w = _vendor(db, name="NoGst", pan="AADCD9156G")
+    r = pclient.patch(f"{V}/{w.id}", headers=padmin, json={"pan": None})
+    assert r.json()["pan"] is None
