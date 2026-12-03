@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -161,7 +161,6 @@ def get_product(
 def patch_product(
     product_id: uuid.UUID,
     body: ProductUpdate,
-    request: Request,
     user: Annotated[User, Depends(require("products.edit"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProductDetail:

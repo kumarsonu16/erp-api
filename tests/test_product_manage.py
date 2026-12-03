@@ -44,15 +44,36 @@ def test_product_detail_with_movements(pclient, padmin, db):
     assert d["part_code"] == "CF-9010052-WW" and d["status"] == "active"
     assert Decimal(d["on_hand"]) == 0
     assert d["can_delete"] is False
-    assert [m["type"] for m in d["movements"]] == [
-        "purchase_return",
-        "purchase_receipt",
-    ]
-    ret, rec = d["movements"]
+    # The test session is one outer transaction, so both rows share now();
+    # ordering is asserted with explicit timestamps in the next test.
+    by_type = {m["type"]: m for m in d["movements"]}
+    assert set(by_type) == {"purchase_return", "purchase_receipt"}
+    ret, rec = by_type["purchase_return"], by_type["purchase_receipt"]
     assert Decimal(ret["qty"]) == -1 and Decimal(rec["qty"]) == 1
     assert rec["vendor_name"] == "Digit Computers Pvt Ltd"
     assert rec["invoice_number"] == "PI/26-27/00001"
     assert rec["invoice_id"] == ret["invoice_id"] is not None
+
+
+def test_product_movements_newest_first_capped_at_20(pclient, padmin, db):
+    from datetime import UTC, datetime, timedelta
+
+    p = _product(db)
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    for i in range(25):
+        db.add(
+            StockMovement(
+                product_id=p.id,
+                warehouse_id=main_warehouse(db).id,
+                type="purchase_receipt",
+                qty=i + 1,
+                unit_cost=1,
+                created_at=base + timedelta(hours=i),
+            )
+        )
+    db.commit()
+    ms = pclient.get(f"{P}/{p.id}", headers=padmin).json()["movements"]
+    assert [Decimal(m["qty"]) for m in ms] == [Decimal(n) for n in range(25, 5, -1)]
 
 
 def test_product_detail_unused_and_404(pclient, padmin, db):
