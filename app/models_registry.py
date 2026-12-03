@@ -10,3 +10,4 @@ from app.files import models as files_models  # noqa: F401
 from app.models_base import Base  # noqa: F401
 from app.numbering import models as numbering_models  # noqa: F401
 from app.rbac import models as rbac_models  # noqa: F401
+from app.vendors import models as vendors_models  # noqa: F401
