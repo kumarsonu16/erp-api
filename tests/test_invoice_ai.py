@@ -2,6 +2,7 @@ import json
 from datetime import date
 from decimal import Decimal
 
+import httpx
 import pytest
 from google.genai import errors
 
@@ -9,7 +10,12 @@ from app.config import Settings
 from app.invoice_ai import provider as provider_mod
 from app.invoice_ai.gemini import GeminiProvider
 from app.invoice_ai.provider import ExtractionError, NoneProvider, get_provider
-from app.invoice_ai.schema import ExtractedInvoice, ExtractedLine, to_invoice_data
+from app.invoice_ai.schema import (
+    ExtractedInvoice,
+    ExtractedLine,
+    parse_decimal,
+    to_invoice_data,
+)
 
 
 def test_parse_amounts():
@@ -33,6 +39,26 @@ def test_parse_amounts():
     assert d.due_date is None
     assert d.lines[0].quantity == Decimal(1000)
     assert d.lines[0].rate == Decimal(5)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Rs. 15,104/-", Decimal(15104)),
+        ("3,500/-", Decimal(3500)),
+        ("\u22120.40", Decimal("-0.40")),
+        ("(1,000.00)", Decimal("-1000.00")),
+        ("2 Nos", Decimal(2)),
+        ("2.000 PCS", Decimal("2.000")),
+        ("NaN", None),
+        ("Infinity", None),
+        ("-Infinity", None),
+        ("1e5", None),
+        ("", None),
+    ],
+)
+def test_parse_decimal_cases(raw, expected):
+    assert parse_decimal(raw) == expected
 
 
 class FakeResponse:
@@ -127,3 +153,93 @@ def test_get_provider_gemini_with_key(monkeypatch):
         lambda: Settings(invoice_ai_provider="gemini", gemini_api_key="abc"),
     )
     assert isinstance(get_provider(), GeminiProvider)
+
+
+def test_gemini_429_retry_then_succeeds():
+    sleeps = []
+    p = GeminiProvider(
+        "k", "m", client=FakeClient([_err(429), GOOD]), sleep=sleeps.append
+    )
+    assert p.extract(b"x", "image/jpeg").vendor_name == "Acme"
+    assert sleeps == [2]
+
+
+@pytest.mark.parametrize(
+    ("exc", "msg"),
+    [
+        (httpx.ConnectError("boom"), "Could not reach Gemini"),
+        (httpx.ReadTimeout("slow"), "took too long"),
+    ],
+)
+def test_gemini_transport_errors(exc, msg):
+    p = GeminiProvider("k", "m", client=FakeClient([exc]), sleep=lambda s: None)
+    with pytest.raises(ExtractionError, match=msg):
+        p.extract(b"x", "image/jpeg")
+
+
+def test_gemini_unexpected_error_is_generic():
+    p = GeminiProvider("k", "m", client=FakeClient([RuntimeError("bug")]))
+    with pytest.raises(ExtractionError, match="Gemini extraction failed"):
+        p.extract(b"x", "image/jpeg")
+
+
+@pytest.mark.parametrize(
+    ("code", "msg"),
+    [
+        (401, "API key was rejected"),
+        (403, "API key was rejected"),
+        (404, "model 'm' is not available"),
+        (400, "rejected the request .HTTP 400."),
+    ],
+)
+def test_gemini_client_error_messages(code, msg):
+    p = GeminiProvider("k", "m", client=FakeClient([_err(code)]))
+    with pytest.raises(ExtractionError, match=msg):
+        p.extract(b"x", "image/jpeg")
+
+
+def test_gemini_empty_text_raises_extraction_error():
+    p = GeminiProvider("k", "m", client=FakeClient([None]))
+    with pytest.raises(ExtractionError):
+        p.extract(b"x", "image/jpeg")
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class SlowModels(FakeModels):
+    """Each attempt burns its whole timeout, then fails with 503."""
+
+    def __init__(self, clock, per_attempt=30.0):
+        super().__init__([])
+        self.clock = clock
+        self.per_attempt = per_attempt
+        self.timeouts = []
+
+    def generate_content(self, **kwargs):
+        self.calls += 1
+        t = kwargs["config"].http_options.timeout / 1000
+        self.timeouts.append(t)
+        assert kwargs["config"].http_options.retry_options.attempts == 1
+        self.clock.t += min(t, self.per_attempt)
+        raise _err(503)
+
+
+def test_gemini_total_deadline_is_60s():
+    clock = Clock()
+    client = FakeClient([])
+    client.models = SlowModels(clock)
+    p = GeminiProvider("k", "m", client=client, sleep=clock.sleep, monotonic=clock.now)
+    with pytest.raises(ExtractionError, match="too long"):
+        p.extract(b"x", "image/jpeg")
+    assert clock.t <= 60
+    assert client.models.timeouts == sorted(client.models.timeouts, reverse=True)
+    assert client.models.timeouts[0] == 60 and client.models.timeouts[1] == 28

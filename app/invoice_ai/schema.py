@@ -128,17 +128,32 @@ DEC_LINE = [
     "total",
 ]
 DATE_INV = ["ack_date", "due_date", "invoice_date"]
-_NOISE = re.compile(r"₹|rs\.?|inr|%|,|\s", re.IGNORECASE)
+_STRIP = re.compile(r"[₹%,\s]")
+_CURRENCY_PREFIX = re.compile(r"^(?:rs\.?|inr)", re.IGNORECASE)
+_NUMBER = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:/-)?[A-Za-z.]*$")
 
 
 def parse_decimal(v: str | None) -> Decimal | None:
+    """Parse a printed amount/quantity; anything unparseable gives None.
+
+    Accepts commas, rupee markers, a trailing "/-", unicode minus,
+    parenthesised negatives and trailing unit words ("2 Nos").
+    """
     if v is None:
         return None
+    t = _STRIP.sub("", v.replace("\u2212", "-"))
+    t = _CURRENCY_PREFIX.sub("", t)
+    negative = t.startswith("(") and t.endswith(")")
+    if negative:
+        t = t[1:-1]
+    m = _NUMBER.match(t)
+    if not m:
+        return None
     try:
-        d = Decimal(_NOISE.sub("", v))
+        d = Decimal(m.group(1))
     except InvalidOperation:
         return None
-    return d if d.is_finite() else None
+    return -d if negative else d
 
 
 def parse_date(v: str | None) -> date | None:
