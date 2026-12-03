@@ -26,9 +26,13 @@ from app.purchases.service import (
     rerun_extraction,
     update_draft,
 )
-from app.rbac.deps import require
+from app.rbac.deps import require, require_any
 
 router = APIRouter(prefix="/api/crm/purchase-invoices", tags=["purchases"])
+
+# Viewing an invoice (and its file) is allowed for invoice-intake users and for
+# anyone who can see purchases (e.g. accountants following a list row).
+can_view = require_any("invoice_ai.view", "purchases.view")
 
 
 def _get(db: Session, invoice_id: uuid.UUID) -> PurchaseInvoice:
@@ -109,7 +113,7 @@ def confirm_invoice(
 @router.get("/{invoice_id}", response_model=DraftOut)
 def get_invoice(
     invoice_id: uuid.UUID,
-    _: Annotated[User, Depends(require("invoice_ai.view"))],
+    _: Annotated[User, Depends(can_view)],
     db: Annotated[Session, Depends(get_db)],
 ) -> DraftOut:
     return build_draft_out(db, _get(db, invoice_id))
@@ -158,7 +162,7 @@ def extract_invoice(
 @router.get("/{invoice_id}/file")
 def get_invoice_file(
     invoice_id: uuid.UUID,
-    _: Annotated[User, Depends(require("invoice_ai.view"))],
+    _: Annotated[User, Depends(can_view)],
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[Storage, Depends(get_storage)],
 ) -> Response:

@@ -313,6 +313,24 @@ def find_duplicate(
     return db.scalar(q.limit(1))
 
 
+def find_name_duplicate(
+    db: Session,
+    draft: PurchaseInvoice,
+    data: InvoiceData,
+    vendor: VendorSuggestion,
+) -> PurchaseInvoice | None:
+    """A confirmed invoice with the same number from a vendor whose name matches,
+    when no vendor was matched by GSTIN/PAN or chosen. Catches re-uploads of an
+    unregistered vendor's bill. An explicit "create new vendor" opts out."""
+    if vendor.vendor_id is not None or (draft.corrected or {}).get("new_vendor"):
+        return None
+    for m in vendor.name_matches:
+        dup = find_duplicate(db, m.id, data.invoice_number, exclude_id=draft.id)
+        if dup is not None:
+            return dup
+    return None
+
+
 def _confirmed_links(
     db: Session, draft: PurchaseInvoice
 ) -> tuple[VendorSuggestion, list[LineSuggestion]]:
@@ -346,6 +364,8 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         lines = _line_suggestions(db, draft, data)
         errors += _confirm_issues(db, draft, data, vendor, lines)
     dup = find_duplicate(db, vendor.vendor_id, data.invoice_number, exclude_id=draft.id)
+    if dup is None and draft.status != "confirmed":
+        dup = find_name_duplicate(db, draft, data, vendor)
     return DraftOut(
         id=draft.id,
         status=draft.status,
@@ -476,6 +496,18 @@ def _confirm_issues(
     check(_too_long("irn", _s(data.irn), inv.irn))
 
     if vendor.vendor_id is None:  # confirm will create the vendor
+        dup = find_name_duplicate(db, draft, data, vendor)
+        if dup is not None:
+            out.append(
+                Issue(
+                    code="possible_duplicate",
+                    field="invoice_number",
+                    message=f"Invoice {_s(data.invoice_number)} from a vendor named "
+                    f"{_s(data.vendor_name)} is already booked as "
+                    f"{dup.number or 'a confirmed invoice'}; choose a different "
+                    "vendor or create a new one if this really is a different bill",
+                )
+            )
         g = normalise_gstin(data.vendor_gstin)
         if g and db.scalar(select(Vendor.id).where(Vendor.gstin == g)) is not None:
             out.append(

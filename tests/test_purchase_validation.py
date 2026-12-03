@@ -1,6 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.invoice_ai.schema import InvoiceData, InvoiceLine, to_invoice_data
 from app.purchases.validation import Issue, validate
 from tests.purchase_fixtures import sample1
@@ -197,3 +199,67 @@ def test_missing_hsn():
     d.lines[0].hsn = ""
     _, warnings = validate(d)
     assert [w.field for w in warnings if w.code == "missing_hsn"] == ["lines[0].hsn"]
+
+
+def _with_line(**kw) -> InvoiceData:
+    d = _ok()
+    d.lines[0] = d.lines[0].model_copy(update=kw)
+    return d
+
+
+@pytest.mark.parametrize("field", ["cgst_pct", "sgst_pct", "igst_pct"])
+@pytest.mark.parametrize("value", ["-1", "100.01", "1000", "150"])
+def test_bad_gst_pct(field, value):
+    errors, _ = validate(_with_line(**{field: Decimal(value)}))
+    bad = [e for e in errors if e.code == "bad_gst_pct"]
+    assert [e.field for e in bad] == [f"lines[0].{field}"]
+
+
+@pytest.mark.parametrize("value", ["0", "100", "9", "2.5"])
+def test_gst_pct_in_range_ok(value):
+    errors, _ = validate(_with_line(cgst_pct=Decimal(value)))
+    assert "bad_gst_pct" not in _codes(errors)
+
+
+def test_bad_cess():
+    errors, _ = validate(_with_line(cess=Decimal("-0.01")))
+    bad = [e for e in errors if e.code == "bad_cess"]
+    assert [e.field for e in bad] == ["lines[0].cess"]
+    errors, _ = validate(_with_line(cess=Decimal(0)))
+    assert "bad_cess" not in _codes(errors)
+
+
+def test_invalid_pan():
+    d = _ok().model_copy(update={"vendor_pan": "9711246944"})
+    errors, _ = validate(d)
+    bad = [e for e in errors if e.code == "invalid_pan"]
+    assert [e.field for e in bad] == ["vendor_pan"]
+
+
+def test_pan_normalised_before_check():
+    d = _ok().model_copy(update={"vendor_pan": " aadcd 9156g "})
+    errors, warnings = validate(d)
+    assert "invalid_pan" not in _codes(errors)
+    assert "pan_gstin_mismatch" not in _codes(warnings)
+
+
+def test_blank_pan_is_fine():
+    d = _ok().model_copy(update={"vendor_pan": "  "})
+    errors, _ = validate(d)
+    assert "invalid_pan" not in _codes(errors)
+
+
+def test_pan_gstin_mismatch_warning():
+    d = _ok().model_copy(update={"vendor_pan": "BKGPS6539F"})
+    errors, warnings = validate(d)
+    assert "invalid_pan" not in _codes(errors)
+    bad = [w for w in warnings if w.code == "pan_gstin_mismatch"]
+    assert [w.field for w in bad] == ["vendor_pan"]
+
+
+def test_no_pan_gstin_mismatch_when_gstin_invalid():
+    d = _ok().model_copy(
+        update={"vendor_pan": "BKGPS6539F", "vendor_gstin": "07AADCD9156G1Z"}
+    )
+    _, warnings = validate(d)
+    assert "pan_gstin_mismatch" not in _codes(warnings)

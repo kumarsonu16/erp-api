@@ -432,3 +432,97 @@ def test_value_too_long_for_column_blocks(pclient, padmin, db, fake):
     r = _confirm(pclient, padmin, b["id"])
     assert r.status_code == 422, r.text
     assert _count(db, Vendor) == 0
+
+
+def _no_gstin_invoice():
+    """An unregistered vendor: no GSTIN, no PAN."""
+    return sample1().model_copy(
+        update={
+            "vendor_name": "Shri Infotech",
+            "vendor_gstin": None,
+            "vendor_pan": None,
+            "invoice_number": "SI/42",
+        }
+    )
+
+
+def test_unregistered_vendor_reupload_is_possible_duplicate(pclient, padmin, db, fake):
+    fake.result = _no_gstin_invoice()
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    moves, lines, vendors = (
+        _count(db, StockMovement),
+        _count(db, PurchaseInvoiceLine),
+        _count(db, Vendor),
+    )
+    second = upload(pclient, padmin).json()
+    assert second["vendor"]["vendor_id"] is None
+    assert second["duplicate_of"] == "PI/26-27/00001"
+    dup = [e for e in second["errors"] if e["code"] == "possible_duplicate"]
+    assert len(dup) == 1
+    assert dup[0]["field"] == "invoice_number"
+    assert "PI/26-27/00001" in dup[0]["message"]
+    r = _confirm(pclient, padmin, second["id"])
+    assert r.status_code == 422, r.text
+    codes = {e["code"] for e in r.json()["detail"]["errors"]}
+    assert "possible_duplicate" in codes
+    assert _count(db, StockMovement) == moves
+    assert _count(db, PurchaseInvoiceLine) == lines
+    assert _count(db, Vendor) == vendors
+
+
+def test_unregistered_vendor_reupload_new_vendor_allowed(pclient, padmin, db, fake):
+    fake.result = _no_gstin_invoice()
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    second = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, second["id"], second["data"], new_vendor=True)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["duplicate_of"] is None
+    assert "possible_duplicate" not in {e["code"] for e in out["errors"]}
+    r = _confirm(pclient, padmin, second["id"])
+    assert r.status_code == 200, r.text
+    assert _count(db, Vendor) == 2
+
+
+def test_unregistered_vendor_reupload_other_vendor_chosen(pclient, padmin, db, fake):
+    fake.result = _no_gstin_invoice()
+    first = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, first["id"]).status_code == 200
+    other = Vendor(name="Other Infotech")
+    db.add(other)
+    db.commit()
+    second = upload(pclient, padmin).json()
+    r = _put(pclient, padmin, second["id"], second["data"], vendor_id=str(other.id))
+    assert r.status_code == 200, r.text
+    assert "possible_duplicate" not in {e["code"] for e in r.json()["errors"]}
+    assert r.json()["duplicate_of"] is None
+    assert _confirm(pclient, padmin, second["id"]).status_code == 200
+
+
+def test_bad_gst_pct_blocks_confirm_not_500(pclient, padmin, db):
+    b = upload(pclient, padmin).json()
+    data = b["data"]
+    data["lines"][0]["cgst_pct"] = "1000"
+    data["lines"][0]["cess"] = "-5"
+    r = _put(pclient, padmin, b["id"], data)
+    assert r.status_code == 200, r.text
+    codes = {e["code"]: e["field"] for e in r.json()["errors"]}
+    assert codes["bad_gst_pct"] == "lines[0].cgst_pct"
+    assert codes["bad_cess"] == "lines[0].cess"
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 422, r.text
+    assert _count(db, Product) == 0
+    assert _count(db, StockMovement) == 0
+
+
+def test_invalid_pan_blocks_confirm(pclient, padmin, db, fake):
+    fake.result = _no_gstin_invoice().model_copy(update={"vendor_pan": "9711246944"})
+    b = upload(pclient, padmin).json()
+    assert "invalid_pan" in {e["code"] for e in b["errors"]}
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 422, r.text
+    assert "invalid_pan" in {e["code"] for e in r.json()["detail"]["errors"]}
+    assert _count(db, Vendor) == 0
+    assert db.scalar(select(Vendor).where(Vendor.pan == "9711246944")) is None

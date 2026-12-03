@@ -472,3 +472,37 @@ def test_retry_discard_clears_saved_overrides(pclient, padmin, fake):
         params={"discard_corrections": "true"},
     ).json()
     assert _saved(x) == (False, False, [False])
+
+
+def _role_with(db, name, *codes):
+    perms = list(db.scalars(select(Permission).where(Permission.code.in_(codes))))
+    db.add(Role(name=name, permissions=perms))
+    db.commit()
+
+
+@pytest.mark.parametrize(
+    "method,path,expected",
+    [
+        ("GET", "/{id}", 200),
+        ("GET", "/{id}/file", 200),
+        ("PUT", "/{id}", 403),
+        ("POST", "/{id}/extract", 403),
+        ("POST", "", 403),
+    ],
+)
+def test_purchases_view_only_role(pclient, padmin, db, method, path, expected):
+    b = upload(pclient, padmin).json()
+    _role_with(db, "Purchases Viewer", "purchases.view")
+    _make(db, "pview@x.com", ["Purchases Viewer"])
+    hdr = _hdr(pclient, "pview@x.com")
+    r = _call(pclient, hdr, method, path, b["id"], b["data"])
+    assert r.status_code == expected, r.text
+
+
+@pytest.mark.parametrize("path", ["/{id}", "/{id}/file"])
+def test_accountant_can_view_invoice(pclient, padmin, db, path):
+    b = upload(pclient, padmin).json()
+    _make(db, "acct@x.com", ["Accountant"])
+    hdr = _hdr(pclient, "acct@x.com")
+    r = _call(pclient, hdr, "GET", path, b["id"], b["data"])
+    assert r.status_code == 200, r.text

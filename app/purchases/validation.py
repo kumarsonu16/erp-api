@@ -6,9 +6,17 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 from app.invoice_ai.schema import InvoiceData, InvoiceLine
-from app.vendors.gstin import is_valid_gstin, normalise_gstin
+from app.vendors.gstin import (
+    is_valid_gstin,
+    is_valid_pan,
+    normalise_gstin,
+    normalise_pan,
+    pan_from_gstin,
+)
 
 TOLERANCE = Decimal("1.00")
+MAX_PCT = Decimal(100)
+_PCT_FIELDS = (("cgst_pct", "CGST"), ("sgst_pct", "SGST"), ("igst_pct", "IGST"))
 _STATE_CODE = re.compile(r"(?<!\d)(\d{2})(?!\d)")
 
 
@@ -94,6 +102,24 @@ def _errors(data: InvoiceData) -> list[Issue]:
                     message=f"Line {i + 1}: rate must be 0 or more",
                 )
             )
+        for attr, label in _PCT_FIELDS:
+            pct = getattr(ln, attr)
+            if pct is not None and not (0 <= pct <= MAX_PCT):
+                out.append(
+                    Issue(
+                        code="bad_gst_pct",
+                        field=f"lines[{i}].{attr}",
+                        message=f"Line {i + 1}: {label} % must be between 0 and 100",
+                    )
+                )
+        if ln.cess is not None and ln.cess < 0:
+            out.append(
+                Issue(
+                    code="bad_cess",
+                    field=f"lines[{i}].cess",
+                    message=f"Line {i + 1}: cess cannot be negative",
+                )
+            )
     g = normalise_gstin(data.vendor_gstin)
     if g and not is_valid_gstin(g):
         out.append(
@@ -103,7 +129,31 @@ def _errors(data: InvoiceData) -> list[Issue]:
                 message=f"GSTIN {g} is not valid",
             )
         )
+    p = normalise_pan(data.vendor_pan)
+    if p and not is_valid_pan(p):
+        out.append(
+            Issue(
+                code="invalid_pan",
+                field="vendor_pan",
+                message=f"PAN {p} is not valid (expected 5 letters, 4 digits, 1 letter)",
+            )
+        )
     return out
+
+
+def _pan_gstin_warning(data: InvoiceData) -> Issue | None:
+    g = normalise_gstin(data.vendor_gstin)
+    p = normalise_pan(data.vendor_pan)
+    if not g or not p or not is_valid_gstin(g) or not is_valid_pan(p):
+        return None
+    if p == pan_from_gstin(g):
+        return None
+    return Issue(
+        code="pan_gstin_mismatch",
+        field="vendor_pan",
+        message=f"PAN {p} does not match the PAN inside GSTIN {g} "
+        f"({pan_from_gstin(g)})",
+    )
 
 
 def _gst_type_warning(data: InvoiceData, buyer_state_code: str) -> Issue | None:
@@ -178,6 +228,9 @@ def _warnings(data: InvoiceData, buyer_state_code: str) -> list[Issue]:
                     )
                 )
     w = _gst_type_warning(data, buyer_state_code)
+    if w:
+        out.append(w)
+    w = _pan_gstin_warning(data)
     if w:
         out.append(w)
     if data.grand_total is not None and data.lines:

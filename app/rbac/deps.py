@@ -23,3 +23,22 @@ def require(code: str) -> Callable[..., User]:
         return user
 
     return dependency
+
+
+def require_any(*codes: str) -> Callable[..., User]:
+    """Allow the request when the user holds at least one of `codes`."""
+    if not codes:
+        raise ValueError("require_any needs at least one permission code")
+    unknown = [c for c in codes if c not in ALL_CODES]
+    if unknown:
+        raise ValueError(f"Unknown permission code(s): {', '.join(unknown)}")
+
+    def dependency(user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> User:
+        if user_permissions(db, user).isdisjoint(codes):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                detail=f"Missing permission: one of {', '.join(codes)}",
+            )
+        return user
+
+    return dependency

@@ -324,3 +324,14 @@ def test_seed_resyncs_super_admin_role_only(db, seeded):
     db.refresh(emp)
     assert {p.code for p in sa.permissions} == set(ALL_CODES)
     assert emp.permissions == []
+
+
+def test_require_any_rejects_unknown_code():
+    import pytest
+
+    from app.rbac.deps import require_any
+
+    with pytest.raises(ValueError):
+        require_any("purchases.view", "nope.view")
+    with pytest.raises(ValueError):
+        require_any()

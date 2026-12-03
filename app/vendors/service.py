@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
-from app.vendors.gstin import normalise_gstin, pan_from_gstin
+from app.vendors.gstin import normalise_gstin, pan_from_gstin, valid_pan_or_none
 from app.vendors.models import Vendor
 
 
@@ -17,17 +17,13 @@ class VendorMatch:
     gstin_differs: bool
 
 
-def _norm_pan(pan: str | None) -> str | None:
-    return (pan or "").strip().upper() or None
-
-
 def match_vendor(db: Session, gstin: str | None, pan: str | None) -> VendorMatch:
     g = normalise_gstin(gstin)
     if g:
         v = db.scalar(select(Vendor).where(Vendor.gstin == g))
         if v:
             return VendorMatch(v, "gstin", False)
-    p = _norm_pan(pan)
+    p = valid_pan_or_none(pan)  # an invalid explicit PAN is ignored
     if not p and g and len(g) >= 12:
         p = pan_from_gstin(g)
     if p:
@@ -53,7 +49,8 @@ def create_vendor(
     email: str | None,
 ) -> Vendor:
     g = normalise_gstin(gstin)
-    p = _norm_pan(pan) or (pan_from_gstin(g) if g else None)
+    # Never store a junk PAN: fall back to the GSTIN-derived one.
+    p = valid_pan_or_none(pan) or valid_pan_or_none(pan_from_gstin(g) if g else None)
     v = Vendor(
         name=name,
         gstin=g,

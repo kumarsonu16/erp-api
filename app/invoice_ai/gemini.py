@@ -31,6 +31,23 @@ Rules:
 """
 
 TOO_SLOW = "Gemini took too long to respond, please retry"
+BUSY = "Gemini is busy right now, please retry in a minute"
+QUOTA = (
+    "Gemini quota or rate limit reached — try again later; "
+    "if it keeps happening, check the Gemini API plan"
+)
+# Markers of a per-day quota in a 429's message/details: retrying within our
+# 60 s budget cannot succeed, so fail fast.
+_DAILY_QUOTA_MARKERS = ("per day", "perday", "free_tier_requests")
+
+
+def _is_daily_quota(e: errors.APIError) -> bool:
+    text = f"{e.message} {e.details}".lower()
+    return any(m in text for m in _DAILY_QUOTA_MARKERS)
+
+
+def _exhausted_message(code: int | None) -> str:
+    return QUOTA if code == 429 else BUSY
 
 
 # Each Gemini call runs in a worker thread so we can bound its wall-clock time
@@ -92,6 +109,8 @@ class GeminiProvider:
                 return future.result(timeout=remaining)
             except errors.APIError as e:
                 logger.warning("Gemini API error %s: %s", e.code, e.message)
+                if e.code == 429 and _is_daily_quota(e):
+                    raise ExtractionError(QUOTA) from e
                 if e.code in RETRY_CODES:
                     if attempt < len(BACKOFF_SECONDS):
                         backoff = BACKOFF_SECONDS[attempt]
@@ -99,9 +118,7 @@ class GeminiProvider:
                             raise ExtractionError(TOO_SLOW) from e
                         self.sleep(backoff)
                         continue
-                    raise ExtractionError(
-                        "Gemini is busy right now, please retry in a minute"
-                    ) from e
+                    raise ExtractionError(_exhausted_message(e.code)) from e
                 if e.code in (401, 403):
                     raise ExtractionError("Gemini API key was rejected") from e
                 if e.code == 404:

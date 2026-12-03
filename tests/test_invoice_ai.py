@@ -265,3 +265,68 @@ def test_gemini_hard_wall_clock_bound_on_blocked_call():
         assert time.monotonic() - start < 2
     finally:
         release.set()
+
+
+QUOTA_MSG = "Gemini quota or rate limit reached"
+BUSY_MSG = "Gemini is busy right now, please retry in a minute"
+
+
+def _quota_err(message, quota_id="GenerateRequestsPerMinutePerProjectPerModel"):
+    return errors.APIError(
+        429,
+        {
+            "error": {
+                "message": message,
+                "status": "RESOURCE_EXHAUSTED",
+                "details": [{"violations": [{"quotaId": quota_id}]}],
+            }
+        },
+    )
+
+
+def test_gemini_429_exhausted_gets_quota_message():
+    sleeps = []
+    client = FakeClient([_err(429), _err(429), _err(429)])
+    p = GeminiProvider("k", "m", client=client, sleep=sleeps.append)
+    with pytest.raises(ExtractionError) as ei:
+        p.extract(b"x", "image/jpeg")
+    assert str(ei.value) == (
+        "Gemini quota or rate limit reached — try again later; "
+        "if it keeps happening, check the Gemini API plan"
+    )
+    assert client.models.calls == 3
+    assert sleeps == [2, 4]
+
+
+def test_gemini_503_exhausted_keeps_busy_message():
+    p = GeminiProvider(
+        "k", "m", client=FakeClient([_err(503)] * 3), sleep=lambda s: None
+    )
+    with pytest.raises(ExtractionError, match=BUSY_MSG):
+        p.extract(b"x", "image/jpeg")
+
+
+@pytest.mark.parametrize(
+    ("message", "quota_id"),
+    [
+        ("Quota exceeded, limit 20 per day", "X"),
+        ("Quota exceeded", "GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
+        ("Quota exceeded for metric: generate_content_free_tier_requests", "X"),
+    ],
+)
+def test_gemini_daily_quota_429_is_not_retried(message, quota_id):
+    sleeps = []
+    client = FakeClient([_quota_err(message, quota_id), GOOD])
+    p = GeminiProvider("k", "m", client=client, sleep=sleeps.append)
+    with pytest.raises(ExtractionError, match=QUOTA_MSG):
+        p.extract(b"x", "image/jpeg")
+    assert client.models.calls == 1
+    assert sleeps == []
+
+
+def test_gemini_per_minute_429_is_retried():
+    sleeps = []
+    client = FakeClient([_quota_err("Rate limit exceeded"), GOOD])
+    p = GeminiProvider("k", "m", client=client, sleep=sleeps.append)
+    assert p.extract(b"x", "image/jpeg").vendor_name == "Acme"
+    assert sleeps == [2]
