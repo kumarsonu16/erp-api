@@ -1,13 +1,17 @@
 import re
 import uuid
 from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
 from app.inventory.models import Product, StockBalance, StockMovement, Warehouse
+from app.inventory.schemas import ProductUpdate
+from app.purchases.models import PurchaseInvoiceLine
 
 _COST_Q = Decimal("0.0001")
 
@@ -186,3 +190,120 @@ def remove_stock(
     db.add(movement)
     db.flush()
     return movement
+
+
+class ProductError(Exception):
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def update_product(
+    db: Session, product: Product, upd: ProductUpdate, actor: User
+) -> Product:
+    """Apply only the fields present in `upd`. Flushes; the caller commits.
+
+    Raises ProductError (422 invalid input, 409 part code clash), nothing written.
+    """
+    fields = upd.model_dump(exclude_unset=True)
+    for key in ("name", "unit"):
+        if key in fields:
+            val = (fields[key] or "").strip()
+            if not val:
+                raise ProductError(f"{key.capitalize()} is required", 422)
+            fields[key] = val
+    for key in ("status", "gst_rate"):
+        if key in fields and fields[key] is None:
+            raise ProductError(f"Invalid {key}", 422)
+    if "part_code" in fields:
+        fields["part_code"] = normalise_part_code(fields["part_code"])
+        if fields["part_code"] is not None:
+            clash = db.scalar(
+                select(Product.id).where(
+                    Product.part_code == fields["part_code"],
+                    Product.id != product.id,
+                )
+            )
+            if clash is not None:
+                raise ProductError("Another product already has this part code", 409)
+    if "hsn" in fields and fields["hsn"] is not None:
+        fields["hsn"] = fields["hsn"].strip() or None
+    before = {
+        k: getattr(product, k) for k in fields if getattr(product, k) != fields[k]
+    }
+    after = {k: fields[k] for k in before}
+    if not before:
+        return product
+    for k, val in after.items():
+        setattr(product, k, val)
+    try:
+        db.flush()
+    except IntegrityError as e:  # concurrent part code clash
+        db.rollback()
+        raise ProductError("Another product already has this part code", 409) from e
+
+    def _jsonable(d: dict) -> dict:
+        return {k: str(v) if isinstance(v, Decimal) else v for k, v in d.items()}
+
+    record(
+        db,
+        actor=actor,
+        action="product.updated",
+        entity_type="product",
+        entity_id=product.id,
+        before=_jsonable(before),
+        after=_jsonable(after),
+    )
+    return product
+
+
+def product_in_use(db: Session, product_id: uuid.UUID) -> bool:
+    """Whether any stock movement or purchase invoice line references it."""
+    mv = db.scalar(
+        select(StockMovement.id).where(StockMovement.product_id == product_id).limit(1)
+    )
+    ln = db.scalar(
+        select(PurchaseInvoiceLine.id)
+        .where(PurchaseInvoiceLine.product_id == product_id)
+        .limit(1)
+    )
+    return mv is not None or ln is not None
+
+
+def delete_or_deactivate_product(
+    db: Session, product: Product, actor: User
+) -> Literal["deleted", "deactivated"]:
+    """Hard-delete an unused product, else mark it inactive. Flushes only."""
+    snap = {"name": product.name, "part_code": product.part_code}
+    if not product_in_use(db, product.id):
+        pid = product.id
+        try:
+            with db.begin_nested():
+                db.delete(product)
+                db.flush()
+        except IntegrityError:
+            # A reference landed after the usage check: deactivate instead.
+            db.refresh(product)
+        else:
+            record(
+                db,
+                actor=actor,
+                action="product.deleted",
+                entity_type="product",
+                entity_id=pid,
+                before=snap,
+            )
+            return "deleted"
+    before_status = product.status
+    product.status = "inactive"
+    db.flush()
+    record(
+        db,
+        actor=actor,
+        action="product.deactivated",
+        entity_type="product",
+        entity_id=product.id,
+        before={"status": before_status},
+        after={"status": "inactive"},
+    )
+    return "deactivated"

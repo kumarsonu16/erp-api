@@ -287,7 +287,10 @@ def _line_suggestions(
         if p is not None:
             out.append(
                 LineSuggestion(
-                    product_id=p.id, product_name=p.name, matched_by="chosen"
+                    product_id=p.id,
+                    product_name=p.name,
+                    matched_by="chosen",
+                    inactive=p.status == "inactive",
                 )
             )
             continue
@@ -295,7 +298,10 @@ def _line_suggestions(
         if p is not None:
             out.append(
                 LineSuggestion(
-                    product_id=p.id, product_name=p.name, matched_by="part_code"
+                    product_id=p.id,
+                    product_name=p.name,
+                    matched_by="part_code",
+                    inactive=p.status == "inactive",
                 )
             )
         else:

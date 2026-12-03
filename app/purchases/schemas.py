@@ -62,6 +62,7 @@ class LineSuggestion(BaseModel):
     product_id: uuid.UUID | None = None
     product_name: str | None = None
     matched_by: Literal["part_code", "chosen"] | None = None
+    inactive: bool = False
 
 
 InvoiceStatus = Literal["draft", "confirmed", "cancelled"]
