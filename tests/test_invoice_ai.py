@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -243,3 +245,23 @@ def test_gemini_total_deadline_is_60s():
     assert clock.t <= 60
     assert client.models.timeouts == sorted(client.models.timeouts, reverse=True)
     assert client.models.timeouts[0] == 60 and client.models.timeouts[1] == 28
+
+
+def test_gemini_hard_wall_clock_bound_on_blocked_call():
+    release = threading.Event()
+
+    class BlockedModels:
+        def generate_content(self, **kwargs):
+            release.wait(30)
+            return FakeResponse(GOOD)
+
+    client = FakeClient([])
+    client.models = BlockedModels()
+    p = GeminiProvider("k", "m", client=client, total_timeout_ms=200)
+    start = time.monotonic()
+    try:
+        with pytest.raises(ExtractionError, match="too long"):
+            p.extract(b"x", "image/jpeg")
+        assert time.monotonic() - start < 2
+    finally:
+        release.set()
