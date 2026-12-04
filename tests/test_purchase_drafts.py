@@ -52,7 +52,7 @@ def test_upload_creates_draft_with_suggestions(pclient, padmin, db, fake):
     assert b["lines"][0]["matched_by"] is None
     assert b["lines"][0]["product_id"] is None
     assert b["errors"] == []
-    assert b["warnings"] == []
+    assert [w["code"] for w in b["warnings"]] == ["hsn_not_in_master"]
     assert b["duplicate_of"] is None
     assert b["data"]["invoice_number"] == "DCPL/09858/26-27"
     assert Decimal(b["data"]["grand_total"]) == Decimal("15104.00")

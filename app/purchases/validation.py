@@ -6,6 +6,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 from app.invoice_ai.schema import InvoiceData, InvoiceLine
+from app.masters.hsn import is_valid_hsn, normalise_hsn
 from app.vendors.gstin import (
     is_valid_gstin,
     is_valid_pan,
@@ -253,6 +254,18 @@ def _warnings(data: InvoiceData, buyer_state_code: str) -> list[Issue]:
                     message=f"Line {i + 1}: HSN code is missing",
                 )
             )
+        else:
+            code = normalise_hsn(ln.hsn)
+            if code is None or not is_valid_hsn(code):
+                out.append(
+                    Issue(
+                        code="invalid_hsn",
+                        field=f"lines[{i}].hsn",
+                        message=f"Line {i + 1}: HSN/SAC '{(ln.hsn or '').strip()}' "
+                        "is not 4, 6 or 8 digits; it will be kept as text and "
+                        "not linked to the master",
+                    )
+                )
     return out
 
 

@@ -63,6 +63,9 @@ class LineSuggestion(BaseModel):
     product_name: str | None = None
     matched_by: Literal["part_code", "chosen"] | None = None
     inactive: bool = False
+    # None when the line's HSN is blank or not a valid 4/6/8 digit code.
+    hsn_in_master: bool | None = None
+    hsn_code_id: uuid.UUID | None = None
 
 
 InvoiceStatus = Literal["draft", "confirmed", "cancelled"]

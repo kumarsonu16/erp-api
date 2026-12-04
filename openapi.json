@@ -4012,6 +4012,29 @@
       },
       "LineSuggestion": {
         "properties": {
+          "hsn_code_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code Id"
+          },
+          "hsn_in_master": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn In Master"
+          },
           "inactive": {
             "default": false,
             "title": "Inactive",

@@ -33,7 +33,14 @@ from app.invoice_ai.schema import (
     InvoiceLine,
     to_invoice_data,
 )
-from app.masters.hsn import ensure_code, is_valid_hsn, line_gst_rate, normalise_hsn
+from app.masters.hsn import (
+    ensure_code,
+    find_code,
+    is_valid_hsn,
+    line_gst_rate,
+    normalise_hsn,
+    rate_on,
+)
 from app.numbering.service import next_number
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.purchases.schemas import (
@@ -293,6 +300,8 @@ def update_draft(
     if upd.vendor_id is not None and db.get(Vendor, upd.vendor_id) is None:
         db.rollback()
         raise DraftError("Vendor not found", 422)
+    for ln in upd.data.lines:
+        ln.hsn = _line_hsn(ln)[0]
     chosen = {pid for pid in upd.line_product_ids if pid is not None}
     if chosen:
         found = set(db.scalars(select(Product.id).where(Product.id.in_(chosen))))
@@ -359,6 +368,19 @@ def _vendor_suggestion(
 
 
 def _line_suggestions(
+    db: Session, draft: PurchaseInvoice, data: InvoiceData
+) -> list[LineSuggestion]:
+    out = _product_suggestions(db, draft, data)
+    for ln, sug in zip(data.lines, out, strict=True):
+        code = _line_hsn(ln)[1]
+        if code is not None:
+            row = find_code(db, code)
+            sug.hsn_in_master = row is not None
+            sug.hsn_code_id = row.id if row is not None else None
+    return out
+
+
+def _product_suggestions(
     db: Session, draft: PurchaseInvoice, data: InvoiceData
 ) -> list[LineSuggestion]:
     choices = (draft.corrected or {}).get("line_product_ids") or []
@@ -444,14 +466,24 @@ def _confirmed_links(
         else VendorSuggestion()
     )
     rows = db.execute(
-        select(PurchaseInvoiceLine.product_id, Product.name)
+        select(
+            PurchaseInvoiceLine.product_id,
+            Product.name,
+            PurchaseInvoiceLine.hsn_code_id,
+        )
         .join(Product, Product.id == PurchaseInvoiceLine.product_id)
         .where(PurchaseInvoiceLine.purchase_invoice_id == draft.id)
         .order_by(PurchaseInvoiceLine.line_no)
     ).all()
     lines = [
-        LineSuggestion(product_id=pid, product_name=name, matched_by="chosen")
-        for pid, name in rows
+        LineSuggestion(
+            product_id=pid,
+            product_name=name,
+            matched_by="chosen",
+            hsn_in_master=True if hid is not None else None,
+            hsn_code_id=hid,
+        )
+        for pid, name, hid in rows
     ]
     return vendor, lines
 
@@ -463,6 +495,7 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         vendor = _vendor_suggestion(db, draft, data)
         lines = _line_suggestions(db, draft, data)
         errors += _confirm_issues(db, draft, data, vendor, lines)
+        warnings += _hsn_issues(db, data)
     else:
         vendor, lines = _confirmed_links(db, draft)
     dup = None
@@ -728,6 +761,53 @@ def _confirm_issues(
             pending.add(code)
         check(_too_long(f"lines[{i}].part_code", code, pt.part_code))
         check(_too_long(f"lines[{i}].description", _product_name(ln, i), pt.name))
+    return out
+
+
+def _hsn_issues(db: Session, data: InvoiceData) -> list[Issue]:
+    """Soft HSN master warnings (never block confirm): code missing from the
+    master, inactive, or a line GST % that differs from the master rate on the
+    invoice date. Invalid-format HSNs are warned by validation (no DB)."""
+    out: list[Issue] = []
+    for i, ln in enumerate(data.lines):
+        code = _line_hsn(ln)[1]
+        if code is None:
+            continue
+        n = i + 1
+        row = find_code(db, code)
+        field = f"lines[{i}].hsn"
+        if row is None:
+            out.append(
+                Issue(
+                    code="hsn_not_in_master",
+                    field=field,
+                    message=f"Line {n}: HSN {code} is not in the HSN master; "
+                    "it will be added for review on confirm",
+                )
+            )
+            continue
+        if row.status == "inactive":
+            out.append(
+                Issue(
+                    code="hsn_inactive",
+                    field=field,
+                    message=f"Line {n}: HSN {code} is inactive in the master",
+                )
+            )
+        rate = _usable_rate(ln)
+        if rate is None or data.invoice_date is None:
+            continue
+        master = rate_on(db, row.id, data.invoice_date)
+        if master is not None and master.gst_rate != rate:
+            out.append(
+                Issue(
+                    code="hsn_rate_mismatch",
+                    field=f"lines[{i}].igst_pct",
+                    message=f"Line {n}: GST {rate.normalize():f}% differs from the "
+                    f"HSN master rate {master.gst_rate.normalize():f}% on "
+                    f"{data.invoice_date.isoformat()}",
+                )
+            )
     return out
 
 
