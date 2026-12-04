@@ -380,8 +380,10 @@
           },
           "company_numbers": {
             "items": {
+              "maxLength": 30,
               "type": "string"
             },
+            "maxItems": 20,
             "title": "Company Numbers",
             "type": "array"
           },
@@ -411,8 +413,10 @@
           },
           "contact_numbers": {
             "items": {
+              "maxLength": 30,
               "type": "string"
             },
+            "maxItems": 20,
             "title": "Contact Numbers",
             "type": "array"
           },
@@ -866,8 +870,10 @@
           },
           "company_numbers": {
             "items": {
+              "maxLength": 30,
               "type": "string"
             },
+            "maxItems": 20,
             "title": "Company Numbers",
             "type": "array"
           },
@@ -897,8 +903,10 @@
           },
           "contact_numbers": {
             "items": {
+              "maxLength": 30,
               "type": "string"
             },
+            "maxItems": 20,
             "title": "Contact Numbers",
             "type": "array"
           },

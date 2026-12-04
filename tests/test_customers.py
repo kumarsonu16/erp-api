@@ -183,13 +183,17 @@ def test_place_of_supply_overseas_97(client, admin):
 
 
 def test_place_of_supply_override_kept(client, admin):
-    d = _create(client, admin, _co(gstin=GSTIN, place_of_supply="27"))
-    assert d["place_of_supply"] == "27" and d["place_of_supply_manual"] is True
+    # The override (29) differs from both GSTIN state codes (07, then 27).
+    d = _create(client, admin, _co(gstin=GSTIN, place_of_supply="29"))
+    assert d["place_of_supply"] == "29" and d["place_of_supply_manual"] is True
     r = client.patch(f"{C}/{d['id']}", headers=admin, json={"other_details": "VIP"})
     assert r.status_code == 200
-    assert r.json()["place_of_supply"] == "27"
+    assert r.json()["place_of_supply"] == "29"
     r = client.patch(f"{C}/{d['id']}", headers=admin, json={"gstin": GSTIN_MH})
-    assert r.json()["place_of_supply"] == "27"
+    assert r.status_code == 200
+    assert r.json()["registered_state_code"] == "27"
+    assert r.json()["place_of_supply"] == "29"
+    assert r.json()["place_of_supply_manual"] is True
     r = client.patch(f"{C}/{d['id']}", headers=admin, json={"place_of_supply": None})
     assert r.json()["place_of_supply"] == "27"  # derived from the new GSTIN
     assert r.json()["place_of_supply_manual"] is False
@@ -265,6 +269,32 @@ def test_phone_invalid_422(client, admin):
     assert r.status_code == 422 and "contact_numbers" in _msgs(r)
     r = client.post(C, headers=admin, json=_co(company_numbers=["1"]))
     assert r.status_code == 422 and "company_numbers" in _msgs(r)
+
+
+def test_phone_input_caps(client, admin):
+    long = "9" * 40
+    r = client.post(C, headers=admin, json=_ind(contact_numbers=[long]))
+    assert r.status_code == 422
+    [err] = r.json()["detail"]
+    assert err["loc"] == ["body", "contact_numbers"]
+    assert "Contact Number" in err["msg"] and "30" in err["msg"]
+    assert long not in err["msg"]
+    r = client.post(C, headers=admin, json=_co(company_numbers=["1" * 31]))
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["loc"] == ["body", "company_numbers"]
+    # 30 raw characters is still accepted when it normalises to a valid number
+    d = _create(
+        client, admin, _co(company_numbers=["+91 - 98765 - 43210 - " + " " * 8])
+    )
+    assert d["company_numbers"] == ["+919876543210"]
+    # more than 20 raw entries is rejected before de-duplication
+    r = client.post(C, headers=admin, json=_ind(contact_numbers=["9876543210"] * 21))
+    assert r.status_code == 422
+    [err] = r.json()["detail"]
+    assert err["loc"] == ["body", "contact_numbers"] and "20" in err["msg"]
+    # 20 duplicates are fine: they collapse to one number
+    d = _create(client, admin, _ind(contact_numbers=["9876543210"] * 20))
+    assert d["contact_numbers"] == ["9876543210"]
 
 
 def test_email_and_length_validation(client, admin):

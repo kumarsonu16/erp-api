@@ -21,6 +21,8 @@ from app.vendors.gstin import (
 )
 
 MAX_NUMBERS = 5
+MAX_RAW_NUMBERS = 20  # entries accepted before de-duplication
+MAX_RAW_NUMBER_LEN = 30  # characters per entry before stripping
 _PHONE = re.compile(r"^\+?[0-9]{10,15}$")
 _PHONE_STRIP = re.compile(r"[\s-]")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -50,6 +52,20 @@ def _state(v: str | None, label: str) -> str | None:
     return v
 
 
+def cap_raw_phones(values: object, label: str) -> object:
+    """Bound the raw input before any normalising; never echo a long value."""
+    if isinstance(values, list):
+        if len(values) > MAX_RAW_NUMBERS:
+            raise _err(f"{label}: at most {MAX_RAW_NUMBERS} entries")
+        for raw in values:
+            if isinstance(raw, str) and len(raw) > MAX_RAW_NUMBER_LEN:
+                raise _err(
+                    f"{label}: each number must be at most "
+                    f"{MAX_RAW_NUMBER_LEN} characters (got '{raw[:12]}…')"
+                )
+    return values
+
+
 def normalise_phones(values: list[str], label: str) -> list[str]:
     """Strip spaces/dashes, require 10–15 digits with an optional leading +,
     drop duplicates (first wins), at most MAX_NUMBERS."""
@@ -66,6 +82,14 @@ def normalise_phones(values: list[str], label: str) -> list[str]:
     if len(out) > MAX_NUMBERS:
         raise _err(f"{label}: at most {MAX_NUMBERS} numbers")
     return out
+
+
+# The caps are enforced (with the field as loc) by the before-validators on
+# _CustomerFields; the constraints here document them in OpenAPI.
+_RawNumbers = Annotated[
+    list[Annotated[str, Field(max_length=MAX_RAW_NUMBER_LEN)]],
+    Field(max_length=MAX_RAW_NUMBERS),
+]
 
 
 class Address(BaseModel):
@@ -108,8 +132,8 @@ class _CustomerFields(BaseModel):
     gst_status: _opt(50) = None
     registered_state_code: _opt(2) = None
     # Not nullable: omit to leave unchanged, [] to clear.
-    contact_numbers: list[str] = Field(default_factory=list)
-    company_numbers: list[str] = Field(default_factory=list)
+    contact_numbers: _RawNumbers = Field(default_factory=list)
+    company_numbers: _RawNumbers = Field(default_factory=list)
     contact_email: _opt(255) = None
     company_email: _opt(255) = None
     billing_address: Address | None = None
@@ -141,6 +165,16 @@ class _CustomerFields(BaseModel):
         if v is not None and not is_valid_pan(v):
             raise _err("Invalid PAN")
         return v
+
+    @field_validator("contact_numbers", mode="before")
+    @classmethod
+    def _cap_contact_numbers(cls, v: object) -> object:
+        return cap_raw_phones(v, "Contact Number")
+
+    @field_validator("company_numbers", mode="before")
+    @classmethod
+    def _cap_company_numbers(cls, v: object) -> object:
+        return cap_raw_phones(v, "Company Number")
 
     @field_validator("contact_numbers")
     @classmethod
