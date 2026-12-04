@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     gdrive_root_folder_name: str = "ERP"
     max_upload_mb: int = 15
     invoice_ai_provider: Literal["gemini", "none"] = "none"
+    gstin_lookup_provider: Literal["local"] = "local"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"
     environment: Literal["development", "staging", "production", "test"] = "development"

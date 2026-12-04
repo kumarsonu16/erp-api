@@ -1358,6 +1358,29 @@
         "title": "DraftUpdate",
         "type": "object"
       },
+      "ExistingCustomer": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client_id",
+          "name"
+        ],
+        "title": "ExistingCustomer",
+        "type": "object"
+      },
       "ExtractedInvoice": {
         "properties": {
           "ack_date": {
@@ -1866,6 +1889,147 @@
           "purpose"
         ],
         "title": "FileOut",
+        "type": "object"
+      },
+      "GstinLookupResult": {
+        "properties": {
+          "existing_customer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExistingCustomer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetched": {
+            "title": "Fetched",
+            "type": "boolean"
+          },
+          "gst_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst Status"
+          },
+          "gstin": {
+            "title": "Gstin",
+            "type": "string"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "pan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pan"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
+          },
+          "state_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Name"
+          },
+          "suggested_registration_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Registration Type"
+          },
+          "trade_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Name"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "gstin",
+          "valid",
+          "pan",
+          "state_code",
+          "state_name",
+          "place_of_supply",
+          "suggested_registration_type",
+          "legal_name",
+          "trade_name",
+          "gst_status",
+          "fetched",
+          "message"
+        ],
+        "title": "GstinLookupResult",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -5393,6 +5557,58 @@
         "summary": "Download Url",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/crm/gstin/{gstin}/lookup": {
+      "get": {
+        "description": "Details derivable from a GSTIN, plus the customer already holding it.",
+        "operationId": "lookup_gstin_api_crm_gstin__gstin__lookup_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gstin",
+            "required": true,
+            "schema": {
+              "title": "Gstin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GstinLookupResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Not a valid GSTIN"
+          }
+        },
+        "summary": "Lookup Gstin",
+        "tags": [
+          "customers"
         ]
       }
     },

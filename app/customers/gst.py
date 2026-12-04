@@ -1,6 +1,10 @@
 """GST reference data and the offline derivation rules for customers."""
 
-from typing import Literal
+from typing import Literal, Protocol
+
+from pydantic import BaseModel
+
+from app.config import get_settings
 
 STATES: dict[str, str] = {
     "01": "Jammu & Kashmir",
@@ -77,3 +81,61 @@ def derive_place_of_supply(
     if registration_type == "overseas":
         return OTHER_TERRITORY
     return None
+
+
+class ExistingCustomer(BaseModel):
+    id: str
+    client_id: str
+    name: str
+
+
+class GstinLookupResult(BaseModel):
+    gstin: str
+    valid: bool
+    pan: str | None
+    state_code: str | None
+    state_name: str | None
+    place_of_supply: str | None
+    suggested_registration_type: str | None
+    legal_name: str | None
+    trade_name: str | None
+    gst_status: str | None
+    fetched: bool
+    message: str | None
+    existing_customer: ExistingCustomer | None = None
+
+
+class GstinLookupProvider(Protocol):
+    def lookup(self, gstin: str) -> GstinLookupResult:
+        """`gstin` is already normalised and valid."""
+        ...
+
+
+LOCAL_MESSAGE = "Online GST lookup is not configured — enter these details manually"
+
+
+class LocalGstinLookup:
+    """Offline: derives what the GSTIN itself encodes; names and status are
+    left for manual entry."""
+
+    def lookup(self, gstin: str) -> GstinLookupResult:
+        code = gstin[:2]
+        return GstinLookupResult(
+            gstin=gstin,
+            valid=True,
+            pan=gstin[2:12],
+            state_code=code,
+            state_name=STATES.get(code),
+            place_of_supply=derive_place_of_supply(gstin, None, None),
+            suggested_registration_type=suggest_registration_type("company", gstin),
+            legal_name=None,
+            trade_name=None,
+            gst_status=None,
+            fetched=False,
+            message=LOCAL_MESSAGE,
+        )
+
+
+def get_gstin_lookup() -> GstinLookupProvider:
+    get_settings()  # only "local" ships; extend on provider name here
+    return LocalGstinLookup()

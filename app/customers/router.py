@@ -2,11 +2,18 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser
 from app.auth.models import User
-from app.customers.gst import STATES
+from app.customers.gst import (
+    STATES,
+    ExistingCustomer,
+    GstinLookupProvider,
+    GstinLookupResult,
+    get_gstin_lookup,
+)
 from app.customers.models import Customer
 from app.customers.schemas import (
     CustomerCreate,
@@ -23,9 +30,11 @@ from app.customers.service import (
     update_customer,
 )
 from app.db import get_db
-from app.rbac.deps import require
+from app.rbac.deps import require, require_any
+from app.vendors.gstin import is_valid_gstin, normalise_gstin
 
 router = APIRouter(prefix="/api/crm/customers", tags=["customers"])
+gstin_router = APIRouter(prefix="/api/crm/gstin", tags=["customers"])
 meta_router = APIRouter(prefix="/api/crm/meta", tags=["meta"])
 
 _ERRORS = {
@@ -124,3 +133,39 @@ def delete_customer(
     result = delete_or_deactivate_customer(db, c, user)
     db.commit()
     return {"result": result}
+
+
+@gstin_router.get(
+    "/{gstin}/lookup",
+    response_model=GstinLookupResult,
+    responses={422: {"description": "Not a valid GSTIN"}},
+)
+def lookup_gstin(
+    gstin: str,
+    _: Annotated[
+        User,
+        Depends(require_any("customers.create", "customers.edit", "vendors.create")),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    provider: Annotated[GstinLookupProvider, Depends(get_gstin_lookup)],
+) -> GstinLookupResult:
+    """Details derivable from a GSTIN, plus the customer already holding it."""
+    g = normalise_gstin(gstin)
+    if not g or not is_valid_gstin(g):
+        raise HTTPException(422, "Invalid GSTIN")
+    result = provider.lookup(g)
+    row = db.execute(
+        select(
+            Customer.id,
+            Customer.client_id,
+            Customer.company_name,
+            Customer.contact_name,
+        ).where(Customer.gstin == g)
+    ).first()
+    if row is not None:
+        result.existing_customer = ExistingCustomer(
+            id=str(row.id),
+            client_id=row.client_id,
+            name=row.company_name or row.contact_name or row.client_id,
+        )
+    return result
