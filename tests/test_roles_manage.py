@@ -179,8 +179,8 @@ def test_catalog_shape_labels_groups(client, db, seeded, root):
     assert labels["files"] == "Files"
     in_use = {s["module"] for s in secs if s["group"] == "in_use"}
     assert in_use == {
-        "users", "roles", "audit", "vendors", "customers", "products",
-        "inventory", "purchases", "invoice_ai", "files",
+        "users", "roles", "audit", "vendors", "customers", "brands", "categories",
+        "hsn", "products", "inventory", "purchases", "invoice_ai", "files",
     }  # fmt: skip
     assert all(s["group"] in ("in_use", "coming_soon") for s in secs)
     assert all(len(s["actions"]) == 7 for s in secs)

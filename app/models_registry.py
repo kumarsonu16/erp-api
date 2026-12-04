@@ -9,6 +9,7 @@ from app.auth import models as auth_models  # noqa: F401
 from app.customers import models as customers_models  # noqa: F401
 from app.files import models as files_models  # noqa: F401
 from app.inventory import models as inventory_models  # noqa: F401
+from app.masters import models as masters_models  # noqa: F401
 from app.models_base import Base  # noqa: F401
 from app.numbering import models as numbering_models  # noqa: F401
 from app.purchases import models as purchases_models  # noqa: F401

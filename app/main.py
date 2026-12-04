@@ -17,6 +17,8 @@ from app.files.router import router as files_router
 from app.files.storage import Storage, get_storage
 from app.inventory.router import products_router
 from app.inventory.router import router as inventory_router
+from app.masters.brands_router import router as brands_router
+from app.masters.categories_router import router as categories_router
 from app.purchases.router import router as purchases_router
 from app.rbac.router import router as rbac_router
 from app.vendors.router import router as vendors_router
@@ -80,6 +82,8 @@ def create_app() -> FastAPI:
     app.include_router(products_router)
     app.include_router(purchases_router)
     app.include_router(customers_router)
+    app.include_router(brands_router)
+    app.include_router(categories_router)
     app.include_router(crm_meta_router)
     app.include_router(gstin_router)
 

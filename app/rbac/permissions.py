@@ -25,6 +25,6 @@ MODULE_LABELS: dict[str, str] = {
     "reports": "Reports", "files": "Files",
 }  # fmt: skip
 IN_USE_MODULES: frozenset[str] = frozenset(
-    {"users", "roles", "audit", "vendors", "customers", "products", "inventory",
-     "purchases", "invoice_ai", "files"}
+    {"users", "roles", "audit", "vendors", "customers", "brands", "categories",
+     "hsn", "products", "inventory", "purchases", "invoice_ai", "files"}
 )  # fmt: skip
