@@ -1,11 +1,12 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
+from app.masters.http import get_or_404, http_error
 from app.masters.models import Brand
 from app.masters.schemas import (
     BrandCreate,
@@ -31,18 +32,8 @@ _ERRORS = {
 }
 
 
-def _http(e: MastersError) -> HTTPException:
-    if e.field is not None:
-        detail = [{"type": "value_error", "loc": ["body", e.field], "msg": str(e)}]
-        return HTTPException(e.status_code, detail)
-    return HTTPException(e.status_code, str(e))
-
-
 def _get(db: Session, brand_id: uuid.UUID) -> Brand:
-    b = db.get(Brand, brand_id)
-    if b is None:
-        raise HTTPException(404, "Brand not found")
-    return b
+    return get_or_404(db, Brand, brand_id, "Brand")
 
 
 def _out(db: Session, b: Brand) -> BrandOut:
@@ -85,7 +76,7 @@ def post_brand(
         db.commit()
     except MastersError as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, b)
 
 
@@ -102,7 +93,7 @@ def patch_brand(
         db.commit()
     except MastersError as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, b)
 
 

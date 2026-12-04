@@ -1,11 +1,12 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
+from app.masters.http import get_or_404, http_error
 from app.masters.models import Category
 from app.masters.schemas import (
     CategoryCreate,
@@ -30,18 +31,8 @@ _ERRORS = {
 }
 
 
-def _http(e: MastersError) -> HTTPException:
-    if e.field is not None:
-        detail = [{"type": "value_error", "loc": ["body", e.field], "msg": str(e)}]
-        return HTTPException(e.status_code, detail)
-    return HTTPException(e.status_code, str(e))
-
-
 def _get(db: Session, category_id: uuid.UUID) -> Category:
-    c = db.get(Category, category_id)
-    if c is None:
-        raise HTTPException(404, "Category not found")
-    return c
+    return get_or_404(db, Category, category_id, "Category")
 
 
 @router.get("", response_model=list[CategoryNode])
@@ -65,7 +56,7 @@ def post_category(
         db.commit()
     except MastersError as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return c
 
 
@@ -82,7 +73,7 @@ def patch_category(
         db.commit()
     except MastersError as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return c
 
 
@@ -101,5 +92,5 @@ def delete_category(
         db.commit()
     except MastersError as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return {"result": result}

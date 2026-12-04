@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
-from app.masters.models import Brand, Category
+from app.masters.models import Brand, Category, HsnCode
 from app.masters.schemas import (
     BrandCreate,
     BrandUpdate,
@@ -61,13 +61,13 @@ def _escape(term: str) -> str:
 
 def _delete_or_deactivate(
     db: Session,
-    row: Brand | Category,
+    row: Brand | Category | HsnCode,
     actor: User,
     *,
     prefix: str,
     in_use: bool,
+    snap: dict,
 ) -> Literal["deleted", "deactivated"]:
-    snap = {"name": row.name, "status": row.status}
     if not in_use:
         rid = row.id
         try:
@@ -169,7 +169,12 @@ def delete_or_deactivate_brand(
 ) -> Literal["deleted", "deactivated"]:
     """Hard-delete an unused brand, else mark it inactive. Flushes only."""
     return _delete_or_deactivate(
-        db, brand, actor, prefix="brand", in_use=brand_in_use(db, brand.id)
+        db,
+        brand,
+        actor,
+        prefix="brand",
+        in_use=brand_in_use(db, brand.id),
+        snap={"name": brand.name, "status": brand.status},
     )
 
 
@@ -306,7 +311,12 @@ def delete_or_deactivate_category(
     if db.scalar(select(Category.id).where(Category.parent_id == cat.id).limit(1)):
         raise MastersError("Delete or move its subcategories first", 409)
     return _delete_or_deactivate(
-        db, cat, actor, prefix="category", in_use=category_in_use(db, cat.id)
+        db,
+        cat,
+        actor,
+        prefix="category",
+        in_use=category_in_use(db, cat.id),
+        snap={"name": cat.name, "status": cat.status},
     )
 
 
