@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.models import User
 from app.inventory.models import Product, StockBalance, StockMovement, Warehouse
-from app.inventory.schemas import ProductUpdate
+from app.inventory.schemas import ProductCreate, ProductUpdate
 from app.masters.models import Brand, Category, HsnCode
 from app.purchases.models import PurchaseInvoiceLine
+from app.serials.models import SerialUnit
 
 _COST_Q = Decimal("0.0001")
 
@@ -306,7 +307,7 @@ def update_product(
             if not val:
                 raise ProductError(f"{key.capitalize()} is required", 422)
             fields[key] = val
-    for key in ("status", "gst_rate"):
+    for key in ("status", "gst_rate", "tracking_type"):
         if key in fields and fields[key] is None:
             raise ProductError(f"Invalid {key}", 422)
     if "part_code" in fields:
@@ -325,6 +326,15 @@ def update_product(
         if isinstance(val, str) and len(val) > limit:
             raise ProductError(f"{key} must be at most {limit} characters", 422)
     _check_links(db, product, fields)
+    if (
+        fields.get("tracking_type") == "quantity"
+        and product.tracking_type == "serialized"
+        and db.scalar(
+            select(SerialUnit.id).where(SerialUnit.product_id == product.id).limit(1)
+        )
+        is not None
+    ):
+        raise ProductError("Remove this product's serial numbers first", 409)
     before = {
         k: getattr(product, k) for k in fields if getattr(product, k) != fields[k]
     }
@@ -352,6 +362,47 @@ def update_product(
         entity_id=product.id,
         before=_jsonable(before),
         after=_jsonable(after),
+    )
+    return product
+
+
+def create_product_from_form(db: Session, actor: User, data: ProductCreate) -> Product:
+    """POST /products: validate like PATCH, insert, audit. Flushes; the caller
+    commits. Raises ProductError (422 invalid input, 409 part code clash)."""
+    fields = data.model_dump()
+    for key in ("name", "unit"):
+        fields[key] = (fields[key] or "").strip()
+        if not fields[key]:
+            raise ProductError(f"{key.capitalize()} is required", 422, key)
+    fields["part_code"] = normalise_part_code(fields["part_code"])
+    for key, limit in _MAX_LEN.items():
+        val = fields.get(key)
+        if isinstance(val, str) and len(val) > limit:
+            raise ProductError(f"{key} must be at most {limit} characters", 422, key)
+    if fields["part_code"] is not None and db.scalar(
+        select(Product.id).where(Product.part_code == fields["part_code"])
+    ):
+        raise ProductError("Another product already has this part code", 409)
+    product = Product()
+    _check_links(db, product, fields)
+    for k, val in fields.items():
+        setattr(product, k, val)
+    db.add(product)
+    try:
+        db.flush()
+    except IntegrityError as e:
+        db.rollback()
+        raise _integrity_error(e) from e
+    record(
+        db,
+        actor=actor,
+        action="product.created",
+        entity_type="product",
+        entity_id=product.id,
+        after={
+            k: str(v) if isinstance(v, Decimal | uuid.UUID) else v
+            for k, v in fields.items()
+        },
     )
     return product
 

@@ -17,6 +17,7 @@ DOC_PREFIXES: dict[str, str] = {
     "payment_received": "RCPT",
     "payment_made": "PAY",
     "journal": "JV",
+    "opening_stock": "OS",
 }
 
 

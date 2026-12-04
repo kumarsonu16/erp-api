@@ -12,6 +12,7 @@ from app.db import get_db
 from app.inventory.models import Product, StockBalance, StockMovement
 from app.inventory.schemas import (
     HsnRef,
+    ProductCreate,
     ProductDetail,
     ProductMovementRow,
     ProductUpdate,
@@ -19,6 +20,7 @@ from app.inventory.schemas import (
 )
 from app.inventory.service import (
     ProductError,
+    create_product_from_form,
     delete_or_deactivate_product,
     product_in_use,
     update_product,
@@ -27,6 +29,11 @@ from app.masters.hsn import current_rate
 from app.masters.models import Brand, Category, HsnCode
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require, require_any
+from app.serials.models import SerialUnit
+from app.serials.service import (
+    product_serials_pending,
+    serials_pending_by_product,
+)
 from app.vendors.models import Vendor
 
 router = APIRouter(prefix="/api/crm/stock", tags=["inventory"])
@@ -42,6 +49,8 @@ class StockRow(BaseModel):
     brand_name: str | None
     category_name: str | None
     status: str
+    tracking_type: str
+    serials_pending: int
 
 
 @router.get("", response_model=list[StockRow])
@@ -82,6 +91,7 @@ def list_stock(
             Product.status,
             Brand.name,
             Category.name,
+            Product.tracking_type,
         )
         .join(totals, totals.c.product_id == Product.id)
         .outerjoin(Brand, Brand.id == Product.brand_id)
@@ -91,6 +101,7 @@ def list_stock(
     if not include_inactive:
         q = q.where(Product.status != "inactive")
     rows = db.execute(q).all()
+    pending = serials_pending_by_product(db, [r[0] for r in rows])
     return [
         StockRow(
             product_id=r[0],
@@ -102,6 +113,8 @@ def list_stock(
             status=r[6],
             brand_name=r[7],
             category_name=r[8],
+            tracking_type=r[9],
+            serials_pending=pending[r[0]],
         )
         for r in rows
     ]
@@ -161,6 +174,15 @@ def _detail(db: Session, p: Product) -> ProductDetail:
         unit=p.unit,
         gst_rate=p.gst_rate,
         status=p.status,
+        tracking_type=p.tracking_type,
+        warranty_months=p.warranty_months,
+        serials_pending=product_serials_pending(db, p.id),
+        serial_count=db.scalar(
+            select(func.count())
+            .select_from(SerialUnit)
+            .where(SerialUnit.product_id == p.id)
+        )
+        or 0,
         on_hand=Decimal(on_hand),
         avg_cost=Decimal(avg_cost).quantize(Decimal("0.0001")),
         can_delete=not product_in_use(db, p.id),
@@ -177,6 +199,28 @@ def _detail(db: Session, p: Product) -> ProductDetail:
             for m, vendor_name, number in rows
         ],
     )
+
+
+def _product_error(e: ProductError) -> HTTPException:
+    if e.field is not None:
+        detail = [{"type": "value_error", "loc": ["body", e.field], "msg": str(e)}]
+        return HTTPException(e.status_code, detail)
+    return HTTPException(e.status_code, str(e))
+
+
+@products_router.post("", response_model=ProductDetail, status_code=201)
+def post_product(
+    body: ProductCreate,
+    user: Annotated[User, Depends(require("products.create"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProductDetail:
+    try:
+        p = create_product_from_form(db, user, body)
+        db.commit()
+    except ProductError as e:
+        db.rollback()
+        raise _product_error(e) from e
+    return _detail(db, p)
 
 
 @products_router.get("/{product_id}", response_model=ProductDetail)
@@ -201,10 +245,7 @@ def patch_product(
         db.commit()
     except ProductError as e:
         db.rollback()
-        if e.field is not None:
-            detail = [{"type": "value_error", "loc": ["body", e.field], "msg": str(e)}]
-            raise HTTPException(e.status_code, detail) from e
-        raise HTTPException(e.status_code, str(e)) from e
+        raise _product_error(e) from e
     return _detail(db, p)
 
 

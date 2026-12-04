@@ -1,7 +1,14 @@
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,11 +23,22 @@ MOVEMENT_TYPES = (
     "warehouse_transfer",
     "pc_assembly",
     "pc_disassembly",
+    "opening_stock",
 )
 
 
 class Product(UUIDPk, Timestamps, Base):
     __tablename__ = "products"
+    __table_args__ = (
+        CheckConstraint(
+            "tracking_type IN ('quantity','serialized')",
+            name="ck_products_tracking_type",
+        ),
+        CheckConstraint(
+            "warranty_months IS NULL OR (warranty_months BETWEEN 0 AND 120)",
+            name="ck_products_warranty_months",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     part_code: Mapped[str | None] = mapped_column(String(100), unique=True)
@@ -43,6 +61,7 @@ class Product(UUIDPk, Timestamps, Base):
     tracking_type: Mapped[str] = mapped_column(
         String(20), default="quantity", server_default="quantity", nullable=False
     )
+    warranty_months: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active", nullable=False
     )
@@ -79,6 +98,9 @@ class StockMovement(UUIDPk, Base):
     )
     purchase_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("purchase_invoices.id")
+    )
+    opening_stock_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("opening_stock_entries.id")
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id")

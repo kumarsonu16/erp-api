@@ -35,7 +35,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
         *_m("vendors", "brands", "categories", "purchases", "invoice_ai"),
         *_c("products", "view", "create", "edit"),
         "hsn.view",
-        "inventory.view",
+        *_c("inventory", "view", "create", "edit"),
         *_c("shipping", "view", "edit"),
         "payments.view",
     ],

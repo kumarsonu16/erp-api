@@ -4182,6 +4182,120 @@
         "title": "PermissionCatalog",
         "type": "object"
       },
+      "ProductCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "gst_rate": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Gst Rate"
+          },
+          "hsn_code_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "part_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Code"
+          },
+          "subcategory_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Id"
+          },
+          "tracking_type": {
+            "default": "quantity",
+            "enum": [
+              "quantity",
+              "serialized"
+            ],
+            "title": "Tracking Type",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "warranty_months": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty Months"
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "gst_rate"
+        ],
+        "title": "ProductCreate",
+        "type": "object"
+      },
       "ProductDetail": {
         "properties": {
           "avg_cost": {
@@ -4257,6 +4371,14 @@
             ],
             "title": "Part Code"
           },
+          "serial_count": {
+            "title": "Serial Count",
+            "type": "integer"
+          },
+          "serials_pending": {
+            "title": "Serials Pending",
+            "type": "integer"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -4271,9 +4393,24 @@
               }
             ]
           },
+          "tracking_type": {
+            "title": "Tracking Type",
+            "type": "string"
+          },
           "unit": {
             "title": "Unit",
             "type": "string"
+          },
+          "warranty_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty Months"
           }
         },
         "required": [
@@ -4287,6 +4424,10 @@
           "unit",
           "gst_rate",
           "status",
+          "tracking_type",
+          "warranty_months",
+          "serials_pending",
+          "serial_count",
           "on_hand",
           "avg_cost",
           "can_delete",
@@ -4465,6 +4606,21 @@
             ],
             "title": "Subcategory Id"
           },
+          "tracking_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quantity",
+                  "serialized"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Type"
+          },
           "unit": {
             "anyOf": [
               {
@@ -4475,6 +4631,19 @@
               }
             ],
             "title": "Unit"
+          },
+          "warranty_months": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty Months"
           }
         },
         "title": "ProductUpdate",
@@ -4855,8 +5024,16 @@
             "title": "Product Id",
             "type": "string"
           },
+          "serials_pending": {
+            "title": "Serials Pending",
+            "type": "integer"
+          },
           "status": {
             "title": "Status",
+            "type": "string"
+          },
+          "tracking_type": {
+            "title": "Tracking Type",
             "type": "string"
           }
         },
@@ -4869,7 +5046,9 @@
           "last_vendor_name",
           "brand_name",
           "category_name",
-          "status"
+          "status",
+          "tracking_type",
+          "serials_pending"
         ],
         "title": "StockRow",
         "type": "object"
@@ -7951,6 +8130,65 @@
         "summary": "Permission Catalog",
         "tags": [
           "rbac"
+        ]
+      }
+    },
+    "/api/crm/products": {
+      "post": {
+        "operationId": "post_product_api_crm_products_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Product",
+        "tags": [
+          "inventory"
         ]
       }
     },
