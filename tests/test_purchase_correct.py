@@ -14,6 +14,7 @@ from app.inventory.service import main_warehouse, remove_stock
 from app.invoice_ai.schema import to_invoice_data
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.rbac.models import Permission, Role
+from app.serials.models import SerialUnit
 from tests.purchase_fixtures import URL, sample1, upload
 from tests.test_purchase_manual import RecordingDrive
 from tests.test_rbac import _hdr, _make, seeded  # noqa: F401
@@ -339,3 +340,33 @@ def test_cancel_and_correct_missing_source_blob(pclient, padmin, db, drive, capl
     assert drive.deleted == []
     assert b["id"] in caplog.text
     assert src_key in caplog.text
+
+
+def test_cancel_and_correct_deletes_units(pclient, padmin, db, drive, fake):
+    from tests.test_purchase_cancel import _with_serials
+
+    b, _ = _with_serials(pclient, padmin, db, fake)
+    r = _correct(pclient, padmin, b["id"], "Fix qty")
+    assert r.status_code == 200, r.text
+    assert db.scalar(select(func.count()).select_from(SerialUnit)) == 0
+    audits = db.scalars(
+        select(AuditLog).where(AuditLog.action == "serial_unit.deleted")
+    ).all()
+    assert len(audits) == 2
+    assert {a.after["reason"] for a in audits} == {"invoice cancelled"}
+    # Not carried to the correction draft.
+    assert r.json()["draft"]["status"] == "draft"
+
+
+def test_cancel_and_correct_blocked_by_sold_unit(pclient, padmin, db, drive, fake):
+    from sqlalchemy import text
+
+    from tests.test_purchase_cancel import _with_serials
+
+    b, _ = _with_serials(pclient, padmin, db, fake)
+    db.execute(text("UPDATE serial_units SET status = 'sold' WHERE serial = 'XYZ9'"))
+    db.commit()
+    r = _correct(pclient, padmin, b["id"])
+    assert r.status_code == 409, r.text
+    assert r.json() == {"detail": "Cannot cancel: serial XYZ9 has been sold"}
+    assert _count(db, PurchaseInvoice) == 1

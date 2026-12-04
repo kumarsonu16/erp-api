@@ -2,14 +2,15 @@ import uuid
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.audit.models import AuditLog
 from app.files.models import StoredFile
 from app.inventory.models import Product, StockBalance, StockMovement
 from app.inventory.service import main_warehouse, remove_stock
-from app.purchases.models import PurchaseInvoice
+from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.rbac.models import Permission, Role
+from app.serials.models import SerialUnit
 from app.vendors.models import Vendor
 from tests.purchase_fixtures import URL, upload
 from tests.test_purchase_confirm import _second_invoice
@@ -289,3 +290,58 @@ def test_cancel_without_body(pclient, padmin):
     r = pclient.post(f"{URL}/{b['id']}/cancel", headers=padmin)
     assert r.status_code == 200, r.text
     assert r.json()["cancel_reason"] is None
+
+
+# --- Serial units ------------------------------------------------------------------
+
+
+def _with_serials(pclient, padmin, db, fake, serials=("ABC123", "XYZ9")):
+    """A confirmed qty-2 invoice whose product is serialized, with units."""
+    fake.result = _second_invoice()
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    p = db.scalars(select(Product)).one()
+    p.tracking_type = "serialized"
+    db.commit()
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    r = pclient.post(
+        "/api/crm/serials/batch",
+        headers=padmin,
+        json={
+            "source": {"purchase_invoice_line_id": str(line.id)},
+            "units": [{"serial": s} for s in serials],
+        },
+    )
+    assert r.status_code == 201, r.text
+    return b, p
+
+
+def test_cancel_deletes_units(pclient, padmin, db, fake):
+    b, p = _with_serials(pclient, padmin, db, fake)
+    d = pclient.get(f"{URL}/{b['id']}", headers=padmin).json()
+    assert d["lines"][0]["serials_entered"] == 2
+    r = _cancel(pclient, padmin, b["id"], "Wrong bill")
+    assert r.status_code == 200, r.text
+    assert db.scalar(select(func.count()).select_from(SerialUnit)) == 0
+    audits = db.scalars(
+        select(AuditLog).where(AuditLog.action == "serial_unit.deleted")
+    ).all()
+    assert sorted(a.before["serial"] for a in audits) == ["ABC123", "XYZ9"]
+    assert {a.after["reason"] for a in audits} == {"invoice cancelled"}
+    assert _balance(db, p.id).on_hand == Decimal(0)
+    line = r.json()["lines"][0]
+    assert (line["serials_entered"], line["serials_pending"]) == (0, 0)
+
+
+def test_cancel_blocked_by_sold_unit(pclient, padmin, db, fake):
+    b, p = _with_serials(pclient, padmin, db, fake)
+    db.execute(text("UPDATE serial_units SET status = 'sold' WHERE serial = 'ABC123'"))
+    db.commit()
+    r = _cancel(pclient, padmin, b["id"])
+    assert r.status_code == 409, r.text
+    assert r.json() == {"detail": "Cannot cancel: serial ABC123 has been sold"}
+    db.expire_all()
+    assert db.get(PurchaseInvoice, uuid.UUID(b["id"])).status == "confirmed"
+    assert db.scalar(select(func.count()).select_from(SerialUnit)) == 2
+    assert _balance(db, p.id).on_hand == Decimal(2)
+    assert _returns(db) == []

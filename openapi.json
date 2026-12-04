@@ -4077,6 +4077,21 @@
               }
             ],
             "title": "Product Name"
+          },
+          "serialized": {
+            "default": false,
+            "title": "Serialized",
+            "type": "boolean"
+          },
+          "serials_entered": {
+            "default": 0,
+            "title": "Serials Entered",
+            "type": "integer"
+          },
+          "serials_pending": {
+            "default": 0,
+            "title": "Serials Pending",
+            "type": "integer"
           }
         },
         "title": "LineSuggestion",
@@ -4943,6 +4958,427 @@
         "title": "RoleUpdate",
         "type": "object"
       },
+      "SerialBatchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SerialSource"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/UnitIn"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "units"
+        ],
+        "title": "SerialBatchIn",
+        "type": "object"
+      },
+      "SerialOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "product": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "purchase_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Date"
+          },
+          "serial": {
+            "title": "Serial",
+            "type": "string"
+          },
+          "sold_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRef"
+          },
+          "status": {
+            "enum": [
+              "in_stock",
+              "sold",
+              "returned",
+              "defective"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          },
+          "vendor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Name"
+          },
+          "vendor_warranty_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Warranty Until"
+          },
+          "warranty_active": {
+            "title": "Warranty Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "serial",
+          "imei",
+          "product",
+          "status",
+          "vendor_id",
+          "vendor_name",
+          "purchase_date",
+          "vendor_warranty_until",
+          "warranty_active",
+          "source",
+          "customer_id",
+          "sold_at",
+          "notes",
+          "created_at"
+        ],
+        "title": "SerialOut",
+        "type": "object"
+      },
+      "SerialPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SerialOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "SerialPage",
+        "type": "object"
+      },
+      "SerialSource": {
+        "additionalProperties": false,
+        "properties": {
+          "opening_stock_line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Stock Line Id"
+          },
+          "purchase_invoice_line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Invoice Line Id"
+          }
+        },
+        "title": "SerialSource",
+        "type": "object"
+      },
+      "SerialUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields sent are changed; imei, notes and warranty accept null.",
+        "properties": {
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_stock",
+                  "defective"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "vendor_warranty_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Warranty Until"
+          }
+        },
+        "title": "SerialUpdate",
+        "type": "object"
+      },
+      "SourceLineOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "entered": {
+            "title": "Entered",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line_id": {
+            "format": "uuid",
+            "title": "Line Id",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "purchase_invoice",
+              "opening_stock"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "line_id",
+          "line_no",
+          "number",
+          "date",
+          "vendor",
+          "qty",
+          "entered"
+        ],
+        "title": "SourceLineOut",
+        "type": "object"
+      },
+      "SourceRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line_id": {
+            "format": "uuid",
+            "title": "Line Id",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "type": {
+            "enum": [
+              "purchase_invoice",
+              "opening_stock"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "line_id",
+          "number",
+          "line_no"
+        ],
+        "title": "SourceRef",
+        "type": "object"
+      },
       "StateOut": {
         "properties": {
           "code": {
@@ -5069,6 +5505,71 @@
           "access_token"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "UnitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          },
+          "vendor_warranty_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Warranty Until"
+          }
+        },
+        "title": "UnitIn",
         "type": "object"
       },
       "UserCreate": {
@@ -9621,6 +10122,468 @@
         "summary": "Set Role Permissions",
         "tags": [
           "rbac"
+        ]
+      }
+    },
+    "/api/crm/serials": {
+      "get": {
+        "description": "Serial lookup. `q` matches serial or IMEI by prefix (case-insensitive).",
+        "operationId": "get_serials_api_crm_serials_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "product_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "in_stock",
+                    "sold",
+                    "returned",
+                    "defective"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "purchase_invoice",
+                    "opening_stock"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SerialPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Serials",
+        "tags": [
+          "serials"
+        ]
+      }
+    },
+    "/api/crm/serials/batch": {
+      "post": {
+        "description": "Add serials to one source line, all or nothing. Blank serials are skipped.",
+        "operationId": "post_serial_batch_api_crm_serials_batch_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerialBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SerialOut"
+                  },
+                  "title": "Response Post Serial Batch Api Crm Serials Batch Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Serial or source line not found"
+          },
+          "409": {
+            "description": "Duplicate serial/IMEI, or the unit's status forbids it"
+          },
+          "422": {
+            "description": "Invalid input, source not confirmed, or no room"
+          }
+        },
+        "summary": "Post Serial Batch",
+        "tags": [
+          "serials"
+        ]
+      }
+    },
+    "/api/crm/serials/source-lines": {
+      "get": {
+        "description": "A serialized product's confirmed purchase / opening stock lines that\nstill take serials (entered < qty); empty for quantity-tracked products.",
+        "operationId": "get_source_lines_api_crm_serials_source_lines_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceLineOut"
+                  },
+                  "title": "Response Get Source Lines Api Crm Serials Source Lines Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Source Lines",
+        "tags": [
+          "serials"
+        ]
+      }
+    },
+    "/api/crm/serials/{unit_id}": {
+      "delete": {
+        "description": "Hard delete an in-stock/defective unit not sold to a customer.",
+        "operationId": "delete_serial_api_crm_serials__unit_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Serial or source line not found"
+          },
+          "409": {
+            "description": "Duplicate serial/IMEI, or the unit's status forbids it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Serial",
+        "tags": [
+          "serials"
+        ]
+      },
+      "get": {
+        "operationId": "get_serial_api_crm_serials__unit_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SerialOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Serial or source line not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Serial",
+        "tags": [
+          "serials"
+        ]
+      },
+      "patch": {
+        "description": "Edit serial, IMEI, warranty or notes; status only in_stock <-> defective.",
+        "operationId": "patch_serial_api_crm_serials__unit_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerialUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SerialOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Serial or source line not found"
+          },
+          "409": {
+            "description": "Duplicate serial/IMEI, or the unit's status forbids it"
+          },
+          "422": {
+            "description": "Invalid input, source not confirmed, or no room"
+          }
+        },
+        "summary": "Patch Serial",
+        "tags": [
+          "serials"
         ]
       }
     },

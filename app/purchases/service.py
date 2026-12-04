@@ -53,6 +53,7 @@ from app.purchases.schemas import (
     VendorSuggestion,
 )
 from app.purchases.validation import Issue, line_taxable, validate
+from app.serials.service import delete_units_for_invoice, line_serial_counts
 from app.vendors.gstin import normalise_gstin
 from app.vendors.models import Vendor
 from app.vendors.service import create_vendor, match_vendor
@@ -470,21 +471,33 @@ def _confirmed_links(
             PurchaseInvoiceLine.product_id,
             Product.name,
             PurchaseInvoiceLine.hsn_code_id,
+            PurchaseInvoiceLine.id,
+            PurchaseInvoiceLine.qty,
+            Product.tracking_type,
         )
         .join(Product, Product.id == PurchaseInvoiceLine.product_id)
         .where(PurchaseInvoiceLine.purchase_invoice_id == draft.id)
         .order_by(PurchaseInvoiceLine.line_no)
     ).all()
-    lines = [
-        LineSuggestion(
-            product_id=pid,
-            product_name=name,
-            matched_by="chosen",
-            hsn_in_master=True if hid is not None else None,
-            hsn_code_id=hid,
+    confirmed = draft.status == "confirmed"
+    entered = line_serial_counts(db, [r[3] for r in rows]) if confirmed else {}
+    lines = []
+    for pid, name, hid, line_id, qty, tracking in rows:
+        serialized = confirmed and tracking == "serialized"
+        n = entered.get(line_id, 0)
+        lines.append(
+            LineSuggestion(
+                product_id=pid,
+                product_name=name,
+                matched_by="chosen",
+                hsn_in_master=True if hid is not None else None,
+                hsn_code_id=hid,
+                serialized=serialized,
+                serials_entered=n if confirmed else 0,
+                # A fractional qty takes no more than its whole part.
+                serials_pending=max(0, int(qty) - n) if serialized else 0,
+            )
         )
-        for pid, name, hid in rows
-    ]
     return vendor, lines
 
 
@@ -1265,7 +1278,11 @@ class DraftNotDeletable(DraftError):
 
 
 class CancelBlocked(Exception):
-    """Reversing the stock would take a balance below zero (HTTP 409)."""
+    """Reversing the stock would take a balance below zero, or a serial unit
+    has left the shelf (HTTP 409)."""
+
+
+SERIALS_CANCEL_REASON = "invoice cancelled"
 
 
 def _lock_invoice(db: Session, invoice_id: uuid.UUID) -> PurchaseInvoice:
@@ -1323,7 +1340,9 @@ def _apply_cancel(
     db: Session, inv: PurchaseInvoice, actor: User, reason: str | None
 ) -> None:
     """Reverse a confirmed invoice's stock and mark it cancelled; flushed, not
-    committed. Raises CancelBlocked when a balance would go below zero."""
+    committed. Raises CancelBlocked when a balance would go below zero or a
+    serial unit on the invoice has left the shelf."""
+    serials_removed = delete_units_for_invoice(db, actor, inv.id, SERIALS_CANCEL_REASON)
     receipts = db.scalars(
         select(StockMovement)
         .where(
@@ -1367,7 +1386,12 @@ def _apply_cancel(
         entity_type="purchase_invoice",
         entity_id=inv.id,
         before={"status": "confirmed", "number": inv.number},
-        after={"status": "cancelled", "reason": reason, "returned": returned},
+        after={
+            "status": "cancelled",
+            "reason": reason,
+            "returned": returned,
+            "serials_removed": serials_removed,
+        },
     )
     db.flush()
 

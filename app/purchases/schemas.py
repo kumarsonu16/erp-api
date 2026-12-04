@@ -66,6 +66,11 @@ class LineSuggestion(BaseModel):
     # None when the line's HSN is blank or not a valid 4/6/8 digit code.
     hsn_in_master: bool | None = None
     hsn_code_id: uuid.UUID | None = None
+    # Confirmed invoices only (false / 0 otherwise): the booked product is
+    # serialized, units entered on the line, and qty - entered (never < 0).
+    serialized: bool = False
+    serials_entered: int = 0
+    serials_pending: int = 0
 
 
 InvoiceStatus = Literal["draft", "confirmed", "cancelled"]

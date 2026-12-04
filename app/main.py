@@ -22,6 +22,7 @@ from app.masters.categories_router import router as categories_router
 from app.masters.hsn_router import router as hsn_router
 from app.purchases.router import router as purchases_router
 from app.rbac.router import router as rbac_router
+from app.serials.router import router as serials_router
 from app.vendors.router import router as vendors_router
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(inventory_router)
     app.include_router(products_router)
     app.include_router(purchases_router)
+    app.include_router(serials_router)
     app.include_router(customers_router)
     app.include_router(brands_router)
     app.include_router(categories_router)
