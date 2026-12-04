@@ -22,7 +22,7 @@ def _product(db, part_code="P-1"):
         actor=None,
         name="Widget",
         part_code=part_code,
-        hsn="8471",
+        hsn_code_id=None,
         unit="nos",
         gst_rate=Decimal("18.00"),
     )

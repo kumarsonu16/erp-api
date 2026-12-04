@@ -24,7 +24,18 @@ class Product(UUIDPk, Timestamps, Base):
 
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     part_code: Mapped[str | None] = mapped_column(String(100), unique=True)
-    hsn: Mapped[str | None] = mapped_column(String(20))
+    brand_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("brands.id"), index=True
+    )
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("categories.id"), index=True
+    )
+    subcategory_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("categories.id"), index=True
+    )
+    hsn_code_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("hsn_codes.id"), index=True
+    )
     unit: Mapped[str] = mapped_column(String(20), nullable=False, default="nos")
     gst_rate: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, default=Decimal(0)

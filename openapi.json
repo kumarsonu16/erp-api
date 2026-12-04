@@ -2739,6 +2739,37 @@
         "title": "HsnRateUpdate",
         "type": "object"
       },
+      "HsnRef": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "current_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Rate"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "current_rate"
+        ],
+        "title": "HsnRef",
+        "type": "object"
+      },
       "HsnUpdate": {
         "additionalProperties": false,
         "description": "The code itself is immutable: `code` is rejected as an extra field.",
@@ -4134,9 +4165,29 @@
             "title": "Avg Cost",
             "type": "string"
           },
+          "brand": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "can_delete": {
             "title": "Can Delete",
             "type": "boolean"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "gst_rate": {
             "title": "Gst Rate",
@@ -4145,13 +4196,12 @@
           "hsn": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/HsnRef"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Hsn"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -4188,6 +4238,16 @@
             "title": "Status",
             "type": "string"
           },
+          "subcategory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unit": {
             "title": "Unit",
             "type": "string"
@@ -4197,6 +4257,9 @@
           "id",
           "name",
           "part_code",
+          "brand",
+          "category",
+          "subcategory",
           "hsn",
           "unit",
           "gst_rate",
@@ -4278,6 +4341,30 @@
       "ProductUpdate": {
         "additionalProperties": false,
         "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
           "gst_rate": {
             "anyOf": [
               {
@@ -4294,16 +4381,17 @@
             ],
             "title": "Gst Rate"
           },
-          "hsn": {
+          "hsn_code_id": {
             "anyOf": [
               {
+                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Hsn"
+            "title": "Hsn Code Id"
           },
           "name": {
             "anyOf": [
@@ -4341,6 +4429,18 @@
               }
             ],
             "title": "Status"
+          },
+          "subcategory_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Id"
           },
           "unit": {
             "anyOf": [
@@ -4495,6 +4595,25 @@
         ],
         "title": "Purpose",
         "type": "string"
+      },
+      "Ref": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "Ref",
+        "type": "object"
       },
       "RoleCreate": {
         "properties": {
@@ -4656,6 +4775,28 @@
             "title": "Avg Cost",
             "type": "string"
           },
+          "brand_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Name"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
           "last_vendor_name": {
             "anyOf": [
               {
@@ -4703,6 +4844,8 @@
           "on_hand",
           "avg_cost",
           "last_vendor_name",
+          "brand_name",
+          "category_name",
           "status"
         ],
         "title": "StockRow",

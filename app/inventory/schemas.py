@@ -18,11 +18,25 @@ class ProductMovementRow(BaseModel):
     invoice_number: str | None
 
 
+class Ref(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class HsnRef(BaseModel):
+    id: uuid.UUID
+    code: str
+    current_rate: Decimal | None
+
+
 class ProductDetail(BaseModel):
     id: uuid.UUID
     name: str
     part_code: str | None
-    hsn: str | None
+    brand: Ref | None
+    category: Ref | None
+    subcategory: Ref | None
+    hsn: HsnRef | None
     unit: str
     gst_rate: Decimal
     status: str
@@ -37,7 +51,10 @@ class ProductUpdate(BaseModel):
 
     name: str | None = None
     part_code: str | None = None
-    hsn: str | None = None
+    brand_id: uuid.UUID | None = None
+    category_id: uuid.UUID | None = None
+    subcategory_id: uuid.UUID | None = None
+    hsn_code_id: uuid.UUID | None = None
     unit: str | None = None
     gst_rate: GstRate | None = None
     status: Literal["active", "inactive"] | None = None

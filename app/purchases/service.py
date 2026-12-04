@@ -19,6 +19,7 @@ from app.inventory.models import Product, StockMovement, Warehouse
 from app.inventory.service import (
     InsufficientStock,
     create_product,
+    fill_product_hsn,
     find_product_by_part_code,
     main_warehouse,
     normalise_part_code,
@@ -32,6 +33,7 @@ from app.invoice_ai.schema import (
     InvoiceLine,
     to_invoice_data,
 )
+from app.masters.hsn import ensure_code, is_valid_hsn, line_gst_rate, normalise_hsn
 from app.numbering.service import next_number
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.purchases.schemas import (
@@ -598,6 +600,16 @@ def _gst_rate(ln: InvoiceLine) -> Decimal:
     return (split or ln.igst_pct or Decimal(0)).quantize(_MONEY_Q)
 
 
+def _line_hsn(ln: InvoiceLine) -> tuple[str | None, str | None]:
+    """(text to store on the line, valid master code or None). A valid code is
+    stored normalised; anything else keeps the printed text, stripped."""
+    raw = _s(ln.hsn)
+    code = normalise_hsn(raw)
+    if code is not None and is_valid_hsn(code):
+        return code, code
+    return raw, None
+
+
 def _product_name(ln: InvoiceLine, i: int) -> str:
     return _s(ln.description) or normalise_part_code(ln.part_code) or f"Item {i + 1}"
 
@@ -695,7 +707,7 @@ def _confirm_issues(
                     message=f"Line {i + 1}: taxable value cannot be negative",
                 )
             )
-        check(_too_long(f"lines[{i}].hsn", _s(ln.hsn), line_t.hsn))
+        check(_too_long(f"lines[{i}].hsn", _line_hsn(ln)[0], line_t.hsn))
         check(_too_long(f"lines[{i}].unit", _s(ln.unit), line_t.unit))
         if sug.product_id is not None:
             continue
@@ -757,10 +769,25 @@ def _apply_confirm(
     if dup is not None:
         raise DuplicateInvoice(dup.number or "a confirmed invoice")
 
+    assert data.invoice_date is not None  # guaranteed by validate()
     warehouse = main_warehouse(db)
     forced = _new_product_flags(draft, len(data.lines))
     receipts: list[tuple[Product, Decimal, Decimal]] = []
     for i, (ln, sug) in enumerate(zip(data.lines, line_s, strict=True)):
+        hsn_text, hsn_code = _line_hsn(ln)
+        # Find or create the master code; an existing code is never modified.
+        hsn_id = (
+            ensure_code(
+                db,
+                actor,
+                hsn_code,
+                gst_rate=line_gst_rate(ln),
+                effective_from=data.invoice_date,
+                source="invoice",
+            ).id
+            if hsn_code is not None
+            else None
+        )
         product = db.get(Product, sug.product_id) if sug.product_id else None
         if product is None and not forced[i]:
             # Picks up a product created by an earlier line of this invoice.
@@ -771,10 +798,12 @@ def _apply_confirm(
                 actor=actor,
                 name=_product_name(ln, i),
                 part_code=ln.part_code,
-                hsn=_s(ln.hsn),
+                hsn_code_id=hsn_id,
                 unit=_s(ln.unit) or "Nos",
                 gst_rate=_gst_rate(ln),
             )
+        elif hsn_id is not None:
+            fill_product_hsn(db, product, hsn_id, actor)
         qty = _qty(ln)
         taxable = _taxable(ln)
         db.add(
@@ -783,7 +812,8 @@ def _apply_confirm(
                 line_no=i + 1,
                 product_id=product.id,
                 description=_s(ln.description) or product.name,
-                hsn=_s(ln.hsn),
+                hsn=hsn_text,
+                hsn_code_id=hsn_id,
                 qty=qty,
                 unit=_s(ln.unit),
                 rate=ln.rate if ln.rate is not None else Decimal(0),
@@ -816,7 +846,6 @@ def _apply_confirm(
             purchase_invoice_id=draft.id,
         )
 
-    assert data.invoice_date is not None  # guaranteed by validate()
     taxable_total = _sum_or(data.total_taxable, [_taxable(ln) for ln in data.lines])
     cgst = _sum_or(data.total_cgst, [ln.cgst_amount for ln in data.lines])
     sgst = _sum_or(data.total_sgst, [ln.sgst_amount for ln in data.lines])

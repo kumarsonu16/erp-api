@@ -45,7 +45,7 @@ def _product(db, name, part_code):
         actor=None,
         name=name,
         part_code=part_code,
-        hsn="94013900",
+        hsn_code_id=None,
         unit="Nos",
         gst_rate=Decimal("18.00"),
     )
@@ -526,3 +526,163 @@ def test_invalid_pan_blocks_confirm(pclient, padmin, db, fake):
     assert "invalid_pan" in {e["code"] for e in r.json()["detail"]["errors"]}
     assert _count(db, Vendor) == 0
     assert db.scalar(select(Vendor).where(Vendor.pan == "9711246944")) is None
+
+
+# --- HSN master linking ------------------------------------------------------
+
+
+def _hsn_row(db, code):
+    from app.masters.models import HsnCode
+
+    return db.scalar(select(HsnCode).where(HsnCode.code == code))
+
+
+def test_confirm_creates_code_with_rate_and_review_flag(pclient, padmin, db):
+    from datetime import date
+
+    from app.masters.hsn import rate_on
+
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    code = _hsn_row(db, "94013900")
+    assert code is not None
+    assert code.needs_review is True and code.source == "invoice"
+    assert code.status == "active" and code.kind == "hsn"
+    r = rate_on(db, code.id, date(2026, 11, 2))
+    assert r.gst_rate == Decimal("18.00") and r.effective_to is None
+    assert r.effective_from == date(2026, 11, 2)
+    assert rate_on(db, code.id, date(2026, 11, 1)) is None
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.hsn_code_id == code.id and line.hsn == "94013900"
+    audit = db.scalars(
+        select(AuditLog).where(AuditLog.action == "hsn_code.created")
+    ).one()
+    assert audit.after["source"] == "invoice"
+
+
+def test_confirm_links_existing_code_untouched(pclient, padmin, db):
+    from app.masters.models import HsnCode, HsnRate
+
+    existing = HsnCode(
+        code="94013900", kind="hsn", status="inactive", needs_review=False,
+        source="manual",
+    )  # fmt: skip
+    db.add(existing)
+    db.commit()
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    db.expire_all()
+    row = db.get(HsnCode, existing.id)
+    assert row.needs_review is False and row.status == "inactive"
+    assert row.source == "manual"
+    assert _count(db, HsnRate) == 0
+    assert _count(db, HsnCode) == 1
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.hsn_code_id == existing.id
+
+
+def test_confirm_new_product_gets_hsn(pclient, padmin, db, fake):
+    data = sample1()
+    data.lines[0].hsn = "9401 39.00"
+    fake.result = data
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    p = db.scalars(select(Product)).one()
+    code = _hsn_row(db, "94013900")
+    assert p.hsn_code_id == code.id
+    assert p.gst_rate == Decimal("18.00")
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.hsn == "94013900"
+
+
+def test_confirm_fills_missing_product_hsn_keeps_gst_rate(pclient, padmin, db):
+    p = create_product(
+        db, actor=None, name="Chair", part_code="CF-9010052-WW",
+        hsn_code_id=None, unit="Nos", gst_rate=Decimal("12.00"),
+    )  # fmt: skip
+    db.commit()
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    db.expire_all()
+    p = db.get(Product, p.id)
+    assert p.hsn_code_id == _hsn_row(db, "94013900").id
+    assert p.gst_rate == Decimal("12.00")
+    upd = db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "product.updated", AuditLog.entity_id == p.id
+        )
+    ).one()
+    assert upd.after == {"hsn_code_id": str(p.hsn_code_id)}
+
+
+def test_confirm_does_not_replace_other_product_hsn(pclient, padmin, db):
+    from app.masters.models import HsnCode
+
+    other = HsnCode(code="9403", kind="hsn", needs_review=False, source="manual")
+    db.add(other)
+    db.flush()
+    p = create_product(
+        db, actor=None, name="Chair", part_code="CF-9010052-WW",
+        hsn_code_id=other.id, unit="Nos", gst_rate=Decimal("18.00"),
+    )  # fmt: skip
+    db.commit()
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    db.expire_all()
+    assert db.get(Product, p.id).hsn_code_id == other.id
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.hsn_code_id == _hsn_row(db, "94013900").id
+    assert not db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "product.updated", AuditLog.entity_id == p.id
+        )
+    ).all()
+
+
+def test_ensure_code_on_conflict_returns_existing(db, seeded):  # noqa: F811
+    """A concurrent confirm already inserted the code: ensure_code's insert hits
+    ON CONFLICT, and the existing row comes back with no duplicate or audit."""
+    from datetime import date
+
+    from app.masters.hsn import ensure_code
+    from app.masters.models import HsnCode, HsnRate
+
+    first = ensure_code(
+        db, None, "85176290", gst_rate=Decimal(18),
+        effective_from=date(2026, 11, 2), source="invoice",
+    )  # fmt: skip
+    db.commit()
+    again = ensure_code(
+        db, None, "8517 62 90", gst_rate=Decimal(12),
+        effective_from=date(2026, 12, 1), source="invoice",
+    )  # fmt: skip
+    db.commit()
+    assert again.id == first.id
+    assert (
+        db.scalar(
+            select(func.count()).select_from(HsnCode).where(HsnCode.code == "85176290")
+        )
+        == 1
+    )
+    assert _count(db, HsnRate) == 1
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "hsn_code.created")
+        )
+        == 1
+    )
+
+
+def test_cancel_keeps_codes(pclient, padmin, db):
+    from app.masters.models import HsnCode
+
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    r = pclient.post(f"{URL}/{b['id']}/cancel", headers=padmin, json={})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    row = _hsn_row(db, "94013900")
+    assert row is not None and row.status == "active"
+    assert _count(db, HsnCode) == 1

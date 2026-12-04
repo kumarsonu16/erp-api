@@ -107,6 +107,9 @@ class PurchaseInvoiceLine(UUIDPk, Base):
     )
     description: Mapped[str] = mapped_column(Text, nullable=False)
     hsn: Mapped[str | None] = mapped_column(String(20))
+    hsn_code_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("hsn_codes.id"), index=True
+    )
     qty: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     unit: Mapped[str | None] = mapped_column(String(20))
     rate: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)

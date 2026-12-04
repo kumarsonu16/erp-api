@@ -10,13 +10,21 @@ from sqlalchemy.orm import Session
 from app.auth.models import User
 from app.db import get_db
 from app.inventory.models import Product, StockBalance, StockMovement
-from app.inventory.schemas import ProductDetail, ProductMovementRow, ProductUpdate
+from app.inventory.schemas import (
+    HsnRef,
+    ProductDetail,
+    ProductMovementRow,
+    ProductUpdate,
+    Ref,
+)
 from app.inventory.service import (
     ProductError,
     delete_or_deactivate_product,
     product_in_use,
     update_product,
 )
+from app.masters.hsn import current_rate
+from app.masters.models import Brand, Category, HsnCode
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require, require_any
 from app.vendors.models import Vendor
@@ -31,6 +39,8 @@ class StockRow(BaseModel):
     on_hand: Decimal
     avg_cost: Decimal
     last_vendor_name: str | None
+    brand_name: str | None
+    category_name: str | None
     status: str
 
 
@@ -70,8 +80,12 @@ def list_stock(
             totals.c.avg_cost,
             last_vendor,
             Product.status,
+            Brand.name,
+            Category.name,
         )
         .join(totals, totals.c.product_id == Product.id)
+        .outerjoin(Brand, Brand.id == Product.brand_id)
+        .outerjoin(Category, Category.id == Product.category_id)
         .order_by(Product.name)
     )
     if not include_inactive:
@@ -86,6 +100,8 @@ def list_stock(
             avg_cost=Decimal(r[4]).quantize(Decimal("0.0001")),
             last_vendor_name=r[5],
             status=r[6],
+            brand_name=r[7],
+            category_name=r[8],
         )
         for r in rows
     ]
@@ -99,6 +115,18 @@ def _get(db: Session, product_id: uuid.UUID) -> Product:
     if p is None:
         raise HTTPException(404, "Product not found")
     return p
+
+
+def _ref(db: Session, model: type[Brand] | type[Category], row_id) -> Ref | None:
+    row = db.get(model, row_id) if row_id is not None else None
+    return Ref(id=row.id, name=row.name) if row is not None else None
+
+
+def _hsn_ref(db: Session, hsn_code_id: uuid.UUID | None) -> HsnRef | None:
+    row = db.get(HsnCode, hsn_code_id) if hsn_code_id is not None else None
+    if row is None:
+        return None
+    return HsnRef(id=row.id, code=row.code, current_rate=current_rate(db, row.id))
 
 
 def _detail(db: Session, p: Product) -> ProductDetail:
@@ -126,7 +154,10 @@ def _detail(db: Session, p: Product) -> ProductDetail:
         id=p.id,
         name=p.name,
         part_code=p.part_code,
-        hsn=p.hsn,
+        brand=_ref(db, Brand, p.brand_id),
+        category=_ref(db, Category, p.category_id),
+        subcategory=_ref(db, Category, p.subcategory_id),
+        hsn=_hsn_ref(db, p.hsn_code_id),
         unit=p.unit,
         gst_rate=p.gst_rate,
         status=p.status,
@@ -170,6 +201,9 @@ def patch_product(
         db.commit()
     except ProductError as e:
         db.rollback()
+        if e.field is not None:
+            detail = [{"type": "value_error", "loc": ["body", e.field], "msg": str(e)}]
+            raise HTTPException(e.status_code, detail) from e
         raise HTTPException(e.status_code, str(e)) from e
     return _detail(db, p)
 

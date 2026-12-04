@@ -228,7 +228,7 @@ def test_category_in_use_deactivates(client, db, admin, monkeypatch):
     assert _audit(db, "category.deactivated")
 
 
-def test_in_use_helpers_false_for_now(db):
+def test_in_use_helpers_false_when_unreferenced(db):
     import uuid
 
     from app.masters.service import brand_in_use, category_in_use, hsn_in_use

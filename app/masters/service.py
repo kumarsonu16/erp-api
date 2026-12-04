@@ -1,12 +1,13 @@
 import uuid
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
+from app.inventory.models import Product
 from app.masters.models import Brand, Category, HsnCode
 from app.masters.schemas import (
     BrandCreate,
@@ -14,6 +15,7 @@ from app.masters.schemas import (
     CategoryNode,
     CategoryUpdate,
 )
+from app.purchases.models import PurchaseInvoiceLine
 
 Status = Literal["active", "inactive", "all"]
 
@@ -28,28 +30,80 @@ class MastersError(Exception):
 
 
 # --- usage checks -----------------------------------------------------------
-# Nothing references the masters yet; Task 3 wires these to the new product and
-# invoice-line columns. Delete-vs-deactivate and the CRM counts depend on them.
+# A brand/category/HSN code is "in use" when a product (or, for HSN, a purchase
+# invoice line) references it; delete-vs-deactivate and the CRM counts use these.
+
+
+def _exists(db: Session, q) -> bool:
+    return db.scalar(select(q.exists())) is True
 
 
 def brand_in_use(db: Session, brand_id: uuid.UUID) -> bool:
-    return False
+    return _exists(db, select(Product.id).where(Product.brand_id == brand_id))
 
 
 def category_in_use(db: Session, category_id: uuid.UUID) -> bool:
-    return False
+    return _exists(
+        db,
+        select(Product.id).where(
+            or_(
+                Product.category_id == category_id,
+                Product.subcategory_id == category_id,
+            )
+        ),
+    )
 
 
 def hsn_in_use(db: Session, hsn_code_id: uuid.UUID) -> bool:
-    return False
+    return _exists(
+        db, select(Product.id).where(Product.hsn_code_id == hsn_code_id)
+    ) or _exists(
+        db,
+        select(PurchaseInvoiceLine.id).where(
+            PurchaseInvoiceLine.hsn_code_id == hsn_code_id
+        ),
+    )
+
+
+def brand_product_counts(
+    db: Session, brand_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Products per brand, in one grouped query."""
+    if not brand_ids:
+        return {}
+    rows = db.execute(
+        select(Product.brand_id, func.count())
+        .where(Product.brand_id.in_(brand_ids))
+        .group_by(Product.brand_id)
+    ).all()
+    return {bid: int(n) for bid, n in rows}
 
 
 def brand_product_count(db: Session, brand_id: uuid.UUID) -> int:
-    return 0
+    return brand_product_counts(db, [brand_id]).get(brand_id, 0)
+
+
+def category_product_counts(
+    db: Session, category_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Distinct products per category, counting both `category_id` and
+    `subcategory_id` references, in one grouped query."""
+    if not category_ids:
+        return {}
+    refs = union_all(
+        select(Product.category_id.label("cid"), Product.id.label("pid")),
+        select(Product.subcategory_id.label("cid"), Product.id.label("pid")),
+    ).subquery()
+    rows = db.execute(
+        select(refs.c.cid, func.count(func.distinct(refs.c.pid)))
+        .where(refs.c.cid.in_(category_ids))
+        .group_by(refs.c.cid)
+    ).all()
+    return {cid: int(n) for cid, n in rows}
 
 
 def category_product_count(db: Session, category_id: uuid.UUID) -> int:
-    return 0
+    return category_product_counts(db, [category_id]).get(category_id, 0)
 
 
 # --- shared -----------------------------------------------------------------
@@ -321,17 +375,27 @@ def delete_or_deactivate_category(
 
 
 def category_tree(db: Session, *, status: Status = "active") -> list[CategoryNode]:
-    """Top-level categories (by name) with their subcategories nested."""
+    """Top-level categories (by name) with their subcategories nested.
+
+    A subcategory matching the filter under a parent that does not still shows,
+    under its parent as a shell node (with the parent's real status), so e.g.
+    inactive subcategories of active categories stay reachable."""
     q = select(Category)
     if status != "all":
         q = q.where(Category.status == status)
-    rows = db.scalars(q.order_by(func.lower(Category.name), Category.id)).all()
+    rows = list(db.scalars(q).all())
+    have = {c.id for c in rows}
+    missing = {c.parent_id for c in rows if c.parent_id and c.parent_id not in have}
+    if missing:
+        rows += db.scalars(select(Category).where(Category.id.in_(missing))).all()
+    rows.sort(key=lambda c: (c.name.lower(), str(c.id)))
+    counts = category_product_counts(db, [c.id for c in rows])
     nodes = {
         c.id: CategoryNode(
             id=c.id,
             name=c.name,
             status=c.status,
-            product_count=category_product_count(db, c.id),
+            product_count=counts.get(c.id, 0),
             children=[],
         )
         for c in rows
@@ -340,6 +404,6 @@ def category_tree(db: Session, *, status: Status = "active") -> list[CategoryNod
     for c in rows:
         if c.parent_id is None:
             roots.append(nodes[c.id])
-        elif c.parent_id in nodes:
+        else:
             nodes[c.parent_id].children.append(nodes[c.id])
     return roots

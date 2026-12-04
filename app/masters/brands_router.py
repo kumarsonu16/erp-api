@@ -17,6 +17,7 @@ from app.masters.schemas import (
 from app.masters.service import (
     MastersError,
     brand_product_count,
+    brand_product_counts,
     create_brand,
     delete_or_deactivate_brand,
     list_brands,
@@ -36,9 +37,9 @@ def _get(db: Session, brand_id: uuid.UUID) -> Brand:
     return get_or_404(db, Brand, brand_id, "Brand")
 
 
-def _out(db: Session, b: Brand) -> BrandOut:
+def _out(db: Session, b: Brand, count: int | None = None) -> BrandOut:
     out = BrandOut.model_validate(b)
-    out.product_count = brand_product_count(db, b.id)
+    out.product_count = brand_product_count(db, b.id) if count is None else count
     return out
 
 
@@ -53,7 +54,10 @@ def get_brands(
 ) -> BrandPage:
     """Brands by name; `total` counts every match."""
     rows, total = list_brands(db, q=q, status=status, limit=limit, offset=offset)
-    return BrandPage(items=[_out(db, r) for r in rows], total=total)
+    counts = brand_product_counts(db, [r.id for r in rows])
+    return BrandPage(
+        items=[_out(db, r, counts.get(r.id, 0)) for r in rows], total=total
+    )
 
 
 @router.get("/{brand_id}", response_model=BrandOut)

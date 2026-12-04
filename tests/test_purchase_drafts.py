@@ -32,7 +32,7 @@ def _chair(db):
         actor=None,
         name="Corsair TC100",
         part_code="CF-9010052-WW",
-        hsn="94013900",
+        hsn_code_id=None,
         unit="nos",
         gst_rate=Decimal("18.00"),
     )

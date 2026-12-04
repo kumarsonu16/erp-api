@@ -11,6 +11,7 @@ from app.audit.service import record
 from app.auth.models import User
 from app.inventory.models import Product, StockBalance, StockMovement, Warehouse
 from app.inventory.schemas import ProductUpdate
+from app.masters.models import Brand, Category, HsnCode
 from app.purchases.models import PurchaseInvoiceLine
 
 _COST_Q = Decimal("0.0001")
@@ -36,14 +37,14 @@ def create_product(
     actor: User | None,
     name: str,
     part_code: str | None,
-    hsn: str | None,
+    hsn_code_id: uuid.UUID | None,
     unit: str,
     gst_rate: Decimal,
 ) -> Product:
     product = Product(
         name=name,
         part_code=normalise_part_code(part_code),
-        hsn=hsn,
+        hsn_code_id=hsn_code_id,
         unit=unit,
         gst_rate=gst_rate,
     )
@@ -58,12 +59,32 @@ def create_product(
         after={
             "name": product.name,
             "part_code": product.part_code,
-            "hsn": product.hsn,
+            "hsn_code_id": product.hsn_code_id,
             "unit": product.unit,
             "gst_rate": str(product.gst_rate),
         },
     )
     return product
+
+
+def fill_product_hsn(
+    db: Session, product: Product, hsn_code_id: uuid.UUID, actor: User | None
+) -> None:
+    """Set the HSN of a product that has none (invoice confirm). A product that
+    already has an HSN, and its gst_rate, are left alone. Flushes only."""
+    if product.hsn_code_id is not None:
+        return
+    product.hsn_code_id = hsn_code_id
+    db.flush()
+    record(
+        db,
+        actor=actor,
+        action="product.updated",
+        entity_type="product",
+        entity_id=product.id,
+        before={"hsn_code_id": None},
+        after={"hsn_code_id": str(hsn_code_id)},
+    )
 
 
 def main_warehouse(db: Session) -> Warehouse:
@@ -192,13 +213,70 @@ def remove_stock(
     return movement
 
 
-_MAX_LEN = {"name": 300, "part_code": 100, "hsn": 20, "unit": 20}
+_MAX_LEN = {"name": 300, "part_code": 100, "unit": 20}
+
+# Master link field -> (model, label used in messages).
+_LINKS: dict[str, tuple[type[Brand] | type[Category] | type[HsnCode], str]] = {
+    "brand_id": (Brand, "Brand"),
+    "category_id": (Category, "Category"),
+    "subcategory_id": (Category, "Subcategory"),
+    "hsn_code_id": (HsnCode, "HSN/SAC code"),
+}
 
 
 class ProductError(Exception):
-    def __init__(self, message: str, status_code: int) -> None:
+    """`field` set -> a 422 tied to that body field; else a plain message."""
+
+    def __init__(
+        self, message: str, status_code: int, field: str | None = None
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.field = field
+
+
+def _check_links(db: Session, product: Product, fields: dict) -> None:
+    """Validate master ids in `fields` and keep category/subcategory a pair.
+
+    A new id must exist and be active (resending the current one is allowed even
+    if that master has since been deactivated). A subcategory sent without a
+    category fills the category from its parent; one sent with a different
+    category is a 422. Changing only the category drops a subcategory that does
+    not belong to it. Mutates `fields`."""
+    for key, (model, label) in _LINKS.items():
+        val = fields.get(key)
+        if val is None or val == getattr(product, key):
+            continue
+        row = db.get(model, val)
+        if row is None:
+            raise ProductError(f"{label} not found", 422, key)
+        if row.status != "active":
+            raise ProductError(f"{label} is inactive", 422, key)
+        if key == "category_id" and row.parent_id is not None:
+            raise ProductError(
+                "This is a subcategory; choose a top-level category", 422, key
+            )
+        if key == "subcategory_id" and row.parent_id is None:
+            raise ProductError(
+                "This is a top-level category, not a subcategory", 422, key
+            )
+    if "category_id" not in fields and "subcategory_id" not in fields:
+        return
+    sub_id = fields.get("subcategory_id", product.subcategory_id)
+    if sub_id is None:
+        return
+    sub = db.get(Category, sub_id)
+    assert sub is not None  # FK
+    if "subcategory_id" in fields and fields.get("category_id") is None:
+        fields["category_id"] = sub.parent_id
+    elif sub.parent_id != fields.get("category_id", product.category_id):
+        if "subcategory_id" in fields:
+            raise ProductError(
+                "Subcategory does not belong to the chosen category",
+                422,
+                "subcategory_id",
+            )
+        fields["subcategory_id"] = None
 
 
 def update_product(
@@ -229,12 +307,11 @@ def update_product(
             )
             if clash is not None:
                 raise ProductError("Another product already has this part code", 409)
-    if "hsn" in fields and fields["hsn"] is not None:
-        fields["hsn"] = fields["hsn"].strip() or None
     for key, limit in _MAX_LEN.items():
         val = fields.get(key)
         if isinstance(val, str) and len(val) > limit:
             raise ProductError(f"{key} must be at most {limit} characters", 422)
+    _check_links(db, product, fields)
     before = {
         k: getattr(product, k) for k in fields if getattr(product, k) != fields[k]
     }
@@ -250,7 +327,9 @@ def update_product(
         raise ProductError("Another product already has this part code", 409) from e
 
     def _jsonable(d: dict) -> dict:
-        return {k: str(v) if isinstance(v, Decimal) else v for k, v in d.items()}
+        return {
+            k: str(v) if isinstance(v, Decimal | uuid.UUID) else v for k, v in d.items()
+        }
 
     record(
         db,

@@ -85,7 +85,7 @@ def test_product_detail_unused_and_404(pclient, padmin, db):
 
 
 def test_patch_product_fields_and_audit(pclient, padmin, db):
-    p = _product(db, hsn="1234")
+    p = _product(db)
     r = pclient.patch(
         f"{P}/{p.id}",
         headers=padmin,
@@ -101,7 +101,7 @@ def test_patch_product_fields_and_audit(pclient, padmin, db):
     d = r.json()
     assert d["name"] == "Widget 2" and d["part_code"] == "W 9"
     assert Decimal(d["gst_rate"]) == 18 and d["status"] == "inactive"
-    assert d["hsn"] == "1234"
+    assert d["hsn"] is None and d["brand"] is None
     log = db.scalars(select(AuditLog).where(AuditLog.action == "product.updated")).one()
     assert set(log.before) == {"name", "part_code", "gst_rate", "status"}
     assert log.before["name"] == "Widget" and log.after["name"] == "Widget 2"
@@ -246,7 +246,7 @@ def test_permissions(pclient, padmin, db, seeded):  # noqa: F811
 
 def test_patch_product_over_long_fields_422(pclient, padmin, db):
     p = _product(db)
-    for key, limit in (("name", 300), ("part_code", 100), ("hsn", 20), ("unit", 20)):
+    for key, limit in (("name", 300), ("part_code", 100), ("unit", 20)):
         r = pclient.patch(f"{P}/{p.id}", headers=padmin, json={key: "A" * (limit + 1)})
         assert r.status_code == 422, key
         ok = pclient.patch(f"{P}/{p.id}", headers=padmin, json={key: "B" * limit})
@@ -257,5 +257,5 @@ def test_patch_product_over_long_fields_422(pclient, padmin, db):
                 select(AuditLog).where(AuditLog.action == "product.updated")
             ).all()
         )
-        == 4
+        == 3
     )
