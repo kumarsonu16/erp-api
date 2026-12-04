@@ -1,7 +1,10 @@
+import uuid
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.audit.models import AuditLog
+from app.rbac.models import role_permissions
 from app.rbac.seed import seed_rbac
 from tests.test_rbac import ROLES, _hdr, _make, _role
 
@@ -120,6 +123,13 @@ def test_super_admin_patch_400(client, db, seeded, root):
     rid = _role(db, "Super Admin").id
     r = client.patch(f"{ROLES}/{rid}", headers=root, json={"description": "x"})
     assert r.status_code == 400
+    assert r.json()["detail"] == "Super Admin cannot be edited"
+
+
+def test_super_admin_delete_400(client, db, seeded, root):
+    r = client.delete(f"{ROLES}/{_role(db, 'Super Admin').id}", headers=root)
+    assert r.status_code == 400
+    assert r.json()["detail"] == "System roles can't be deleted"
 
 
 def test_delete_custom_role(client, db, seeded, root):
@@ -142,7 +152,12 @@ def test_delete_assigned_role_409(client, db, seeded, root):
     r = client.delete(f"{ROLES}/{rid}", headers=root)
     assert r.status_code == 409
     assert r.json()["detail"] == (
-        "This role is assigned to 1 users — remove it from them first"
+        "This role is assigned to 1 user — remove it from them first"
+    )
+    _make(db, "b@x.com", ["Auditor"])
+    r = client.delete(f"{ROLES}/{rid}", headers=root)
+    assert r.json()["detail"] == (
+        "This role is assigned to 2 users — remove it from them first"
     )
 
 
@@ -198,3 +213,42 @@ def test_put_permissions_still_works(client, db, seeded, root):
     )
     assert r.status_code == 200
     assert r.json()["user_count"] == 0
+
+
+def test_delete_role_cleans_permissions_and_audits(client, db, seeded, root):
+    rid = _create(client, root, "Auditor", codes=["audit.view", "users.view"]).json()[
+        "id"
+    ]
+    assert client.delete(f"{ROLES}/{rid}", headers=root).status_code == 204
+    left = db.scalar(
+        select(func.count())
+        .select_from(role_permissions)
+        .where(role_permissions.c.role_id == uuid.UUID(rid))
+    )
+    assert left == 0
+    a = _audit(db, "role.deleted")[0]
+    assert a.before["name"] == "Auditor"
+    assert a.before["permissions"] == ["audit.view", "users.view"]
+
+
+def test_put_permissions_escalation_blocked(client, db, seeded, root):
+    rid = _create(client, root, "Auditor", codes=["audit.view"]).json()["id"]
+    _make(db, "adm@x.com", ["Admin"])
+    r = client.put(
+        f"{ROLES}/{rid}/permissions",
+        headers=_hdr(client, "adm@x.com"),
+        json={"codes": ["audit.view", "roles.delete"]},
+    )
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Cannot grant permissions you do not have"
+    got = client.get(f"{ROLES}/{rid}", headers=root).json()
+    assert got["permissions"] == ["audit.view"]
+
+
+def test_noop_patch_writes_no_audit(client, db, seeded, root):
+    rid = _create(client, root, "Auditor", description="a").json()["id"]
+    r = client.patch(
+        f"{ROLES}/{rid}", headers=root, json={"name": "Auditor", "description": "a"}
+    )
+    assert r.status_code == 200
+    assert _audit(db, "role.updated") == []

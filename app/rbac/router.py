@@ -340,16 +340,17 @@ def update_role(
         if body.description is not None:
             role.description = body.description
         after = {"name": role.name, "description": role.description}
-        record(
-            db,
-            actor=actor,
-            action="role.updated",
-            entity_type="role",
-            entity_id=role.id,
-            before=before,
-            after=after,
-            ip=_ip(request),
-        )
+        if after != before:
+            record(
+                db,
+                actor=actor,
+                action="role.updated",
+                entity_type="role",
+                entity_id=role.id,
+                before=before,
+                after=after,
+                ip=_ip(request),
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -373,7 +374,8 @@ def delete_role(
     if n:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"This role is assigned to {n} users — remove it from them first",
+            f"This role is assigned to {n} {'user' if n == 1 else 'users'}"
+            " — remove it from them first",
         )
     record(
         db,
