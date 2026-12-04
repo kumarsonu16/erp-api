@@ -1,8 +1,8 @@
 import uuid
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -85,15 +85,15 @@ def list_stock(
             Product.id,
             Product.name,
             Product.part_code,
-            totals.c.on_hand,
-            totals.c.avg_cost,
+            func.coalesce(totals.c.on_hand, 0),
+            func.coalesce(totals.c.avg_cost, 0),
             last_vendor,
             Product.status,
             Brand.name,
             Category.name,
             Product.tracking_type,
         )
-        .join(totals, totals.c.product_id == Product.id)
+        .outerjoin(totals, totals.c.product_id == Product.id)
         .outerjoin(Brand, Brand.id == Product.brand_id)
         .outerjoin(Category, Category.id == Product.category_id)
         .order_by(Product.name)
@@ -121,6 +121,52 @@ def list_stock(
 
 
 products_router = APIRouter(prefix="/api/crm/products", tags=["inventory"])
+
+
+class ProductHit(BaseModel):
+    id: uuid.UUID
+    name: str
+    part_code: str | None
+    tracking_type: str
+    status: str
+
+
+def _like_escape(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@products_router.get("", response_model=list[ProductHit])
+def search_products(
+    user: Annotated[
+        User,
+        Depends(require_any("products.view", "inventory.view", "inventory.create")),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    q: str | None = None,
+    status: Literal["active", "inactive", "all"] = "active",
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[ProductHit]:
+    stmt = select(
+        Product.id,
+        Product.name,
+        Product.part_code,
+        Product.tracking_type,
+        Product.status,
+    )
+    if status != "all":
+        stmt = stmt.where(Product.status == status)
+    term = (q or "").strip()
+    if term:
+        like = f"%{_like_escape(term)}%"
+        stmt = stmt.where(
+            Product.name.ilike(like, escape="\\")
+            | Product.part_code.ilike(like, escape="\\")
+        )
+    rows = db.execute(stmt.order_by(Product.name, Product.id).limit(limit)).all()
+    return [
+        ProductHit(id=r[0], name=r[1], part_code=r[2], tracking_type=r[3], status=r[4])
+        for r in rows
+    ]
 
 
 def _get(db: Session, product_id: uuid.UUID) -> Product:

@@ -120,3 +120,62 @@ def test_stock_list(client, db, seeded):  # noqa: F811
         client.get("/api/crm/stock", headers=_hdr(client, "e@x.com")).status_code == 200
     )
     assert client.get("/api/crm/stock").status_code == 401
+
+
+def test_stock_list_includes_zero_stock_product(client, db, seeded):  # noqa: F811
+    p = _product(db, part_code="NOSTOCK")
+    _make(db, "a@x.com", ["Admin"])
+    r = client.get("/api/crm/stock", headers=_hdr(client, "a@x.com"))
+    row = next(x for x in r.json() if x["product_id"] == str(p.id))
+    assert Decimal(row["on_hand"]) == 0 and Decimal(row["avg_cost"]) == 0
+
+
+def test_product_search(client, db, seeded):  # noqa: F811
+    from sqlalchemy import select as _select
+
+    from app.rbac.models import Permission, Role
+
+    a = _product(db, part_code="AB-1")
+    b = _product(db, part_code="100%_X")
+    a.name, b.name = "Alpha SSD", "Beta cable"
+    db.commit()
+    _make(db, "a@x.com", ["Admin"])
+    _make(db, "e@x.com", ["Employee"])
+    role = Role(name="only-create")
+    role.permissions = list(
+        db.scalars(_select(Permission).where(Permission.code == "inventory.create"))
+    )
+    db.add(role)
+    db.commit()
+    _make(db, "c@x.com", ["only-create"])
+    _make(db, "n@x.com", [])
+    ha = _hdr(client, "a@x.com")
+    url = "/api/crm/products"
+
+    rows = client.get(url, headers=ha).json()  # zero-stock products are found
+    assert {r["name"] for r in rows} >= {"Alpha SSD", "Beta cable"}
+    assert rows == sorted(rows, key=lambda r: r["name"])
+    assert set(rows[0]) == {"id", "name", "part_code", "tracking_type", "status"}
+    names = [r["name"] for r in client.get(url, headers=ha, params={"q": "ssd"}).json()]
+    assert names == ["Alpha SSD"]
+    assert [
+        r["name"] for r in client.get(url, headers=ha, params={"q": "ab-"}).json()
+    ] == ["Alpha SSD"]
+    assert (
+        client.get(url, headers=ha, params={"q": "%"}).json()[0]["name"] == "Beta cable"
+    )
+    assert len(client.get(url, headers=ha, params={"q": "%"}).json()) == 1
+    assert len(client.get(url, headers=ha, params={"q": "_"}).json()) == 1
+    assert client.get(url, headers=ha, params={"limit": 1}).json().__len__() == 1
+    assert client.get(url, headers=ha, params={"limit": 101}).status_code == 422
+    b.status = "inactive"
+    db.commit()
+    assert "Beta cable" not in [r["name"] for r in client.get(url, headers=ha).json()]
+    assert "Beta cable" in [
+        r["name"] for r in client.get(url, headers=ha, params={"status": "all"}).json()
+    ]
+
+    assert client.get(url, headers=_hdr(client, "e@x.com")).status_code == 200
+    assert client.get(url, headers=_hdr(client, "c@x.com")).status_code == 200
+    assert client.get(url, headers=_hdr(client, "n@x.com")).status_code == 403
+    assert client.get(url).status_code == 401
