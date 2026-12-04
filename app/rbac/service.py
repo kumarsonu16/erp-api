@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
@@ -43,6 +43,14 @@ def check_can_assign(db: Session, actor: User, roles: Sequence[Role]) -> None:
             raise Forbidden(CANNOT_GRANT)
 
 
+def check_can_grant(db: Session, actor: User, codes: Sequence[str]) -> None:
+    """Non-superadmins may only grant permissions they hold themselves."""
+    if actor.is_superadmin:
+        return
+    if not set(codes) <= user_permissions(db, actor):
+        raise Forbidden(CANNOT_GRANT)
+
+
 def check_can_edit_role(
     db: Session, actor: User, role: Role, codes: Sequence[str]
 ) -> None:
@@ -55,8 +63,7 @@ def check_can_edit_role(
     )
     if held is not None:
         raise Forbidden("You cannot edit a role you hold")
-    if not set(codes) <= user_permissions(db, actor):
-        raise Forbidden(CANNOT_GRANT)
+    check_can_grant(db, actor, codes)
 
 
 def active_superadmins_excluding(db: Session, user_id: uuid.UUID) -> int:
@@ -120,3 +127,26 @@ def set_role_permissions(db: Session, role: Role, codes: Sequence[str]) -> None:
         else []
     )
     role.permissions = perms
+
+
+def role_user_counts(
+    db: Session, role_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    out = {r: 0 for r in role_ids}
+    rows = db.execute(
+        select(user_roles.c.role_id, func.count())
+        .where(user_roles.c.role_id.in_(role_ids))
+        .group_by(user_roles.c.role_id)
+    )
+    for rid, n in rows:
+        out[rid] = n
+    return out
+
+
+def role_name_taken(
+    db: Session, name: str, exclude_id: uuid.UUID | None = None
+) -> bool:
+    stmt = select(Role.id).where(func.lower(Role.name) == name.lower())
+    if exclude_id is not None:
+        stmt = stmt.where(Role.id != exclude_id)
+    return db.scalar(stmt) is not None

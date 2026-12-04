@@ -14,10 +14,22 @@ from app.db import get_db
 from app.rbac import service
 from app.rbac.deps import require
 from app.rbac.models import Role
-from app.rbac.permissions import ALL_CODES
+from app.rbac.permissions import (
+    ACTION_LABELS,
+    ACTIONS,
+    ALL_CODES,
+    IN_USE_MODULES,
+    MODULE_LABELS,
+    MODULES,
+)
 from app.rbac.schemas import (
+    CatalogAction,
+    CatalogSection,
+    PermissionCatalog,
+    RoleCreate,
     RoleOut,
     RolePermissionsIn,
+    RoleUpdate,
     UserCreate,
     UserList,
     UserOut,
@@ -41,13 +53,16 @@ def _user_out(user: User, roles: list[str]) -> UserOut:
     )
 
 
-def _role_out(role: Role) -> RoleOut:
+def _role_out(db: Session, role: Role, user_count: int | None = None) -> RoleOut:
+    if user_count is None:
+        user_count = service.role_user_counts(db, [role.id])[role.id]
     return RoleOut(
         id=role.id,
         name=role.name,
         description=role.description,
         is_system=role.is_system,
         permissions=[p.code for p in role.permissions],
+        user_count=user_count,
     )
 
 
@@ -215,7 +230,166 @@ def update_user(
 def list_roles(
     db: DbSession, _: Annotated[User, Depends(require("roles.view"))]
 ) -> list[RoleOut]:
-    return [_role_out(r) for r in db.scalars(select(Role).order_by(Role.name))]
+    roles = list(db.scalars(select(Role).order_by(Role.name)))
+    counts = service.role_user_counts(db, [r.id for r in roles])
+    return [_role_out(db, r, counts[r.id]) for r in roles]
+
+
+@router.get("/permissions/catalog", response_model=PermissionCatalog)
+def permission_catalog(
+    _: Annotated[User, Depends(require("roles.view"))],
+) -> PermissionCatalog:
+    return PermissionCatalog(
+        actions=[CatalogAction(code=a, label=ACTION_LABELS[a]) for a in ACTIONS],
+        sections=[
+            CatalogSection(
+                module=m,
+                label=MODULE_LABELS[m],
+                group="in_use" if m in IN_USE_MODULES else "coming_soon",
+                actions=[f"{m}.{a}" for a in ACTIONS],
+            )
+            for m in MODULES
+        ],
+    )
+
+
+def _name_conflict(name: str) -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT, f"A role named {name} already exists"
+    )
+
+
+def _get_role(db: Session, role_id: uuid.UUID) -> Role:
+    role = db.get(Role, role_id)
+    if role is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Role not found")
+    return role
+
+
+@router.get("/roles/{role_id}", response_model=RoleOut)
+def get_role(
+    role_id: uuid.UUID,
+    db: DbSession,
+    _: Annotated[User, Depends(require("roles.view"))],
+) -> RoleOut:
+    return _role_out(db, _get_role(db, role_id))
+
+
+@router.post("/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
+def create_role(
+    body: RoleCreate,
+    request: Request,
+    db: DbSession,
+    actor: Annotated[User, Depends(require("roles.create"))],
+) -> RoleOut:
+    if not set(body.codes) <= set(ALL_CODES):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown permission code"
+        )
+    _guard(service.check_can_grant, db, actor, body.codes)
+    if service.role_name_taken(db, body.name):
+        raise _name_conflict(body.name)
+    try:
+        role = Role(name=body.name, description=body.description, is_system=False)
+        db.add(role)
+        db.flush()
+        service.set_role_permissions(db, role, body.codes)
+        out = _role_out(db, role, 0)
+        record(
+            db,
+            actor=actor,
+            action="role.created",
+            entity_type="role",
+            entity_id=role.id,
+            after={
+                "name": out.name,
+                "description": out.description,
+                "permissions": sorted(out.permissions),
+            },
+            ip=_ip(request),
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise _name_conflict(body.name) from None
+    return out
+
+
+@router.patch("/roles/{role_id}", response_model=RoleOut)
+def update_role(
+    role_id: uuid.UUID,
+    body: RoleUpdate,
+    request: Request,
+    db: DbSession,
+    actor: Annotated[User, Depends(require("roles.edit"))],
+) -> RoleOut:
+    role = _get_role(db, role_id)
+    if role.name == service.SUPER_ADMIN:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Super Admin cannot be edited")
+    renaming = body.name is not None and body.name != role.name
+    if renaming and role.is_system:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "System role names can't be changed"
+        )
+    if renaming and service.role_name_taken(db, body.name, role.id):
+        raise _name_conflict(body.name)
+    before = {"name": role.name, "description": role.description}
+    try:
+        if body.name is not None:
+            role.name = body.name
+        if body.description is not None:
+            role.description = body.description
+        after = {"name": role.name, "description": role.description}
+        record(
+            db,
+            actor=actor,
+            action="role.updated",
+            entity_type="role",
+            entity_id=role.id,
+            before=before,
+            after=after,
+            ip=_ip(request),
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise _name_conflict(body.name or "") from None
+    return _role_out(db, role)
+
+
+@router.delete("/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_role(
+    role_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    actor: Annotated[User, Depends(require("roles.delete"))],
+) -> None:
+    role = _get_role(db, role_id)
+    if role.is_system:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "System roles can't be deleted"
+        )
+    n = service.role_user_counts(db, [role.id])[role.id]
+    if n:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"This role is assigned to {n} users — remove it from them first",
+        )
+    record(
+        db,
+        actor=actor,
+        action="role.deleted",
+        entity_type="role",
+        entity_id=role.id,
+        before={
+            "name": role.name,
+            "description": role.description,
+            "permissions": sorted(p.code for p in role.permissions),
+        },
+        ip=_ip(request),
+    )
+    db.delete(role)
+    db.commit()
 
 
 @router.put("/roles/{role_id}/permissions", response_model=RoleOut)
@@ -256,4 +430,4 @@ def set_role_permissions(
         ip=_ip(request),
     )
     db.commit()
-    return _role_out(role)
+    return _role_out(db, role)
