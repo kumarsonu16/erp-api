@@ -46,9 +46,9 @@
 - Produces columns: `stored_files.external_id` String(200) null, `web_url` String(500) null, `relocate_pending` Boolean not null default false; `purchase_invoices.file_id` nullable; `purchase_invoices.corrects_id` UUID FK self null, indexed.
 - `save_upload` stores `PutResult` into `external_id`/`web_url`.
 
-- [ ] **Step 1: Failing tests:** `test_local_put_returns_empty_result`; `test_local_copy_duplicates_bytes`; `test_local_relocate_noop`; `test_save_upload_records_external_link` (fake storage returning `PutResult("abc","https://drive/x")` → row has both); migration up/down/up still passes (`tests/test_migrations.py`).
-- [ ] **Step 2:** RED. **Step 3:** Implement. **Step 4:** `uv run pytest -q`, ruff → GREEN.
-- [ ] **Step 5: Commit** `feat(api): storage results, copy/relocate, migration for links and manual drafts`.
+- [x] **Step 1: Failing tests:** `test_local_put_returns_empty_result`; `test_local_copy_duplicates_bytes`; `test_local_relocate_noop`; `test_save_upload_records_external_link` (fake storage returning `PutResult("abc","https://drive/x")` → row has both); migration up/down/up still passes (`tests/test_migrations.py`).
+- [x] **Step 2:** RED. **Step 3:** Implement. **Step 4:** `uv run pytest -q`, ruff → GREEN.
+- [x] **Step 5: Commit** `feat(api): storage results, copy/relocate, migration for links and manual drafts`.
 
 ### Task 2: API — GoogleDriveStorage, settings, connect script, health
 
@@ -64,9 +64,9 @@
 - `scripts/gdrive_connect.py`: uses `google_auth_oauthlib.flow.InstalledAppFlow.from_client_config` with the client id/secret from `.env`, scope `drive.file`, `run_local_server(port=0)`, prints the refresh token and the line to put in `.env` (never writes other secrets).
 - `docs/google-drive-setup.md`: numbered steps — create project, enable Drive API, OAuth consent screen (External, add own email as test user, then **Publish app → In production** to avoid 7-day token expiry), create OAuth client "Desktop app", fill `.env`, run the script, set `STORAGE_BACKEND=gdrive`, restart API.
 
-- [ ] **Step 1: Failing tests** (fake Drive `service` object recording calls; no network): `test_put_creates_in_drafts_shares_and_returns_link`; `test_relocate_builds_folder_path_and_renames` (asserts folder chain `ERP/Purchase Invoices/2026-27/11-November/DIGIT COMPUTERS PVT. LTD` and name `PI-26-27-00002 (DCPL-09858-26-27).jpg`); `test_relocate_recreates_trashed_folder`; `test_copy_creates_new_shared_file`; `test_delete_trashes`; `test_retry_on_503_then_success`; `test_invalid_grant_raises_disconnected`; `test_settings_gdrive_requires_credentials`; `test_health_reports_drive_disconnected`; `test_upload_drive_disconnected_returns_503` (purchases upload with a storage raising `StorageDisconnected` → 503 exact message, no draft row); `test_upload_db_failure_trashes_drive_file`.
-- [ ] **Step 2:** RED. **Step 3:** Implement (add deps with `uv add google-api-python-client google-auth google-auth-oauthlib`). **Step 4:** full suite + ruff GREEN.
-- [ ] **Step 5: Commit** `feat(api): Google Drive storage backend with setup script`.
+- [x] **Step 1: Failing tests** (fake Drive `service` object recording calls; no network): `test_put_creates_in_drafts_shares_and_returns_link`; `test_relocate_builds_folder_path_and_renames` (asserts folder chain `ERP/Purchase Invoices/2026-27/11-November/DIGIT COMPUTERS PVT. LTD` and name `PI-26-27-00002 (DCPL-09858-26-27).jpg`); `test_relocate_recreates_trashed_folder`; `test_copy_creates_new_shared_file`; `test_delete_trashes`; `test_retry_on_503_then_success`; `test_invalid_grant_raises_disconnected`; `test_settings_gdrive_requires_credentials`; `test_health_reports_drive_disconnected`; `test_upload_drive_disconnected_returns_503` (purchases upload with a storage raising `StorageDisconnected` → 503 exact message, no draft row); `test_upload_db_failure_trashes_drive_file`.
+- [x] **Step 2:** RED. **Step 3:** Implement (add deps with `uv add google-api-python-client google-auth google-auth-oauthlib`). **Step 4:** full suite + ruff GREEN.
+- [x] **Step 5: Commit** `feat(api): Google Drive storage backend with setup script`.
 
 ### Task 3: API — manual drafts, attach bill, relocate on confirm
 
@@ -79,9 +79,9 @@
 - Produces routes: `POST /api/crm/purchase-invoices/manual` → 201 DraftOut (`file_id` null, no provider call); `POST /api/crm/purchase-invoices/{id}/file` (multipart `file`) → 200 DraftOut (drafts only; 409 otherwise; replaces + trashes old after commit; no extraction). `POST /{id}/extract` with no file → 409 `Attach the bill first`. DraftOut + list row gain `has_file: bool`, `file_url: str | None`. `GET /{id}/file` with no file → 404.
 - Produces service: `create_manual_draft(db, actor) -> PurchaseInvoice`; `attach_file(db, draft_id, actor, data, filename, storage) -> PurchaseInvoice`; `relocate_confirmed_file(db, invoice, storage) -> None` (builds the confirmed path per Global Constraints; clears `relocate_pending`; logs on failure). Confirm sets `relocate_pending=True` for files with `external_id`, then calls `relocate_confirmed_file` after commit; `GET /{id}` retries when pending.
 
-- [ ] **Step 1: Failing tests:** `test_manual_draft_has_no_file_and_confirms` (type data via PUT, confirm → PI number, stock added); `test_attach_file_to_manual_draft`; `test_attach_replaces_and_trashes_old`; `test_attach_on_confirmed_409`; `test_extract_without_file_409`; `test_get_file_without_file_404`; `test_confirm_relocates_drive_file` (fake Drive storage: after confirm, relocate called with the exact path/name, `relocate_pending` false); `test_relocate_failure_does_not_block_confirm_and_retries_on_get`; permissions: Employee 403 on manual/attach.
-- [ ] **Step 2–4:** RED → implement → full suite + ruff GREEN.
-- [ ] **Step 5: Commit** `feat(api): manual purchase drafts, attach bill, Drive relocation on confirm`.
+- [x] **Step 1: Failing tests:** `test_manual_draft_has_no_file_and_confirms` (type data via PUT, confirm → PI number, stock added); `test_attach_file_to_manual_draft`; `test_attach_replaces_and_trashes_old`; `test_attach_on_confirmed_409`; `test_extract_without_file_409`; `test_get_file_without_file_404`; `test_confirm_relocates_drive_file` (fake Drive storage: after confirm, relocate called with the exact path/name, `relocate_pending` false); `test_relocate_failure_does_not_block_confirm_and_retries_on_get`; permissions: Employee 403 on manual/attach.
+- [x] **Step 2–4:** RED → implement → full suite + ruff GREEN.
+- [x] **Step 5: Commit** `feat(api): manual purchase drafts, attach bill, Drive relocation on confirm`.
 
 ### Task 4: API — cancel & correct
 
@@ -94,9 +94,9 @@
 - Produces: `POST /api/crm/purchase-invoices/{id}/cancel-and-correct` body `{"reason": str|null}` (optional) → 200 `{"cancelled": DraftOut, "draft": DraftOut}`; requires both permissions (403 naming the missing one). Order: copy bill (if any) via `Storage.copy` + new `stored_files` row data prepared; then one DB transaction: cancel (same checks) + insert draft with `corrects_id`, `extracted` copied, `corrected` = `{data, vendor_id: <booked vendor>, line_product_ids: [<booked product per line>], new_vendor: false, line_new_product: [false…]}`, new file row. Any failure after copy → delete the copy. Copy failure → 502, nothing changed. Non-confirmed → 409.
 - DraftOut gains `corrects_number: str | None` (`"Draft"` never — it's the original's number) and `corrected_by_number: str | None` (newest invoice with `corrects_id = this.id`; its number, or `"Draft"` if unnumbered).
 
-- [ ] **Step 1: Failing tests:** `test_cancel_and_correct_creates_prefilled_draft` (original cancelled, stock reversed; draft data equals original final data; choices pinned; new file row with different key; `corrects_number` = original number; original `corrected_by_number="Draft"`, then after confirming the draft → its new number); `test_cancel_and_correct_without_file` (draft `file_id` null); `test_cancel_and_correct_blocked_cleans_up_copy` (insufficient stock → 409, original confirmed, no draft, copy deleted); `test_cancel_and_correct_copy_failure_502`; `test_cancel_and_correct_requires_both_permissions`; `test_deleting_correction_draft_clears_corrected_by`.
-- [ ] **Step 2–4:** RED → implement → full suite + ruff GREEN.
-- [ ] **Step 5: Commit** `feat(api): cancel and correct purchase invoices`.
+- [x] **Step 1: Failing tests:** `test_cancel_and_correct_creates_prefilled_draft` (original cancelled, stock reversed; draft data equals original final data; choices pinned; new file row with different key; `corrects_number` = original number; original `corrected_by_number="Draft"`, then after confirming the draft → its new number); `test_cancel_and_correct_without_file` (draft `file_id` null); `test_cancel_and_correct_blocked_cleans_up_copy` (insufficient stock → 409, original confirmed, no draft, copy deleted); `test_cancel_and_correct_copy_failure_502`; `test_cancel_and_correct_requires_both_permissions`; `test_deleting_correction_draft_clears_corrected_by`.
+- [x] **Step 2–4:** RED → implement → full suite + ruff GREEN.
+- [x] **Step 5: Commit** `feat(api): cancel and correct purchase invoices`.
 
 ### Task 5: API — list filters, search, paging
 
@@ -107,9 +107,9 @@
 **Interfaces:**
 - Produces: list endpoint per Global Constraints returning `PurchaseInvoicePage {items: list[PurchaseInvoiceRow], total: int}`, ordered newest `created_at` first then id. `q` matches (ILIKE `%q%`, trimmed; empty ignored): PI number, `vendor_invoice_no`, linked vendor name and GSTIN, and for rows without a vendor the current data's `vendor_name`, `vendor_gstin`, `invoice_number` from `corrected->'data'` if present else `extracted` (JSONB `->>`). Row `vendor_name` for drafts falls back to the current data's vendor name.
 
-- [ ] **Step 1: Failing tests:** `test_default_status_hides_cancelled`; `test_status_each_value`; `test_search_by_pi_number_vendor_invoice_no_vendor_name_gstin`; `test_search_finds_unconfirmed_draft_by_gstin`; `test_date_range_inclusive`; `test_date_filter_uses_upload_date_for_undated_drafts`; `test_date_from_after_to_422`; `test_paging_total_and_offset` (60 rows → limit 50 offset 50 → 10 items, total 60); `test_limit_max_200_422_above`.
-- [ ] **Step 2–4:** RED → implement → full suite + ruff GREEN.
-- [ ] **Step 5: Commit** `feat(api): purchase list filters, search and paging`.
+- [x] **Step 1: Failing tests:** `test_default_status_hides_cancelled`; `test_status_each_value`; `test_search_by_pi_number_vendor_invoice_no_vendor_name_gstin`; `test_search_finds_unconfirmed_draft_by_gstin`; `test_date_range_inclusive`; `test_date_filter_uses_upload_date_for_undated_drafts`; `test_date_from_after_to_422`; `test_paging_total_and_offset` (60 rows → limit 50 offset 50 → 10 items, total 60); `test_limit_max_200_422_above`.
+- [x] **Step 2–4:** RED → implement → full suite + ruff GREEN.
+- [x] **Step 5: Commit** `feat(api): purchase list filters, search and paging`.
 
 ### Task 6: CRM — Purchases list: toolbar, paging, icon buttons
 
@@ -122,9 +122,9 @@
 - Consumes: Task 5 list API, Task 3 `has_file`/`file_url`.
 - Query key `['purchase-invoices', params]`.
 
-- [ ] **Step 1: Failing tests:** `dateRange`: today/yesterday/7d/30d at `2026-12-03T20:00:00Z` (IST 2026-12-04 01:30) → today `2026-12-04`, yesterday `2026-12-03`, 7d `2026-11-28..2026-12-04`, 30d `2026-11-05..2026-12-04`. List: `icon_buttons_have_labels` (aria-label "View PI/26-27/00002", "Delete draft…", "Cancel PI/…", "Open in Google Drive"); `search_debounced_sends_q`; `status_select_sends_status`; `custom_range_sends_dates`; `filters_restore_from_url`; `changing_filter_resets_page`; `paging_next_previous_and_count_text`; `empty_state_clear_filters`; `drive_button_only_when_file_url`.
-- [ ] **Step 2–4:** RED → implement → `pnpm test`, `pnpm build`, `pnpm lint` GREEN.
-- [ ] **Step 5: Commit** `feat(crm): purchases filters, paging and icon actions`.
+- [x] **Step 1: Failing tests:** `dateRange`: today/yesterday/7d/30d at `2026-12-03T20:00:00Z` (IST 2026-12-04 01:30) → today `2026-12-04`, yesterday `2026-12-03`, 7d `2026-11-28..2026-12-04`, 30d `2026-11-05..2026-12-04`. List: `icon_buttons_have_labels` (aria-label "View PI/26-27/00002", "Delete draft…", "Cancel PI/…", "Open in Google Drive"); `search_debounced_sends_q`; `status_select_sends_status`; `custom_range_sends_dates`; `filters_restore_from_url`; `changing_filter_resets_page`; `paging_next_previous_and_count_text`; `empty_state_clear_filters`; `drive_button_only_when_file_url`.
+- [x] **Step 2–4:** RED → implement → `pnpm test`, `pnpm build`, `pnpm lint` GREEN.
+- [x] **Step 5: Commit** `feat(crm): purchases filters, paging and icon actions`.
 
 ### Task 7: CRM — Enter manually, Attach bill, Drive link on review
 
@@ -135,9 +135,9 @@
 **Interfaces:**
 - Consumes: Task 3 routes.
 
-- [ ] **Step 1: Failing tests:** `enter_manually_creates_and_opens_review`; `no_file_shows_placeholder_and_attach`; `attach_bill_uploads_and_shows_preview` (then "Read with AI" visible and calls `/extract`); `read_with_ai_hidden_without_file`; `open_in_drive_link_when_file_url` (`href` = file_url, `target="_blank"`, `rel="noopener noreferrer"`); `attach_hidden_for_confirmed`.
-- [ ] **Step 2–4:** RED → implement → test/build/lint GREEN.
-- [ ] **Step 5: Commit** `feat(crm): manual purchase entry and attach bill`.
+- [x] **Step 1: Failing tests:** `enter_manually_creates_and_opens_review`; `no_file_shows_placeholder_and_attach`; `attach_bill_uploads_and_shows_preview` (then "Read with AI" visible and calls `/extract`); `read_with_ai_hidden_without_file`; `open_in_drive_link_when_file_url` (`href` = file_url, `target="_blank"`, `rel="noopener noreferrer"`); `attach_hidden_for_confirmed`.
+- [x] **Step 2–4:** RED → implement → test/build/lint GREEN.
+- [x] **Step 5: Commit** `feat(crm): manual purchase entry and attach bill`.
 
 ### Task 8: CRM — Cancel & correct
 
@@ -148,12 +148,30 @@
 **Interfaces:**
 - Consumes: Task 4 route + DraftOut `corrects_number`/`corrected_by_number`; `ConfirmDialog` (props incl. required `onOpenChange`).
 
-- [ ] **Step 1: Failing tests:** `cancel_and_correct_from_list_navigates_to_new_draft`; `cancel_and_correct_from_review`; `cancel_and_correct_hidden_without_both_permissions`; `cancelled_banner_shows_corrected_by_link`; `draft_shows_correcting_banner`; `cancel_and_correct_409_shows_message`.
-- [ ] **Step 2–4:** RED → implement → test/build/lint GREEN.
-- [ ] **Step 5: Commit** `feat(crm): cancel and correct purchase invoices`.
+- [x] **Step 1: Failing tests:** `cancel_and_correct_from_list_navigates_to_new_draft`; `cancel_and_correct_from_review`; `cancel_and_correct_hidden_without_both_permissions`; `cancelled_banner_shows_corrected_by_link`; `draft_shows_correcting_banner`; `cancel_and_correct_409_shows_message`.
+- [x] **Step 2–4:** RED → implement → test/build/lint GREEN.
+- [x] **Step 5: Commit** `feat(crm): cancel and correct purchase invoices`.
 
 ### Task 9: Manual check (owner + controller)
 
-- [ ] Owner follows `docs/google-drive-setup.md`, runs `scripts/gdrive_connect.py`, sets `STORAGE_BACKEND=gdrive`; controller runs `uv run alembic upgrade head` and restarts the API.
-- [ ] Upload `bills-sample/samples2.jpeg` → file appears under `ERP/Purchase Invoices/Drafts`; review shows "Open in Google Drive"; confirm → moved to `ERP/Purchase Invoices/2026-27/11-November/SHRI INFOTECH/…`.
-- [ ] Enter manually → type a bill → Attach bill → confirm. Cancel & correct it → new draft pre-filled → confirm → banners link both ways. Filters: Cancelled hidden by default; search by GSTIN; Yesterday/Last 7 days; refresh keeps filters.
+- [x] Owner follows `docs/google-drive-setup.md`, runs `scripts/gdrive_connect.py`, sets `STORAGE_BACKEND=gdrive`; controller runs `uv run alembic upgrade head` and restarts the API.
+- [x] Upload `bills-sample/samples2.jpeg` → file appears under `ERP/Purchase Invoices/Drafts`; review shows "Open in Google Drive"; confirm → moved to `ERP/Purchase Invoices/2026-27/11-November/SHRI INFOTECH/…`.
+- [x] Enter manually → type a bill → Attach bill → confirm. Cancel & correct it → new draft pre-filled → confirm → banners link both ways. Filters: Cancelled hidden by default; search by GSTIN; Yesterday/Last 7 days; refresh keeps filters.
+
+---
+
+## Execution notes (2026-12-04)
+
+- All 9 tasks done plus final-review fixes (erp-api `abf2996`, erp-crm `4f1fc4b`). Real-Drive check passed: upload → Drafts, confirm → `2026-27/11-November/<Vendor>/PI-… (…).jpg`, attach, delete → trash, Cancel & correct copy, filters.
+- Dev API must run as `uv run uvicorn app.main:create_app --factory --reload` (`fastapi dev` doesn't support the factory).
+- Rulings beyond the plan: attach shares upload's 503/502 mapping; DraftOut exposes `corrects_id`/`corrected_by_id` so the banners link; Cancel & correct with a missing bill opens the draft without a bill; Drive errors on preview/Read with AI map to 503/502 and are logged.
+
+### Follow-ups (triaged "can wait")
+- `GET /api/crm/files/{id}/content` still returns 500 on a Drive error (one-line fix with the shared helper).
+- Generic `/api/crm/files` uploads under gdrive land in "Purchase Invoices/Drafts" with link sharing — make folder/sharing purpose-aware.
+- Best-effort relocate retry on GET can block ~90 s during a slow Drive outage (use retries=0); `relocate_pending` stays set forever if the Drive file is gone.
+- Drive client rebuilt per request; global folder lock held across network calls; multi-worker duplicate folder creation on first use.
+- Large uploads (10–15 MB) use non-resumable upload — verify with a real large file or switch to resumable.
+- CRM: Delete/Cancel use ghost-red rather than the destructive variant; brief empty-state flash after page redirect; no loading cue while filters change; Cancel & correct dialog loses the typed reason on failure.
+- Tests: LIKE-escape, combined filters, newest-wins correction ids, 502/503 toasts in CRM.
+- Google app is in "Testing" status → Drive token expires every 7 days until published "In production".
