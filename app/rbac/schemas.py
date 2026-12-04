@@ -42,6 +42,7 @@ class RoleOut(BaseModel):
     is_system: bool
     permissions: list[str]
     user_count: int = 0
+    held_by_me: bool
 
 
 class RolePermissionsIn(BaseModel):

@@ -63,7 +63,20 @@ def check_can_edit_role(
     )
     if held is not None:
         raise Forbidden("You cannot edit a role you hold")
-    check_can_grant(db, actor, codes)
+    # Only the change needs authority: codes added or removed, not ones kept.
+    current = {p.code for p in role.permissions}
+    check_can_grant(db, actor, sorted(set(codes) ^ current))
+
+
+def held_role_ids(db: Session, user: User) -> set[uuid.UUID]:
+    return set(
+        db.scalars(select(user_roles.c.role_id).where(user_roles.c.user_id == user.id))
+    )
+
+
+def lock_role(db: Session, role: Role) -> None:
+    """Row-lock the role so concurrent assignments wait for this transaction."""
+    db.execute(select(Role.id).where(Role.id == role.id).with_for_update())
 
 
 def active_superadmins_excluding(db: Session, user_id: uuid.UUID) -> int:

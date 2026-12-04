@@ -53,9 +53,17 @@ def _user_out(user: User, roles: list[str]) -> UserOut:
     )
 
 
-def _role_out(db: Session, role: Role, user_count: int | None = None) -> RoleOut:
+def _role_out(
+    db: Session,
+    role: Role,
+    actor: User,
+    user_count: int | None = None,
+    held: set[uuid.UUID] | None = None,
+) -> RoleOut:
     if user_count is None:
         user_count = service.role_user_counts(db, [role.id])[role.id]
+    if held is None:
+        held = service.held_role_ids(db, actor)
     return RoleOut(
         id=role.id,
         name=role.name,
@@ -63,6 +71,7 @@ def _role_out(db: Session, role: Role, user_count: int | None = None) -> RoleOut
         is_system=role.is_system,
         permissions=[p.code for p in role.permissions],
         user_count=user_count,
+        held_by_me=role.id in held,
     )
 
 
@@ -228,11 +237,12 @@ def update_user(
 
 @router.get("/roles", response_model=list[RoleOut])
 def list_roles(
-    db: DbSession, _: Annotated[User, Depends(require("roles.view"))]
+    db: DbSession, actor: Annotated[User, Depends(require("roles.view"))]
 ) -> list[RoleOut]:
     roles = list(db.scalars(select(Role).order_by(Role.name)))
     counts = service.role_user_counts(db, [r.id for r in roles])
-    return [_role_out(db, r, counts[r.id]) for r in roles]
+    held = service.held_role_ids(db, actor)
+    return [_role_out(db, r, actor, counts[r.id], held) for r in roles]
 
 
 @router.get("/permissions/catalog", response_model=PermissionCatalog)
@@ -270,9 +280,9 @@ def _get_role(db: Session, role_id: uuid.UUID) -> Role:
 def get_role(
     role_id: uuid.UUID,
     db: DbSession,
-    _: Annotated[User, Depends(require("roles.view"))],
+    actor: Annotated[User, Depends(require("roles.view"))],
 ) -> RoleOut:
-    return _role_out(db, _get_role(db, role_id))
+    return _role_out(db, _get_role(db, role_id), actor)
 
 
 @router.post("/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
@@ -294,7 +304,7 @@ def create_role(
         db.add(role)
         db.flush()
         service.set_role_permissions(db, role, body.codes)
-        out = _role_out(db, role, 0)
+        out = _role_out(db, role, actor, 0, held=set())
         record(
             db,
             actor=actor,
@@ -355,7 +365,7 @@ def update_role(
     except IntegrityError:
         db.rollback()
         raise _name_conflict(body.name or "") from None
-    return _role_out(db, role)
+    return _role_out(db, role, actor)
 
 
 @router.delete("/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -370,6 +380,7 @@ def delete_role(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "System roles can't be deleted"
         )
+    service.lock_role(db, role)
     n = service.role_user_counts(db, [role.id])[role.id]
     if n:
         raise HTTPException(
@@ -432,4 +443,4 @@ def set_role_permissions(
         ip=_ip(request),
     )
     db.commit()
-    return _role_out(db, role)
+    return _role_out(db, role, actor)

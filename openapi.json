@@ -3844,6 +3844,10 @@
             ],
             "title": "Description"
           },
+          "held_by_me": {
+            "title": "Held By Me",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3875,7 +3879,8 @@
           "name",
           "description",
           "is_system",
-          "permissions"
+          "permissions",
+          "held_by_me"
         ],
         "title": "RoleOut",
         "type": "object"

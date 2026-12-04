@@ -252,3 +252,103 @@ def test_noop_patch_writes_no_audit(client, db, seeded, root):
     )
     assert r.status_code == 200
     assert _audit(db, "role.updated") == []
+
+
+def _put_codes(client, h, rid, codes):
+    return client.put(f"{ROLES}/{rid}/permissions", headers=h, json={"codes": codes})
+
+
+def test_put_permissions_checks_only_the_change(client, db, seeded, root):
+    # Admin holds everything except roles.delete.
+    rid = _create(client, root, "Deleter", codes=["roles.delete"]).json()["id"]
+    _make(db, "adm@x.com", ["Admin"])
+    adm = _hdr(client, "adm@x.com")
+    r = _put_codes(client, adm, rid, ["roles.delete", "audit.view"])
+    assert r.status_code == 200
+    assert sorted(r.json()["permissions"]) == ["audit.view", "roles.delete"]
+
+
+def test_put_permissions_removing_unheld_code_403(client, db, seeded, root):
+    rid = _create(client, root, "Deleter", codes=["roles.delete", "audit.view"]).json()[
+        "id"
+    ]
+    _make(db, "adm@x.com", ["Admin"])
+    r = _put_codes(client, _hdr(client, "adm@x.com"), rid, ["audit.view"])
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Cannot grant permissions you do not have"
+    got = client.get(f"{ROLES}/{rid}", headers=root).json()
+    assert sorted(got["permissions"]) == ["audit.view", "roles.delete"]
+
+
+def test_put_permissions_adding_unheld_code_403(client, db, seeded, root):
+    rid = _create(client, root, "Viewer", codes=["users.view"]).json()["id"]
+    _make(db, "adm@x.com", ["Admin"])
+    r = _put_codes(
+        client, _hdr(client, "adm@x.com"), rid, ["users.view", "roles.delete"]
+    )
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Cannot grant permissions you do not have"
+
+
+def test_put_permissions_held_role_still_403(client, db, seeded, root):
+    rid = _create(client, root, "Mine", codes=["roles.edit", "users.view"]).json()["id"]
+    _make(db, "me@x.com", ["Mine"])
+    r = _put_codes(client, _hdr(client, "me@x.com"), rid, ["roles.edit"])
+    assert r.status_code == 403
+    assert r.json()["detail"] == "You cannot edit a role you hold"
+
+
+def test_role_out_held_by_me(client, db, seeded, root):
+    _make(db, "adm@x.com", ["Admin", "Employee"])
+    adm = _hdr(client, "adm@x.com")
+    rows = {r["name"]: r for r in client.get(ROLES, headers=adm).json()}
+    assert rows["Admin"]["held_by_me"] is True
+    assert rows["Employee"]["held_by_me"] is True
+    assert rows["Accountant"]["held_by_me"] is False
+    rid = _role(db, "Admin").id
+    assert client.get(f"{ROLES}/{rid}", headers=adm).json()["held_by_me"] is True
+    acc = _role(db, "Accountant").id
+    assert client.get(f"{ROLES}/{acc}", headers=adm).json()["held_by_me"] is False
+    # root holds only Super Admin
+    rows = {r["name"]: r for r in client.get(ROLES, headers=root).json()}
+    assert rows["Super Admin"]["held_by_me"] is True
+    assert rows["Admin"]["held_by_me"] is False
+    created = _create(client, root, "Fresh").json()
+    assert created["held_by_me"] is False
+
+
+def test_list_roles_held_by_me_no_n_plus_one(client, db, seeded, root, engine):
+    from sqlalchemy import event
+
+    stmts: list[str] = []
+
+    def _count(conn, cursor, statement, *a):
+        stmts.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _count)
+    try:
+        client.get(ROLES, headers=root)
+    finally:
+        event.remove(engine, "before_cursor_execute", _count)
+    held_q = [s for s in stmts if "user_roles" in s and "role_id" in s]
+    # role counts + held_by_me lookup (+ auth's own lookups) — not one per role
+    assert len(held_q) < 8
+
+
+def test_delete_role_locks_row_before_counting(client, db, seeded, root, engine):
+    from sqlalchemy import event
+
+    rid = _create(client, root, "Auditor").json()["id"]
+    stmts: list[str] = []
+
+    def _capture(conn, cursor, statement, *a):
+        stmts.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        assert client.delete(f"{ROLES}/{rid}", headers=root).status_code == 204
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+    lock = [i for i, s in enumerate(stmts) if "FROM roles" in s and "FOR UPDATE" in s]
+    count = [i for i, s in enumerate(stmts) if "count(" in s and "user_roles" in s]
+    assert lock and count and lock[0] < count[0]
