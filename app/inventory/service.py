@@ -279,6 +279,19 @@ def _check_links(db: Session, product: Product, fields: dict) -> None:
         fields["subcategory_id"] = None
 
 
+def _integrity_error(e: IntegrityError) -> ProductError:
+    """Map a flush failure to the right message by constraint name: a part code
+    clash (409), a master deleted since the check (422 naming the field), else a
+    generic 409."""
+    name = getattr(getattr(e.orig, "diag", None), "constraint_name", None) or ""
+    if "part_code" in name:
+        return ProductError("Another product already has this part code", 409)
+    for key, (_, label) in _LINKS.items():
+        if name in (f"products_{key}_fkey", f"fk_products_{key}"):
+            return ProductError(f"{label} no longer exists", 422, key)
+    return ProductError("Could not save the product; please retry", 409)
+
+
 def update_product(
     db: Session, product: Product, upd: ProductUpdate, actor: User
 ) -> Product:
@@ -322,9 +335,9 @@ def update_product(
         setattr(product, k, val)
     try:
         db.flush()
-    except IntegrityError as e:  # concurrent part code clash
+    except IntegrityError as e:
         db.rollback()
-        raise ProductError("Another product already has this part code", 409) from e
+        raise _integrity_error(e) from e
 
     def _jsonable(d: dict) -> dict:
         return {

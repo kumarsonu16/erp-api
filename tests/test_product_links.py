@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.audit.models import AuditLog
 from app.inventory.models import Product
@@ -279,3 +279,42 @@ def test_counts_use_grouped_queries(client, admin, db):
 def test_patch_hsn_text_rejected(client, admin, db):
     p = _product(db)
     assert _patch(client, admin, p.id, {"hsn": "8471"}).status_code == 422
+
+
+def test_update_product_fk_violation_names_field_not_part_code(
+    client, admin, db, monkeypatch
+):
+    """A master deleted between the check and the flush is a 422 on that field."""
+    import app.inventory.service as svc
+
+    p = _product(db)
+    b = _brand(db)
+    real = svc._check_links
+
+    def check_then_delete(db_, product, fields):
+        real(db_, product, fields)
+        db_.execute(text("delete from brands where id = :i"), {"i": b.id})
+
+    monkeypatch.setattr(svc, "_check_links", check_then_delete)
+    r = _patch(client, admin, p.id, {"brand_id": str(b.id)})
+    assert r.status_code == 422, r.text
+    assert _err_field(r) == "brand_id"
+    assert "part code" not in r.text
+
+
+def test_part_code_clash_race_still_part_code_message(client, admin, db, monkeypatch):
+    import app.inventory.service as svc
+
+    _product(db, name="Other", part_code="DUP-1")
+    p = _product(db)
+    real = svc._check_links
+
+    def check_then_insert_clash(db_, product, fields):
+        real(db_, product, fields)
+        db_.execute(
+            text("update products set part_code = 'RACE-1' where name = 'Other'")
+        )
+
+    monkeypatch.setattr(svc, "_check_links", check_then_insert_clash)
+    r = _patch(client, admin, p.id, {"part_code": "race-1"})
+    assert r.status_code == 409 and "part code" in r.text

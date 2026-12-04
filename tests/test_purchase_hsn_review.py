@@ -154,3 +154,25 @@ def test_missing_hsn_still_warning_only(pclient, padmin, db, fake):
     assert not _msgs(d, "invalid_hsn")
     assert d["lines"][0]["hsn_in_master"] is None
     assert pclient.post(f"{URL}/{b['id']}/confirm", headers=padmin).status_code == 200
+
+
+def test_rate_mismatch_field_falls_back_to_cgst_when_igst_null(
+    pclient, padmin, db, fake
+):
+    _row(db, rate="18.00")
+    b = _draft(
+        pclient, padmin, fake, igst_pct=None, cgst_pct=Decimal(6), sgst_pct=Decimal(6)
+    )
+    d = _get(pclient, padmin, b["id"])
+    [w] = [w for w in d["warnings"] if w["code"] == "hsn_rate_mismatch"]
+    assert w["field"] == "lines[0].cgst_pct"
+
+
+def test_rate_mismatch_field_is_igst_when_present(pclient, padmin, db, fake):
+    _row(db, rate="18.00")
+    b = _draft(
+        pclient, padmin, fake, cgst_pct=None, sgst_pct=None, igst_pct=Decimal(12)
+    )
+    d = _get(pclient, padmin, b["id"])
+    [w] = [w for w in d["warnings"] if w["code"] == "hsn_rate_mismatch"]
+    assert w["field"] == "lines[0].igst_pct"

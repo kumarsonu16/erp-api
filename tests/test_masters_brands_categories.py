@@ -301,3 +301,64 @@ def test_migration_0015_up_down_up() -> None:
                 assert c.scalar(text("select count(*) from hsn_rates")) == 0
         finally:
             eng.dispose()
+
+
+def _prod(db, **kw):
+    from app.inventory.models import Product
+
+    p = Product(name="Pw", unit="nos", **kw)
+    db.add(p)
+    db.commit()
+    return p
+
+
+def _pair(db, p):
+    db.expire_all()
+    from app.inventory.models import Product
+
+    p = db.get(Product, p.id)
+    return (
+        str(p.category_id) if p.category_id else None,
+        str(p.subcategory_id) if p.subcategory_id else None,
+    )
+
+
+def _prod_audits(db, p):
+    return [a for a in _audit(db, "product.updated") if a.entity_id == p.id]
+
+
+def test_move_subcategory_to_other_parent_cascades_products(client, db, admin):
+    a = _cat(client, admin, "Zz A")
+    b = _cat(client, admin, "Zz B")
+    k = _cat(client, admin, "Zz K", a["id"])
+    p = _prod(db, category_id=a["id"], subcategory_id=k["id"], part_code="M1")
+    r = client.patch(f"{C}/{k['id']}", headers=admin, json={"parent_id": b["id"]})
+    assert r.status_code == 200, r.text
+    assert _pair(db, p) == (b["id"], k["id"])
+    [log] = _prod_audits(db, p)
+    assert log.after == {"category_id": b["id"]}
+
+
+def test_promote_subcategory_to_top_level_cascades_products(client, db, admin):
+    a = _cat(client, admin, "Zz A")
+    k = _cat(client, admin, "Zz K", a["id"])
+    p = _prod(db, category_id=a["id"], subcategory_id=k["id"], part_code="M2")
+    r = client.patch(f"{C}/{k['id']}", headers=admin, json={"parent_id": None})
+    assert r.status_code == 200, r.text
+    assert _pair(db, p) == (k["id"], None)
+    [log] = _prod_audits(db, p)
+    assert log.after == {"category_id": k["id"], "subcategory_id": None}
+
+
+def test_demote_leaf_category_under_parent_cascades_products(client, db, admin):
+    a = _cat(client, admin, "Zz A")
+    q = _cat(client, admin, "Zz Q")
+    p = _prod(db, category_id=q["id"], part_code="M3")
+    other = _prod(db, category_id=a["id"], part_code="M4")
+    r = client.patch(f"{C}/{q['id']}", headers=admin, json={"parent_id": a["id"]})
+    assert r.status_code == 200, r.text
+    assert _pair(db, p) == (a["id"], q["id"])
+    assert _pair(db, other) == (a["id"], None)
+    [log] = _prod_audits(db, p)
+    assert log.after == {"category_id": a["id"], "subcategory_id": q["id"]}
+    assert _prod_audits(db, other) == []

@@ -318,6 +318,50 @@ def create_category(
     return cat
 
 
+def _cascade_product_links(
+    db: Session,
+    cat: Category,
+    old_parent: uuid.UUID | None,
+    new_parent: uuid.UUID | None,
+    actor: User,
+) -> None:
+    """Keep product (category, subcategory) pairs consistent after `cat` moved.
+    One `product.updated` audit per affected product; flushes only."""
+    if old_parent is not None:  # was a subcategory
+        q = select(Product).where(Product.subcategory_id == cat.id)
+        new = (
+            {"category_id": new_parent}
+            if new_parent is not None
+            else {"category_id": cat.id, "subcategory_id": None}
+        )
+    elif new_parent is not None:  # leaf top-level category became a subcategory
+        q = select(Product).where(Product.category_id == cat.id)
+        new = {"category_id": new_parent, "subcategory_id": cat.id}
+    else:
+        return
+
+    def js(d: dict) -> dict:
+        return {k: str(v) if v is not None else None for k, v in d.items()}
+
+    for p in db.scalars(q).all():
+        before = {k: getattr(p, k) for k in new}
+        after = {k: v for k, v in new.items() if before[k] != v}
+        if not after:
+            continue
+        for k, v in after.items():
+            setattr(p, k, v)
+        db.flush()
+        record(
+            db,
+            actor=actor,
+            action="product.updated",
+            entity_type="product",
+            entity_id=p.id,
+            before=js({k: before[k] for k in after}),
+            after=js(after),
+        )
+
+
 def update_category(
     db: Session, cat: Category, upd: CategoryUpdate, actor: User
 ) -> Category:
@@ -338,6 +382,7 @@ def update_category(
     ):
         raise _cat_clash()
     before = {k: getattr(cat, k) for k in changes}
+    old_parent = cat.parent_id
     try:
         with db.begin_nested():
             for k, v in changes.items():
@@ -345,6 +390,8 @@ def update_category(
             db.flush()
     except IntegrityError as e:
         raise _cat_clash() from e
+    if "parent_id" in changes:
+        _cascade_product_links(db, cat, old_parent, changes["parent_id"], actor)
     record(
         db,
         actor=actor,

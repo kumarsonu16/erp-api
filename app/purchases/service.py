@@ -799,10 +799,11 @@ def _hsn_issues(db: Session, data: InvoiceData) -> list[Issue]:
             continue
         master = rate_on(db, row.id, data.invoice_date)
         if master is not None and master.gst_rate != rate:
+            pct = "igst_pct" if ln.igst_pct is not None else "cgst_pct"
             out.append(
                 Issue(
                     code="hsn_rate_mismatch",
-                    field=f"lines[{i}].igst_pct",
+                    field=f"lines[{i}].{pct}",
                     message=f"Line {n}: GST {rate.normalize():f}% differs from the "
                     f"HSN master rate {master.gst_rate.normalize():f}% on "
                     f"{data.invoice_date.isoformat()}",

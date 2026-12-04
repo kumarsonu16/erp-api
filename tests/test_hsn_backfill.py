@@ -88,6 +88,26 @@ def migrated():
             # invalid strings
             ids["bad_p"] = _product(c, "84713", Decimal(18), "D")
             ids["bad_l"] = _line(c, inv, ids["bad_p"], 5, "ABC123")
+            # pre-existing hand-made code (reviewed, rate 5) with a product and
+            # a line using a different rate (18): the code must stay untouched
+            manual = uuid.uuid4()
+            ids["manual_code"] = manual
+            c.execute(
+                text(
+                    "insert into hsn_codes (id, code, kind, status, needs_review, "
+                    "source) values (:id, '8509', 'hsn', 'active', false, 'manual')"
+                ),
+                {"id": manual},
+            )
+            c.execute(
+                text(
+                    "insert into hsn_rates (id, hsn_code_id, gst_rate, "
+                    "effective_from) values (:id, :c, 5, '2020-01-01')"
+                ),
+                {"id": uuid.uuid4(), "c": manual},
+            )
+            ids["manual_p"] = _product(c, "8509", Decimal(18), "G")
+            ids["manual_l"] = _line(c, inv, ids["manual_p"], 7, "8509", igst=18)
         command.upgrade(cfg, "head")
         try:
             yield eng, cfg, ids
@@ -180,6 +200,22 @@ def test_backfill_invalid_string_unlinked(migrated):
             .all()
         )
         assert "hsn" not in cols
+
+
+def test_backfill_links_existing_manual_code_unchanged(migrated):
+    eng, _, ids = migrated
+    with eng.connect() as c:
+        code = _code(c, "8509")
+        assert code["id"] == ids["manual_code"]
+        assert code["needs_review"] is False and code["source"] == "manual"
+        [r] = _rates(c, code["id"])
+        assert r["gst_rate"] == Decimal("5.00")
+        assert r["effective_from"] == date(2020, 1, 1) and r["effective_to"] is None
+        assert _col(c, "products", "hsn_code_id", ids["manual_p"]) == code["id"]
+        assert (
+            _col(c, "purchase_invoice_lines", "hsn_code_id", ids["manual_l"])
+            == code["id"]
+        )
 
 
 def test_downgrade_restores_products_hsn(migrated):
