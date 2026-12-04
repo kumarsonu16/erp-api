@@ -121,20 +121,20 @@ def create_draft(
         storage=storage,
         ip=ip,
     )
-    draft = PurchaseInvoice(file_id=f.id, status="draft", created_by=actor.id)
-    db.add(draft)
-    db.flush()
-    record(
-        db,
-        actor=actor,
-        action="purchase_invoice.uploaded",
-        entity_type="purchase_invoice",
-        entity_id=draft.id,
-        after={"file_id": str(f.id)},
-        ip=ip,
-    )
     key, content_type = f.key, f.content_type
     try:
+        draft = PurchaseInvoice(file_id=f.id, status="draft", created_by=actor.id)
+        db.add(draft)
+        db.flush()
+        record(
+            db,
+            actor=actor,
+            action="purchase_invoice.uploaded",
+            entity_type="purchase_invoice",
+            entity_id=draft.id,
+            after={"file_id": str(f.id)},
+            ip=ip,
+        )
         db.commit()
     except Exception:
         db.rollback()
@@ -1295,7 +1295,8 @@ def cancel_and_correct(
     """Cancel a confirmed invoice and open a pre-filled draft correcting it.
 
     The bill (if any) is copied first, outside the transaction: a copy failure
-    raises StorageError and nothing changes. Then one transaction cancels the
+    raises StorageError and nothing changes; a missing source blob is logged and
+    the draft gets no bill. Then one transaction cancels the
     original (same checks as cancel_invoice) and inserts the draft with its own
     stored_files row for the copy; if that fails the copy is deleted. Raises
     DraftError(404/409), CancelBlocked, StorageError. Returns (cancelled, draft).
@@ -1323,9 +1324,20 @@ def cancel_and_correct(
         )
         src_key, src_name = src.key, src.original_name
         db.rollback()  # don't hold a transaction open across the storage call
-        result = storage.copy(src_key, key, filename=src_name)
-        copy_row.external_id = result.external_id
-        copy_row.web_url = result.web_url
+        try:
+            result = storage.copy(src_key, key, filename=src_name)
+        except FileNotFoundError:
+            # The bill's blob is gone (e.g. the storage backend was switched):
+            # correct without a bill, as for an invoice that never had one.
+            log.warning(
+                "bill missing for invoice %s (key %s); correcting without it",
+                invoice_id,
+                src_key,
+            )
+            copy_row = None
+        else:
+            copy_row.external_id = result.external_id
+            copy_row.web_url = result.web_url
     else:
         db.rollback()
 

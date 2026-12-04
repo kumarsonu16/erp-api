@@ -312,3 +312,30 @@ def test_deleting_correction_draft_clears_corrected_by(pclient, padmin, db, driv
         )
         == 1
     )
+
+
+def test_cancel_and_correct_missing_source_blob(pclient, padmin, db, drive, caplog):
+    b = upload(pclient, padmin).json()
+    _confirm(pclient, padmin, b["id"])
+    p = db.scalars(select(Product)).one()
+    assert _on_hand(db, p.id) == Decimal(1)
+    src_key = db.get(StoredFile, uuid.UUID(b["file_id"])).key
+    drive.delete(src_key)  # the bill's blob is gone (e.g. backend switched)
+    drive.deleted.clear()
+    files = _count(db, StoredFile)
+
+    with caplog.at_level("WARNING"):
+        r = _correct(pclient, padmin, b["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["cancelled"]["status"] == "cancelled"
+    draft = r.json()["draft"]
+    assert draft["status"] == "draft"
+    assert draft["file_id"] is None
+    assert draft["has_file"] is False
+    assert draft["corrects_id"] == b["id"]
+    assert _on_hand(db, p.id) == Decimal(0)
+    assert _count(db, StoredFile) == files
+    assert drive.copies == []
+    assert drive.deleted == []
+    assert b["id"] in caplog.text
+    assert src_key in caplog.text

@@ -8,7 +8,13 @@ from sqlalchemy import select
 from app.audit.models import AuditLog
 from app.config import Settings
 from app.files.models import StoredFile
-from app.files.storage import LocalStorage, S3Storage, get_storage
+from app.files.storage import (
+    LocalStorage,
+    S3Storage,
+    StorageDisconnected,
+    StorageError,
+    get_storage,
+)
 from app.main import create_app
 from tests.test_rbac import _hdr, _make, seeded  # noqa: F401
 
@@ -325,3 +331,34 @@ def test_s3_from_settings_requires_bucket_and_caches_client(monkeypatch):
     )
     monkeypatch.setattr(st, "get_settings", lambda: cfg)
     assert S3Storage.from_settings().client is S3Storage.from_settings().client
+
+
+@pytest.mark.parametrize(
+    ("err", "status", "msg"),
+    [
+        (
+            StorageDisconnected("invalid_grant"),
+            503,
+            (
+                "Google Drive is disconnected — ask an admin to run "
+                "scripts/gdrive_connect.py"
+            ),
+        ),
+        (
+            StorageError("HttpError 500"),
+            502,
+            "Couldn't save the bill to Google Drive, please try again",
+        ),
+    ],
+)
+def test_upload_storage_errors(fclient, admin, db, tmp_path, err, status, msg):
+    class FailingStorage(LocalStorage):
+        def put(self, key, data, content_type, filename=None):
+            raise err
+
+    s = FailingStorage(tmp_path / "failing")
+    fclient.app.dependency_overrides[get_storage] = lambda: s
+    r = _up(fclient, admin, "sample.pdf", (FIX / "sample.pdf").read_bytes())
+    assert r.status_code == status, r.text
+    assert r.json()["detail"] == msg
+    assert db.scalar(select(StoredFile)) is None

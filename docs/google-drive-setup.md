@@ -12,6 +12,10 @@ Do this once, signed in to the Google account whose Drive should hold the bills.
    project picker at the top → **New project**, name it (e.g. `ERP`) and create it.
 2. **Enable the Drive API.** With the project selected, go to
    **APIs & Services → Library**, search for **Google Drive API** and click **Enable**.
+   Do this in the **same** project that will hold the OAuth client (step 4). If
+   uploads fail with a 403 *"Google Drive API has not been used in project N
+   before or it is disabled"*, the API was enabled in a different project —
+   switch to project N (the number in the error) and enable it there.
 3. **Configure the OAuth consent screen.** Go to **APIs & Services → OAuth consent
    screen** (in newer consoles: **Google Auth Platform**).
    1. User type: **External**. App name e.g. `ERP`, support and developer email:
@@ -49,6 +53,19 @@ Do this once, signed in to the Google account whose Drive should hold the bills.
    `GDRIVE_REFRESH_TOKEN` is missing.
 8. **Restart the API.** Check `GET /api/health` — it should return
    `{"status": "ok", "storage": "ok"}`.
+
+## Things to know
+
+- **Existing bills are not moved.** Switching `STORAGE_BACKEND` from `local` to
+  `gdrive` only affects new uploads. Bills uploaded before the switch stay on
+  the server's disk and the ERP no longer looks there, so their preview shows
+  *"File content not found"*. Attach the bill again on a draft if you need it.
+  (Cancel & correct on such an invoice still works; the new draft just has no
+  bill attached.)
+- **Make no folders by hand.** Because of the `drive.file` scope the ERP can
+  only see folders it created. An `ERP` folder you create yourself in Drive is
+  invisible to it and is ignored — the ERP creates its own `ERP` folder (you
+  may then see two with the same name). Leave folder creation to the ERP.
 
 ## If Drive disconnects
 

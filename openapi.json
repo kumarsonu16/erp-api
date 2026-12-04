@@ -4101,6 +4101,12 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't save the bill to Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
           }
         },
         "summary": "Upload",
@@ -5205,6 +5211,12 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't load the bill from Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
           }
         },
         "summary": "Extract Invoice",
@@ -5253,6 +5265,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "Not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5262,6 +5277,12 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't load the bill from Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
           }
         },
         "summary": "Get Invoice File",

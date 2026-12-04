@@ -36,6 +36,12 @@ class RecordingDrive(LocalStorage):
         self.deleted: list[str] = []
         self.fail_relocate = False
         self.put_error: Exception | None = None
+        self.get_error: Exception | None = None
+
+    def get(self, key):
+        if self.get_error is not None:
+            raise self.get_error
+        return super().get(key)
 
     def put(self, key, data, content_type, filename=None):
         if self.put_error is not None:
@@ -346,3 +352,72 @@ def test_employee_cannot_create_manual_or_attach(pclient, padmin, db, seeded):  
     emp = _hdr(pclient, "emp@x.com")
     assert _manual(pclient, emp).status_code == 403
     assert _attach(pclient, emp, b["id"]).status_code == 403
+
+
+DRIVE_DOWN_MSG = (
+    "Google Drive is disconnected — ask an admin to run scripts/gdrive_connect.py"
+)
+LOAD_FAILED_MSG = "Couldn't load the bill from Google Drive, please try again"
+READ_ERRORS = [
+    (StorageDisconnected("invalid_grant"), 503, DRIVE_DOWN_MSG),
+    (StorageError("HttpError 500 from drive"), 502, LOAD_FAILED_MSG),
+]
+
+
+@pytest.mark.parametrize(("err", "status", "msg"), READ_ERRORS)
+def test_get_file_storage_errors(pclient, padmin, drive, err, status, msg):
+    b = upload(pclient, padmin).json()
+    drive.get_error = err
+    r = pclient.get(f"{URL}/{b['id']}/file", headers=padmin)
+    assert r.status_code == status, r.text
+    assert r.json()["detail"] == msg
+
+
+@pytest.mark.parametrize(("err", "status", "msg"), READ_ERRORS)
+def test_extract_storage_errors(pclient, padmin, db, drive, err, status, msg):
+    b = upload(pclient, padmin).json()
+    drive.get_error = err
+    r = pclient.post(f"{URL}/{b['id']}/extract", headers=padmin)
+    assert r.status_code == status, r.text
+    assert r.json()["detail"] == msg
+    db.expire_all()
+    assert db.get(PurchaseInvoice, uuid.UUID(b["id"])).status == "draft"
+
+
+def test_storage_http_error_logs_cause(caplog):
+    from app.purchases.router import storage_http_error
+
+    with caplog.at_level("WARNING"):
+        exc = storage_http_error(StorageError("HttpError 500 quota exceeded"))
+    assert exc.status_code == 502
+    assert "HttpError 500 quota exceeded" in caplog.text
+    assert any(r.exc_info for r in caplog.records)
+
+
+def test_attach_storage_error_is_logged(pclient, padmin, drive, caplog):
+    b = _manual(pclient, padmin).json()
+    drive.put_error = StorageError("HttpError 503 backendError")
+    with caplog.at_level("WARNING"):
+        r = _attach(pclient, padmin, b["id"])
+    assert r.status_code == 502
+    assert "HttpError 503 backendError" in caplog.text
+
+
+def test_upload_db_failure_trashes_stored_file(pclient, padmin, db, drive, monkeypatch):
+    real_record = purchase_service.record
+
+    def failing_record(*args, **kwargs):
+        if kwargs.get("action") == "purchase_invoice.uploaded":
+            raise RuntimeError("db write failed")
+        return real_record(*args, **kwargs)
+
+    # Fails after save_upload stored the blob, before the commit.
+    monkeypatch.setattr(purchase_service, "record", failing_record)
+    with pytest.raises(RuntimeError, match="db write failed"):
+        upload(pclient, padmin)
+    assert len(drive.deleted) == 1
+    with pytest.raises(FileNotFoundError):
+        drive.get(drive.deleted[0])
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(StoredFile)) == 0
+    assert db.scalar(select(func.count()).select_from(PurchaseInvoice)) == 0

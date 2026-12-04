@@ -18,9 +18,15 @@ from sqlalchemy.orm import Session
 from app.auth.models import User
 from app.config import get_settings
 from app.db import get_db
+from app.files.errors import (
+    DRIVE_LOAD_FAILED,
+    STORAGE_ERROR_RESPONSES,
+    STORAGE_READ_ERROR_RESPONSES,
+    storage_http_error,
+)
 from app.files.models import StoredFile
 from app.files.service import FileError
-from app.files.storage import Storage, StorageDisconnected, StorageError, get_storage
+from app.files.storage import Storage, StorageError, get_storage
 from app.invoice_ai.provider import InvoiceExtractionProvider, get_provider
 from app.purchases.models import PurchaseInvoice
 from app.purchases.schemas import (
@@ -57,23 +63,6 @@ router = APIRouter(prefix="/api/crm/purchase-invoices", tags=["purchases"])
 # Viewing an invoice (and its file) is allowed for invoice-intake users and for
 # anyone who can see purchases (e.g. accountants following a list row).
 can_view = require_any("invoice_ai.view", "purchases.view")
-
-
-DRIVE_DISCONNECTED = (
-    "Google Drive is disconnected — ask an admin to run scripts/gdrive_connect.py"
-)
-DRIVE_SAVE_FAILED = "Couldn't save the bill to Google Drive, please try again"
-STORAGE_ERROR_RESPONSES: dict[int | str, dict[str, str]] = {
-    502: {"description": DRIVE_SAVE_FAILED},
-    503: {"description": DRIVE_DISCONNECTED},
-}
-
-
-def storage_http_error(e: StorageError) -> HTTPException:
-    """503 when Drive needs reconnecting, 502 for any other storage failure."""
-    if isinstance(e, StorageDisconnected):
-        return HTTPException(503, DRIVE_DISCONNECTED)
-    return HTTPException(502, DRIVE_SAVE_FAILED)
 
 
 def _get(db: Session, invoice_id: uuid.UUID) -> PurchaseInvoice:
@@ -339,7 +328,10 @@ def put_invoice(
 @router.post(
     "/{invoice_id}/extract",
     response_model=DraftOut,
-    responses={409: {"description": "Not a draft, or no bill attached"}},
+    responses={
+        409: {"description": "Not a draft, or no bill attached"},
+        **STORAGE_READ_ERROR_RESPONSES,
+    },
 )
 def extract_invoice(
     invoice_id: uuid.UUID,
@@ -362,10 +354,16 @@ def extract_invoice(
         )
     except DraftError as e:
         raise HTTPException(e.status_code, str(e)) from e
+    except StorageError as e:
+        db.rollback()
+        raise storage_http_error(e, DRIVE_LOAD_FAILED) from e
     return build_draft_out(db, draft)
 
 
-@router.get("/{invoice_id}/file")
+@router.get(
+    "/{invoice_id}/file",
+    responses={404: {"description": "Not found"}, **STORAGE_READ_ERROR_RESPONSES},
+)
 def get_invoice_file(
     invoice_id: uuid.UUID,
     _: Annotated[User, Depends(can_view)],
@@ -380,6 +378,8 @@ def get_invoice_file(
         content = storage.get(f.key)
     except FileNotFoundError as e:
         raise HTTPException(404, "File content not found") from e
+    except StorageError as e:
+        raise storage_http_error(e, DRIVE_LOAD_FAILED) from e
     return Response(
         content=content,
         media_type=f.content_type,

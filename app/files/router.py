@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 from app.auth.models import User
 from app.config import get_settings
 from app.db import get_db
+from app.files.errors import STORAGE_ERROR_RESPONSES, storage_http_error
 from app.files.models import StoredFile
 from app.files.service import FileError, save_upload
-from app.files.storage import LocalStorage, Storage, get_storage
+from app.files.storage import LocalStorage, Storage, StorageError, get_storage
 from app.rbac.deps import require
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,9 @@ def _get_file(db: Session, file_id: uuid.UUID) -> StoredFile:
     return row
 
 
-@router.post("", status_code=201, response_model=FileOut)
+@router.post(
+    "", status_code=201, response_model=FileOut, responses=STORAGE_ERROR_RESPONSES
+)
 def upload(
     request: Request,
     file: Annotated[UploadFile, File()],
@@ -69,6 +72,9 @@ def upload(
     except FileError as e:
         db.rollback()
         raise HTTPException(e.status_code, str(e)) from e
+    except StorageError as e:
+        db.rollback()
+        raise storage_http_error(e) from e
     except Exception:
         db.rollback()
         raise
