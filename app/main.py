@@ -10,6 +10,8 @@ from app.accounting.router import router as accounting_router
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
+from app.customers.router import meta_router as crm_meta_router
+from app.customers.router import router as customers_router
 from app.files.router import router as files_router
 from app.files.storage import Storage, get_storage
 from app.inventory.router import products_router
@@ -76,6 +78,8 @@ def create_app() -> FastAPI:
     app.include_router(inventory_router)
     app.include_router(products_router)
     app.include_router(purchases_router)
+    app.include_router(customers_router)
+    app.include_router(crm_meta_router)
 
     @app.get("/api/health")
     def health(storage: Annotated[Storage, Depends(get_storage)]) -> dict[str, str]:
