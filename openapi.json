@@ -310,6 +310,18 @@
             ],
             "title": "Cancelled By Name"
           },
+          "corrected_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By Id"
+          },
           "corrected_by_number": {
             "anyOf": [
               {
@@ -320,6 +332,18 @@
               }
             ],
             "title": "Corrected By Number"
+          },
+          "corrects_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects Id"
           },
           "corrects_number": {
             "anyOf": [
@@ -481,7 +505,9 @@
           "cancelled_by_name",
           "cancel_reason",
           "corrects_number",
-          "corrected_by_number"
+          "corrected_by_number",
+          "corrects_id",
+          "corrected_by_id"
         ],
         "title": "DraftOut",
         "type": "object"

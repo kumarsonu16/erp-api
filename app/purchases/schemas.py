@@ -101,6 +101,9 @@ class DraftOut(BaseModel):
     # "Draft" while it is unconfirmed). Null when there is no such link.
     corrects_number: str | None
     corrected_by_number: str | None
+    # Ids of the same two invoices, for linking.
+    corrects_id: uuid.UUID | None
+    corrected_by_id: uuid.UUID | None
 
 
 class CorrectRequest(BaseModel):

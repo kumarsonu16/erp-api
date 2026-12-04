@@ -96,6 +96,8 @@ def test_cancel_and_correct_creates_prefilled_draft(pclient, padmin, db, drive):
     assert cancelled["cancel_reason"] == "Wrong rate"
     assert cancelled["corrected_by_number"] == "Draft"
     assert cancelled["corrects_number"] is None
+    assert cancelled["corrected_by_id"] == draft["id"]
+    assert cancelled["corrects_id"] is None
     assert _on_hand(db, p.id) == Decimal(0)
     assert _count(db, StockMovement) == 2  # receipt + return, nothing for the draft
 
@@ -104,6 +106,8 @@ def test_cancel_and_correct_creates_prefilled_draft(pclient, padmin, db, drive):
     assert draft["number"] is None
     assert draft["corrects_number"] == "PI/26-27/00001"
     assert draft["corrected_by_number"] is None
+    assert draft["corrects_id"] == b["id"]
+    assert draft["corrected_by_id"] is None
     assert draft["data"] == orig["data"]
     assert draft["extracted"] == orig["extracted"]
     assert draft["has_corrections"] is True
@@ -156,6 +160,7 @@ def test_cancel_and_correct_creates_prefilled_draft(pclient, padmin, db, drive):
     assert _on_hand(db, p.id) == Decimal(1)
     g = pclient.get(f"{URL}/{b['id']}", headers=padmin).json()
     assert g["corrected_by_number"] == "PI/26-27/00002"
+    assert g["corrected_by_id"] == draft["id"]
 
 
 def test_cancel_and_correct_without_file(pclient, padmin, db, drive):

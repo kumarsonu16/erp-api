@@ -503,6 +503,8 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         cancel_reason=draft.cancel_reason if cancelled else None,
         corrects_number=_corrects_number(db, draft),
         corrected_by_number=_corrected_by_number(db, draft),
+        corrects_id=draft.corrects_id,
+        corrected_by_id=_corrected_by_id(db, draft),
     )
 
 
@@ -514,17 +516,27 @@ def _corrects_number(db: Session, inv: PurchaseInvoice) -> str | None:
     )
 
 
-def _corrected_by_number(db: Session, inv: PurchaseInvoice) -> str | None:
-    """The newest invoice correcting this one: its number, or "Draft"."""
-    row = db.execute(
-        select(PurchaseInvoice.number)
+def _newest_correcting(db: Session, inv: PurchaseInvoice):
+    """Row (id, number) of the newest invoice correcting this one, or None."""
+    return db.execute(
+        select(PurchaseInvoice.id, PurchaseInvoice.number)
         .where(PurchaseInvoice.corrects_id == inv.id)
         .order_by(PurchaseInvoice.created_at.desc(), PurchaseInvoice.id.desc())
         .limit(1)
     ).first()
+
+
+def _corrected_by_number(db: Session, inv: PurchaseInvoice) -> str | None:
+    """The newest invoice correcting this one: its number, or "Draft"."""
+    row = _newest_correcting(db, inv)
     if row is None:
         return None
     return row.number or "Draft"
+
+
+def _corrected_by_id(db: Session, inv: PurchaseInvoice) -> uuid.UUID | None:
+    row = _newest_correcting(db, inv)
+    return row.id if row else None
 
 
 def _saved_new_product_flags(draft: PurchaseInvoice, n: int) -> list[bool]:
