@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
-from app.customers.gst import derive_place_of_supply, suggest_registration_type
+from app.customers.gst import STATES, derive_place_of_supply, suggest_registration_type
 from app.customers.models import Customer
 from app.customers.schemas import CustomerCreate, CustomerUpdate
 from app.vendors.gstin import pan_from_gstin
@@ -86,13 +86,18 @@ def _apply(customer: Customer, fields: dict[str, Any]) -> dict[str, Any]:
         if fields.get("pan") and fields["pan"] != derived_pan:
             raise CustomerError("PAN does not match GSTIN", 422, "pan")
         s["pan"] = derived_pan
-        if fields.get("registered_state_code") and (
-            fields["registered_state_code"] != gstin[:2]
-        ):
-            raise CustomerError(
-                "Registered State does not match GSTIN", 422, "registered_state_code"
-            )
-        s["registered_state_code"] = gstin[:2]
+        if gstin[:2] in STATES:
+            if fields.get("registered_state_code") and (
+                fields["registered_state_code"] != gstin[:2]
+            ):
+                raise CustomerError(
+                    "Registered State does not match GSTIN",
+                    422,
+                    "registered_state_code",
+                )
+            s["registered_state_code"] = gstin[:2]
+        elif "registered_state_code" not in fields:
+            s["registered_state_code"] = None  # code not in the state list
     elif "gstin" in fields and "registered_state_code" not in fields:
         s["registered_state_code"] = None  # GSTIN removed: registration gone
 

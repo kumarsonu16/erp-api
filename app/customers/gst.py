@@ -74,7 +74,7 @@ def derive_place_of_supply(
     gstin: str | None, billing_state: str | None, registration_type: str | None
 ) -> str | None:
     """GSTIN state code → billing address state → 97 for overseas → None."""
-    if gstin:
+    if gstin and gstin[:2] in STATES:
         return gstin[:2]
     if billing_state:
         return billing_state

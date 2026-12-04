@@ -141,6 +141,22 @@ def test_gstin_derives_pan_state_pos(client, admin):
     assert d["place_of_supply_manual"] is False
 
 
+def test_gstin_with_unlisted_state_code_not_stored_as_state(client, admin):
+    g = "25AADCD9156G1Z0"
+    d = _create(
+        client,
+        admin,
+        _co(gstin=g, billing_address={"line1": "1 MG Road", "state_code": "29"}),
+    )
+    assert d["gstin"] == g
+    assert d["pan"] == "AADCD9156G"
+    assert d["registered_state_code"] is None
+    assert d["place_of_supply"] == "29"
+    d2 = _create(client, admin, _co(gstin="28AADCD9156G1Z0"))
+    assert d2["registered_state_code"] is None
+    assert d2["place_of_supply"] is None
+
+
 def test_invalid_gstin_and_pan_422(client, admin):
     r = client.post(C, headers=admin, json=_co(gstin="07AADCD9156G1Z"))
     assert r.status_code == 422 and "gstin" in _msgs(r)
