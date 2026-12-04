@@ -39,9 +39,9 @@
 
 **Interfaces (produces):** `Customer` model per spec; `gst.py`: `STATES: dict[str, str]`, `suggest_registration_type(customer_type, gstin) -> str`, `derive_place_of_supply(gstin, billing_state, registration_type) -> str | None`; service `create_customer(db, actor, data: CustomerCreate) -> Customer`, `update_customer(db, customer, upd: CustomerUpdate, actor) -> Customer`, `delete_or_deactivate_customer(db, customer, actor) -> Literal["deleted","deactivated"]`, `list_customers(db, *, q, type, status, limit, offset) -> tuple[list[Customer], int]`; routes per spec incl. `GET /api/crm/meta/states` → `[{code, name}]` (any authenticated user). Schemas carry explicit-override flags implicitly: a field present in the request body is explicit.
 
-- [ ] **Step 1: Failing tests:** `test_client_id_sequence` (two creates → `CL-00001`, `CL-00002` relative to the sequence start; assert pattern `^CL-\d{5,}$` and increment); `test_individual_requires_name_and_number` (422 each); `test_company_requires_company_name`; `test_individual_with_gstin_is_regular`; `test_individual_without_gstin_is_consumer`; `test_company_without_gstin_is_unregistered`; `test_gstin_derives_pan_state_pos` (`07AADCD9156G1ZJ` → PAN `AADCD9156G`, `registered_state_code` `07`, PoS `07`); `test_pan_mismatch_422`; `test_place_of_supply_from_billing_state_when_no_gstin`; `test_place_of_supply_override_kept` (create with PoS `27` and GSTIN `07…` → `27`; PATCH other field → still `27`); `test_same_as_billing_copies`; `test_phone_normalisation` ("98765 43210" and "+91-98765-43210" accepted, stored `9876543210` / `+919876543210`); `test_phone_invalid_422`; `test_gstin_clash_409_names_client_id`; `test_list_filters_search_paging` (q by GSTIN, phone, client_id; type filter; total); `test_delete_customer`; `test_audit_rows`; permissions (Employee 403; Sales Executive can create/edit, not delete); `test_states_endpoint`; migration up/down/up green.
-- [ ] **Step 2–4:** RED → implement → `STORAGE_BACKEND=local uv run pytest -q`, ruff GREEN; regenerate openapi.
-- [ ] **Step 5: Commit** `feat(api): customer master with GST derivation`.
+- [x] **Step 1: Failing tests:** `test_client_id_sequence` (two creates → `CL-00001`, `CL-00002` relative to the sequence start; assert pattern `^CL-\d{5,}$` and increment); `test_individual_requires_name_and_number` (422 each); `test_company_requires_company_name`; `test_individual_with_gstin_is_regular`; `test_individual_without_gstin_is_consumer`; `test_company_without_gstin_is_unregistered`; `test_gstin_derives_pan_state_pos` (`07AADCD9156G1ZJ` → PAN `AADCD9156G`, `registered_state_code` `07`, PoS `07`); `test_pan_mismatch_422`; `test_place_of_supply_from_billing_state_when_no_gstin`; `test_place_of_supply_override_kept` (create with PoS `27` and GSTIN `07…` → `27`; PATCH other field → still `27`); `test_same_as_billing_copies`; `test_phone_normalisation` ("98765 43210" and "+91-98765-43210" accepted, stored `9876543210` / `+919876543210`); `test_phone_invalid_422`; `test_gstin_clash_409_names_client_id`; `test_list_filters_search_paging` (q by GSTIN, phone, client_id; type filter; total); `test_delete_customer`; `test_audit_rows`; permissions (Employee 403; Sales Executive can create/edit, not delete); `test_states_endpoint`; migration up/down/up green.
+- [x] **Step 2–4:** RED → implement → `STORAGE_BACKEND=local uv run pytest -q`, ruff GREEN; regenerate openapi.
+- [x] **Step 5: Commit** `feat(api): customer master with GST derivation`.
 
 ### Task 2: API — GSTIN lookup provider + endpoint
 
@@ -49,17 +49,30 @@
 
 **Interfaces:** `GstinLookupResult` schema per spec; `Protocol GstinLookupProvider: lookup(gstin: str) -> GstinLookupResult`; `LocalGstinLookup`; `get_gstin_lookup()` dependency. Route `GET /api/crm/gstin/{gstin}/lookup` with `require_any("customers.create","customers.edit","vendors.create")`; normalises input; invalid → 422; fills `existing_customer`.
 
-- [ ] **Step 1: Failing tests:** `test_lookup_valid_local` (all derived fields, `fetched` false, exact message); `test_lookup_normalises_spaces_lowercase`; `test_lookup_invalid_422`; `test_lookup_existing_customer`; `test_lookup_permission` (Employee 403; Purchase Manager (vendors.create) 200).
-- [ ] **Step 2–4:** RED → implement → full suite + ruff GREEN; regenerate openapi.
-- [ ] **Step 5: Commit** `feat(api): GSTIN lookup endpoint with local provider`.
+- [x] **Step 1: Failing tests:** `test_lookup_valid_local` (all derived fields, `fetched` false, exact message); `test_lookup_normalises_spaces_lowercase`; `test_lookup_invalid_422`; `test_lookup_existing_customer`; `test_lookup_permission` (Employee 403; Purchase Manager (vendors.create) 200).
+- [x] **Step 2–4:** RED → implement → full suite + ruff GREEN; regenerate openapi.
+- [x] **Step 5: Commit** `feat(api): GSTIN lookup endpoint with local provider`.
 
 ### Task 3: CRM — Customers list, form, detail
 
 **Files:** Create `src/routes/customers/{index,new,detail,CustomerForm,search}.tsx|ts` (+ tests), `src/api/meta.ts` (states query, key `['meta','states']`); modify `src/router.tsx`, `src/layout/AppShell.tsx` (nav "Customers"), `src/api/schema.d.ts` (`pnpm gen:api`).
 
-- [ ] **Step 1: Failing tests:** list: `list_search_type_status_paging_in_url`, `row_opens_detail`, `new_button_gated`; form: `individual_fields_exact_labels`, `company_fields_exact_labels`, `type_switch_keeps_shared_fields`, `add_and_remove_numbers` ("+ Add", × remove, max 5), `gstin_lookup_fills_fields` (PAN, Registered State, PoS, reg type; company legal/trade/status only when fetched), `lookup_not_configured_message_shown`, `existing_customer_warning_links`, `pos_override_kept_after_lookup`, `regtype_override_kept_after_lookup`, `same_as_billing_hides_and_copies`, `create_posts_and_navigates_to_detail`, `server_422_shows_field_message`, `server_409_shows_message`; detail: `detail_read_view`, `edit_sends_patch_changed_fields_only`, `delete_with_confirmation`, `edit_delete_gated`; nav `customers_nav_by_permission`.
-- [ ] **Step 2–4:** RED → implement → `pnpm test`, `pnpm build`, `pnpm lint` (no new warnings) GREEN.
-- [ ] **Step 5: Commit** `feat(crm): customer master screens`.
+- [x] **Step 1: Failing tests:** list: `list_search_type_status_paging_in_url`, `row_opens_detail`, `new_button_gated`; form: `individual_fields_exact_labels`, `company_fields_exact_labels`, `type_switch_keeps_shared_fields`, `add_and_remove_numbers` ("+ Add", × remove, max 5), `gstin_lookup_fills_fields` (PAN, Registered State, PoS, reg type; company legal/trade/status only when fetched), `lookup_not_configured_message_shown`, `existing_customer_warning_links`, `pos_override_kept_after_lookup`, `regtype_override_kept_after_lookup`, `same_as_billing_hides_and_copies`, `create_posts_and_navigates_to_detail`, `server_422_shows_field_message`, `server_409_shows_message`; detail: `detail_read_view`, `edit_sends_patch_changed_fields_only`, `delete_with_confirmation`, `edit_delete_gated`; nav `customers_nav_by_permission`.
+- [x] **Step 2–4:** RED → implement → `pnpm test`, `pnpm build`, `pnpm lint` (no new warnings) GREEN.
+- [x] **Step 5: Commit** `feat(crm): customer master screens`.
 
 ### Task 4: Manual check
-- [ ] Migrate dev DB, restart API (uvicorn factory). Via API: create an Individual (consumer) and a Company with GSTIN `07AADCD9156G1ZJ`; lookup; duplicate 409; list search. Report results to the owner.
+- [x] Migrate dev DB, restart API (uvicorn factory). Via API: create an Individual (consumer) and a Company with GSTIN `07AADCD9156G1ZJ`; lookup; duplicate 409; list search. Report results to the owner.
+
+---
+
+## Execution notes (2026-12-04)
+- Done: erp-api d4b6b6d..7deca54, erp-crm 3e0e4ac..a228295 (514 API / 241 CRM tests). Manual API check passed; sample customers CL-00001..00003 left in the dev DB.
+- Owner decision: Legal Name, Trade Name, GST Registration Status are manual entry (no third-party lookup); only the local GSTIN derivation ships.
+- Rulings: manual flags `registration_type_manual` / `place_of_supply_manual`; registered_state_code must match GSTIN (422); phone input caps (≤20 raw entries, ≤30 chars); place of supply / registered state derived from GSTIN only for listed state codes (25/28 fall back to billing); CRM sends derived fields only when the user changed them; Status select on edit only.
+
+### Follow-ups (can wait)
+- Lookup `existing_customer` name visible to `vendors.create` holders without `customers.view`.
+- Dynamic number rows: link row errors via aria-describedby; focus after remove.
+- Search: JSON punctuation in q matches numbers columns; parentheses accepted only in search.
+- Tests: concurrent GSTIN clash branch; remove-last-row; manual→Auto-detect null on edit.
