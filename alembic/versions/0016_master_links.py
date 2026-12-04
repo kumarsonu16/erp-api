@@ -107,7 +107,7 @@ def _backfill() -> None:
             invalid += bool((raw or "").strip())
             continue
         found = rates.setdefault(code, set())  # a code even without a rate
-        if gst_rate is not None and Decimal(gst_rate) > 0:
+        if gst_rate is not None and 0 < Decimal(gst_rate) <= 100:
             found.add(Decimal(gst_rate).quantize(Decimal("0.01")))
         product_codes.append((pid, code))
     for lid, raw, igst, cgst, sgst in lines:
@@ -117,7 +117,7 @@ def _backfill() -> None:
             continue
         found = rates.setdefault(code, set())
         r = _line_rate(igst, cgst, sgst)
-        if r is not None:
+        if r is not None and 0 <= r <= 100:  # CGST + SGST can exceed 100
             found.add(r.quantize(Decimal("0.01")))
         line_codes.append((lid, code))
 

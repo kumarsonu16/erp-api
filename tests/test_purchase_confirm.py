@@ -686,3 +686,83 @@ def test_cancel_keeps_codes(pclient, padmin, db):
     row = _hsn_row(db, "94013900")
     assert row is not None and row.status == "active"
     assert _count(db, HsnCode) == 1
+
+
+def _two_line_invoice(hsn1, hsn2, **pct):
+    """sample1 with two chair lines (part codes CH-1, CH-2), each 12,800."""
+    line = sample1().lines[0]
+    lines = [
+        line.model_copy(update={"part_code": "CH-1", "hsn": hsn1, **pct}),
+        line.model_copy(update={"part_code": "CH-2", "hsn": hsn2, **pct}),
+    ]
+    return sample1().model_copy(
+        update={
+            "total_taxable": "25,600.00",
+            "total_cgst": "2,304.00",
+            "total_sgst": "2,304.00",
+            "grand_total": "30,208.00",
+            "lines": lines,
+        }
+    )
+
+
+def test_confirm_locks_codes_and_products_in_sorted_order(
+    pclient, padmin, db, fake, monkeypatch
+):
+    """Concurrent confirms must lock hsn_codes and product rows in one global
+    order (code, product id), not invoice-line order, or they can deadlock."""
+    from app.purchases import service as ps
+
+    prods = [
+        create_product(
+            db,
+            actor=None,
+            name=f"Chair {pc}",
+            part_code=pc,
+            hsn_code_id=None,
+            unit="Nos",
+            gst_rate=Decimal("18.00"),
+        )
+        for pc in ("CH-1", "CH-2")
+    ]
+    db.commit()
+    codes_seen: list[str] = []
+    filled: list[str] = []
+    real_ensure, real_fill = ps.ensure_code, ps.fill_product_hsn
+
+    def spy_ensure(db_, actor, code, **kw):
+        codes_seen.append(code)
+        return real_ensure(db_, actor, code, **kw)
+
+    def spy_fill(db_, product, hsn_id, actor):
+        filled.append(str(product.id))
+        return real_fill(db_, product, hsn_id, actor)
+
+    monkeypatch.setattr(ps, "ensure_code", spy_ensure)
+    monkeypatch.setattr(ps, "fill_product_hsn", spy_fill)
+    fake.result = _two_line_invoice("8473", "8471")
+    b = upload(pclient, padmin).json()
+    assert _confirm(pclient, padmin, b["id"]).status_code == 200
+    assert codes_seen == ["8471", "8473"]
+    assert filled == sorted(str(p.id) for p in prods)
+    db.expire_all()
+    by_pc = {p.part_code: p for p in db.scalars(select(Product)).all()}
+    assert by_pc["CH-1"].hsn_code_id == _hsn_row(db, "8473").id
+    assert by_pc["CH-2"].hsn_code_id == _hsn_row(db, "8471").id
+
+
+def test_confirm_gst_sum_over_100_creates_code_without_rate(pclient, padmin, db, fake):
+    from app.masters.models import HsnRate
+
+    data = sample1()
+    data.lines[0].cgst_pct = "60"
+    data.lines[0].sgst_pct = "60"
+    fake.result = data
+    b = upload(pclient, padmin).json()
+    r = _confirm(pclient, padmin, b["id"])
+    assert r.status_code == 200, r.text
+    code = _hsn_row(db, "94013900")
+    assert code is not None and code.needs_review is True
+    assert _count(db, HsnRate) == 0
+    line = db.scalars(select(PurchaseInvoiceLine)).one()
+    assert line.hsn_code_id == code.id

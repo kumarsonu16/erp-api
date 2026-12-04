@@ -82,6 +82,9 @@ def migrated():
             _line(c, inv, ids["zero_p"], 4, "851762")
             # only product 0: code created, no rate
             ids["only0_p"] = _product(c, "8523", Decimal(0), "E")
+            # CGST + SGST over 100 is ignored: only the product's 12 counts
+            ids["over_p"] = _product(c, "8504", Decimal(12), "F")
+            _line(c, inv, ids["over_p"], 6, "8504", cgst=60, sgst=60)
             # invalid strings
             ids["bad_p"] = _product(c, "84713", Decimal(18), "D")
             ids["bad_l"] = _line(c, inv, ids["bad_p"], 5, "ABC123")
@@ -148,6 +151,15 @@ def test_backfill_ignores_product_zero(migrated):
         assert _col(c, "products", "hsn_code_id", ids["zero_p"]) == code["id"]
         only0 = _code(c, "8523")
         assert only0 is not None and _rates(c, only0["id"]) == []
+
+
+def test_backfill_ignores_rate_over_100(migrated):
+    eng, _, ids = migrated
+    with eng.connect() as c:
+        code = _code(c, "8504")
+        [r] = _rates(c, code["id"])
+        assert r["gst_rate"] == Decimal("12.00")
+        assert _col(c, "products", "hsn_code_id", ids["over_p"]) == code["id"]
 
 
 def test_backfill_invalid_string_unlinked(migrated):

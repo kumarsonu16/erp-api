@@ -738,6 +738,39 @@ def _sum_or(header: Decimal | None, values: list[Decimal | None]) -> Decimal | N
     return sum(present, Decimal(0)) if present else None
 
 
+def _usable_rate(ln: InvoiceLine) -> Decimal | None:
+    """The line's GST % for a new master rate, or None when unknown or outside
+    0-100 (each % is validated, but CGST + SGST can still exceed 100)."""
+    r = line_gst_rate(ln)
+    return r if r is not None and 0 <= r <= 100 else None
+
+
+def _ensure_line_codes(
+    db: Session, actor: User, data: InvoiceData
+) -> dict[str, uuid.UUID]:
+    """Find or create the master code of every valid line HSN, in code order so
+    concurrent confirms take the hsn_codes unique-index locks in the same order.
+    A new code takes the first usable line rate for it; an existing code is
+    never modified."""
+    assert data.invoice_date is not None
+    rates: dict[str, Decimal | None] = {}
+    for ln in data.lines:
+        code = _line_hsn(ln)[1]
+        if code is not None and rates.get(code) is None:
+            rates[code] = _usable_rate(ln)
+    return {
+        code: ensure_code(
+            db,
+            actor,
+            code,
+            gst_rate=rates[code],
+            effective_from=data.invoice_date,
+            source="invoice",
+        ).id
+        for code in sorted(rates)
+    }
+
+
 def _apply_confirm(
     db: Session,
     draft: PurchaseInvoice,
@@ -773,21 +806,11 @@ def _apply_confirm(
     warehouse = main_warehouse(db)
     forced = _new_product_flags(draft, len(data.lines))
     receipts: list[tuple[Product, Decimal, Decimal]] = []
+    hsn_ids = _ensure_line_codes(db, actor, data)
+    fills: dict[uuid.UUID, tuple[Product, uuid.UUID]] = {}
     for i, (ln, sug) in enumerate(zip(data.lines, line_s, strict=True)):
         hsn_text, hsn_code = _line_hsn(ln)
-        # Find or create the master code; an existing code is never modified.
-        hsn_id = (
-            ensure_code(
-                db,
-                actor,
-                hsn_code,
-                gst_rate=line_gst_rate(ln),
-                effective_from=data.invoice_date,
-                source="invoice",
-            ).id
-            if hsn_code is not None
-            else None
-        )
+        hsn_id = hsn_ids[hsn_code] if hsn_code is not None else None
         product = db.get(Product, sug.product_id) if sug.product_id else None
         if product is None and not forced[i]:
             # Picks up a product created by an earlier line of this invoice.
@@ -802,8 +825,8 @@ def _apply_confirm(
                 unit=_s(ln.unit) or "Nos",
                 gst_rate=_gst_rate(ln),
             )
-        elif hsn_id is not None:
-            fill_product_hsn(db, product, hsn_id, actor)
+        elif hsn_id is not None and product.hsn_code_id is None:
+            fills.setdefault(product.id, (product, hsn_id))  # first line wins
         qty = _qty(ln)
         taxable = _taxable(ln)
         db.add(
@@ -834,6 +857,11 @@ def _apply_confirm(
     # Receive in fixed (product, warehouse) order so balance row locks are taken
     # in the same order as cancel's, and concurrent confirms/cancels cannot
     # deadlock. Line rows above keep their original order.
+    # Existing products get a missing HSN filled in product-id order, the same
+    # lock order as the receipts below.
+    for pid in sorted(fills, key=str):
+        product, hsn_id = fills[pid]
+        fill_product_hsn(db, product, hsn_id, actor)
     for product, qty, unit_cost in sorted(receipts, key=lambda r: str(r[0].id)):
         receive_stock(
             db,
