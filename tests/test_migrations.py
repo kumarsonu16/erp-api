@@ -26,3 +26,85 @@ def test_migrations_up_down_up() -> None:
             engine.dispose()
 
         command.upgrade(cfg, "head")
+
+
+def test_0017_downgrade_refuses_with_opening_stock_and_constraints() -> None:
+    import uuid
+
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError, ProgrammingError  # noqa: F401
+
+    with PostgresContainer("postgres:16", driver="psycopg") as pg:
+        url = pg.get_connection_url()
+        cfg = Config(str(API_DIR / "alembic.ini"))
+        cfg.attributes["database_url"] = url
+        command.upgrade(cfg, "head")
+        engine = create_engine(url)
+        pid, eid, lid = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        try:
+            with engine.begin() as c:
+                c.execute(
+                    text(
+                        "INSERT INTO products (id, name, unit, gst_rate) "
+                        "VALUES (:p, 'P', 'nos', 0)"
+                    ),
+                    {"p": pid},
+                )
+                c.execute(
+                    text(
+                        "INSERT INTO opening_stock_entries (id, entry_date) "
+                        "VALUES (:e, '2026-04-01')"
+                    ),
+                    {"e": eid},
+                )
+                c.execute(
+                    text(
+                        "INSERT INTO opening_stock_lines "
+                        "(id, entry_id, line_no, product_id, qty, unit_cost) "
+                        "VALUES (:l, :e, 1, :p, 5, 1)"
+                    ),
+                    {"l": lid, "e": eid, "p": pid},
+                )
+
+            def unit(serial, imei=None, src="l"):
+                with engine.begin() as c:
+                    c.execute(
+                        text(
+                            "INSERT INTO serial_units (id, product_id, serial, imei, "
+                            "opening_stock_line_id, purchase_invoice_line_id) VALUES "
+                            "(:i, :p, :s, :imei, "
+                            + (":l" if src == "l" else "NULL")
+                            + ", NULL)"
+                        ),
+                        {
+                            "i": uuid.uuid4(),
+                            "p": pid,
+                            "s": serial,
+                            "imei": imei,
+                            "l": lid,
+                        },
+                    )
+
+            unit("A1", "123456789012345")
+            with pytest.raises(IntegrityError):  # no source
+                unit("A2", src="none")
+            with pytest.raises(IntegrityError):  # bad IMEI
+                unit("A3", "12345")
+            with pytest.raises(IntegrityError):  # duplicate IMEI per product
+                unit("A4", "123456789012345")
+            with engine.begin() as c:
+                c.execute(text("DELETE FROM serial_units"))
+                c.execute(
+                    text(
+                        "INSERT INTO stock_movements (id, product_id, warehouse_id, "
+                        "type, qty, unit_cost, opening_stock_entry_id) "
+                        "SELECT :i, :p, id, 'opening_stock', 5, 1, :e "
+                        "FROM warehouses LIMIT 1"
+                    ),
+                    {"i": uuid.uuid4(), "p": pid, "e": eid},
+                )
+            with pytest.raises(RuntimeError, match="Cannot downgrade 0017"):
+                command.downgrade(cfg, "0016")
+        finally:
+            engine.dispose()

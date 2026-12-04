@@ -186,7 +186,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DELETE FROM stock_movements WHERE type = 'opening_stock'")
+    # Deleting opening_stock movements would leave the stock_balances they
+    # produced behind (balances out of sync with the ledger), and dropping
+    # serial_units loses data: refuse instead, on a populated database.
+    conn = op.get_bind()
+    if (
+        conn.execute(
+            sa.text(
+                "SELECT 1 FROM stock_movements WHERE type = 'opening_stock' LIMIT 1"
+            )
+        ).first()
+        or conn.execute(sa.text("SELECT 1 FROM serial_units LIMIT 1")).first()
+    ):
+        raise RuntimeError(
+            "Cannot downgrade 0017: opening stock movements or serial units "
+            "exist; cancel those entries and remove the serials first"
+        )
     op.drop_constraint("ck_stock_movements_type", "stock_movements", type_="check")
     op.create_check_constraint(
         "ck_stock_movements_type", "stock_movements", _type_check(OLD_TYPES)
