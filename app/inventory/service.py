@@ -102,6 +102,8 @@ def receive_stock(
     unit_cost: Decimal,
     vendor_id: uuid.UUID | None,
     purchase_invoice_id: uuid.UUID | None,
+    movement_type: str = "purchase_receipt",
+    opening_stock_entry_id: uuid.UUID | None = None,
 ) -> StockMovement:
     if qty <= 0:
         raise ValueError("Received quantity must be positive")
@@ -134,11 +136,12 @@ def receive_stock(
     movement = StockMovement(
         product_id=product.id,
         warehouse_id=warehouse.id,
-        type="purchase_receipt",
+        type=movement_type,
         qty=qty,
         unit_cost=unit_cost.quantize(_COST_Q),
         vendor_id=vendor_id,
         purchase_invoice_id=purchase_invoice_id,
+        opening_stock_entry_id=opening_stock_entry_id,
         created_by=actor.id if actor else None,
     )
     db.add(movement)
@@ -165,6 +168,7 @@ def remove_stock(
     vendor_id: uuid.UUID | None,
     purchase_invoice_id: uuid.UUID | None,
     movement_type: str = "purchase_return",
+    opening_stock_entry_id: uuid.UUID | None = None,
 ) -> StockMovement:
     """Take `qty` (> 0) out at `unit_cost`; writes a movement of `-qty`.
 
@@ -207,6 +211,7 @@ def remove_stock(
         unit_cost=cost,
         vendor_id=vendor_id,
         purchase_invoice_id=purchase_invoice_id,
+        opening_stock_entry_id=opening_stock_entry_id,
         created_by=actor.id if actor else None,
     )
     db.add(movement)
@@ -326,6 +331,15 @@ def update_product(
         if isinstance(val, str) and len(val) > limit:
             raise ProductError(f"{key} must be at most {limit} characters", 422)
     _check_links(db, product, fields)
+    if fields.get("tracking_type") == "quantity":
+        # Serialises with create_units, which holds this row FOR SHARE.
+        db.execute(
+            select(Product.id)
+            .where(Product.id == product.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        db.refresh(product)
     if (
         fields.get("tracking_type") == "quantity"
         and product.tracking_type == "serialized"

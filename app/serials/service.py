@@ -437,7 +437,13 @@ def create_units(
     """All or nothing; flushed, not committed. Blank units are skipped. Raises
     SerialError (404 line, 422 rules/room, 409 duplicates)."""
     src = _lock_source(db, source)
-    product = db.get(Product, src.product_id)
+    # FOR SHARE: a concurrent switch back to quantity (FOR UPDATE) waits for us.
+    product = db.scalar(
+        select(Product)
+        .where(Product.id == src.product_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
     assert product is not None
     if product.tracking_type != "serialized":
         raise SerialError(f"{product.name} is not tracked by serial number", 422)
@@ -679,14 +685,30 @@ def _blocked_word(u: SerialUnit) -> str:
     return u.status if u.status in ("sold", "returned") else "sold"
 
 
+def _delete_held_units(
+    db: Session, actor: User, units: Sequence[SerialUnit], reason: str
+) -> int:
+    """Delete locked units for a cancelled document, or raise CancelBlocked when
+    one is no longer on the shelf. Flushed, not committed."""
+    from app.purchases.service import CancelBlocked
+
+    for u in units:
+        if not _deletable(u):
+            raise CancelBlocked(
+                f"Cannot cancel: serial {u.serial} has been {_blocked_word(u)}"
+            )
+    for u in units:
+        _delete(db, actor, u, reason)
+    db.flush()
+    return len(units)
+
+
 def delete_units_for_invoice(
     db: Session, actor: User, invoice_id: uuid.UUID, reason: str
 ) -> int:
     """Delete the units entered against an invoice's lines (it is being
     cancelled); flushed, not committed. Raises CancelBlocked when a unit is no
     longer on the shelf. Returns the number deleted."""
-    from app.purchases.service import CancelBlocked
-
     units = db.scalars(
         select(SerialUnit)
         .join(
@@ -698,12 +720,22 @@ def delete_units_for_invoice(
         .with_for_update(of=SerialUnit)
         .execution_options(populate_existing=True)
     ).all()
-    for u in units:
-        if not _deletable(u):
-            raise CancelBlocked(
-                f"Cannot cancel: serial {u.serial} has been {_blocked_word(u)}"
-            )
-    for u in units:
-        _delete(db, actor, u, reason)
-    db.flush()
-    return len(units)
+    return _delete_held_units(db, actor, units, reason)
+
+
+def delete_units_for_opening_entry(
+    db: Session, actor: User, entry_id: uuid.UUID, reason: str
+) -> int:
+    """Same as delete_units_for_invoice, for an opening stock entry's lines."""
+    units = db.scalars(
+        select(SerialUnit)
+        .join(
+            OpeningStockLine,
+            OpeningStockLine.id == SerialUnit.opening_stock_line_id,
+        )
+        .where(OpeningStockLine.entry_id == entry_id)
+        .order_by(SerialUnit.serial, SerialUnit.id)
+        .with_for_update(of=SerialUnit)
+        .execution_options(populate_existing=True)
+    ).all()
+    return _delete_held_units(db, actor, units, reason)
