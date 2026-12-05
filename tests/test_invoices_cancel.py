@@ -109,6 +109,8 @@ def test_cancel_reopens_closed_order(client, db, ctx):
     o = get_order(client, ctx, e.o["id"])
     assert o["status"] == "confirmed"
     assert o["lines"][0]["reserved_qty"] == "2.000"  # the cancelled qty
+    assert o["closed_at"] is None and o["closed_by"] is None
+    assert o["close_reason"] is None
     assert_reservation_invariant(db)
 
 
@@ -135,12 +137,43 @@ def test_cancel_serials_back_in_stock(client, db, ctx):
     for s in ("S1", "S2"):
         u = db.get(SerialUnit, units[s].id)
         assert u.status == "in_stock" and u.customer_id is None and u.sold_at is None
+    # still linked to the cancelled invoice: a clean 409, not a 500
+    r = client.delete(f"/api/crm/serials/{units['S1'].id}", headers=ctx.hdr)
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "Serial S1 is on invoice INV/26-27/00001 and can't be deleted"
+    )
     # the same units can go out again on a new invoice
     d2 = draft(client, ctx, e, "2", serials=[units["S1"].id, units["S2"].id])
     r = issue(client, ctx, d2["id"])
     assert r.status_code == 200, r.text
     assert r.json()["number"] == "INV/26-27/00002"
     assert_reservation_invariant(db)
+
+
+def test_cancel_refused_when_serial_no_longer_sold(client, db, ctx):
+    p = serialized_product(db)
+    units = serial_units(client, db, ctx, p, ["S1", "S2"])
+    e = confirmed(client, db, ctx, qty="2", stock=None, p=p)
+    d = draft(client, ctx, e, "2", serials=[units["S1"].id, units["S2"].id])
+    assert issue(client, ctx, d["id"]).status_code == 200
+    on_hand = balance(db, p.id).on_hand
+    units["S2"].status = "returned"
+    db.commit()
+    r = cancel(client, ctx, d["id"])
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Serial S2 is no longer sold on this invoice"
+    db.expire_all()
+    assert db.get(SerialUnit, units["S1"].id).status == "sold"
+    assert balance(db, p.id).on_hand == on_hand
+    assert client.get(f"{INV}/{d['id']}", headers=ctx.hdr).json()["status"] == (
+        "issued"
+    )
+    # sold to someone else also counts as no longer sold on this invoice
+    u = db.get(SerialUnit, units["S2"].id)
+    u.status, u.customer_id = "sold", None
+    db.commit()
+    assert cancel(client, ctx, d["id"]).status_code == 409
 
 
 def test_cancel_rules(client, db, ctx):
@@ -186,6 +219,11 @@ def test_references_editable_after_issue(client, db, ctx):
     assert j["transporter_name"] == "VRL Logistics"
     assert j["notes"] == "Deliver to gate 2"
     assert j["grand_total"] == inv["grand_total"] and j["number"] == inv["number"]
+    # an empty body changes nothing and writes no audit row
+    n = len(db.scalars(select(AuditLog)).all())
+    r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json={})
+    assert r.status_code == 200 and r.json()["irn"] == "a" * 64
+    assert len(db.scalars(select(AuditLog)).all()) == n
     # a partial body keeps the rest
     r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json={"notes": None})
     assert r.status_code == 200

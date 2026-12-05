@@ -345,11 +345,41 @@ def test_date_rules(client, db, ctx):
     assert r.json()["invoice_date"] == "2026-03-31"
 
 
-def test_default_date_is_today(client, db, ctx):
+def test_date_defaults_to_the_draft_date(client, db, ctx):
     e = confirmed(client, db, ctx)
     d = draft(client, ctx, e, invoice_date="2026-11-20")
     r = issue(client, ctx, d["id"])
-    assert r.json()["invoice_date"] == "2026-12-05"
+    assert r.status_code == 200, r.text
+    assert r.json()["invoice_date"] == "2026-11-20"
+    # a body date wins over the stored one
+    d2 = draft(client, ctx, e, invoice_date="2026-11-21")
+    r = issue(client, ctx, d2["id"], "2026-12-04")
+    assert r.json()["invoice_date"] == "2026-12-04"
+
+
+def test_back_dated_draft_date_numbered_in_that_year(client, db, ctx):
+    e = confirmed(client, db, ctx)
+    d = draft(client, ctx, e, invoice_date="2026-03-31")
+    r = issue(client, ctx, d["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["invoice_date"] == "2026-03-31"
+    assert r.json()["number"] == "INV/25-26/00001"
+
+
+def test_stored_draft_date_still_checked(client, db, ctx):
+    e = confirmed(client, db, ctx, qty="5")
+    assert issue(client, ctx, draft(client, ctx, e, "1")["id"]).status_code == 200
+    d = draft(client, ctx, e, "1", invoice_date="2026-12-01")
+    r = issue(client, ctx, d["id"])
+    assert r.status_code == 422
+    assert (
+        r.json()["detail"]
+        == "Invoice date can't be before 05-12-2026 (last issued invoice)"
+    )
+    db.get(SalesInvoice, d["id"]).invoice_date = date(2026, 12, 9)
+    db.commit()
+    r = issue(client, ctx, d["id"])
+    assert r.json()["detail"] == "Invoice date can't be in the future"
 
 
 # --- serials ------------------------------------------------------------------
@@ -398,6 +428,24 @@ def test_serials_sold_and_checked(client, db, ctx):
     r = issue(client, ctx, d2["id"])
     assert r.status_code == 422 and r.json()["detail"] == "Serial S1 is not in stock"
     assert_reservation_invariant(db)
+
+
+def test_picked_serial_cannot_be_deleted(client, db, ctx):
+    p = serialized_product(db)
+    units = serial_units(client, db, ctx, p, ["S1"])
+    e = confirmed(client, db, ctx, qty="1", stock=None, p=p)
+    draft(client, ctx, e, "1", serials=[units["S1"].id])
+    msg = (
+        f"Serial S1 is picked on a draft invoice for {e.o['number']}; "
+        "remove it there first"
+    )
+    r = client.delete(f"/api/crm/serials/{units['S1'].id}", headers=ctx.hdr)
+    assert r.status_code == 409 and r.json()["detail"] == msg
+    entry = db.scalars(select(OpeningStockEntry)).all()
+    entry = [x for x in entry if x.status == "confirmed"][-1]
+    r = client.post(f"{OS}/{entry.id}/cancel", headers=ctx.hdr, json={"reason": "x"})
+    assert r.status_code == 409 and r.json()["detail"] == msg
+    assert db.get(SerialUnit, units["S1"].id) is not None
 
 
 # --- order status -------------------------------------------------------------

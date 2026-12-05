@@ -448,7 +448,7 @@ def issue(
     o = osvc.get_order(db, inv.sales_order_id)
     _require_open(o)
     require_profile_ready(db)
-    d = invoice_date or today_ist()
+    d = invoice_date or inv.invoice_date or today_ist()
     if d > today_ist():
         raise InvoiceError("Invoice date can't be in the future", 422)
     lines = get_lines(db, inv.id)
@@ -563,6 +563,13 @@ def cancel(
     serial_ids = _serial_ids_by_line(db, [ln.id for ln in lines])
     balances = lock_balances(db, prods)
     units = _lock_units(db, {u for ids in serial_ids.values() for u in ids})
+    for ln in lines:
+        for uid in serial_ids[ln.id]:
+            u = units[uid]
+            if u.status != "sold" or u.customer_id != inv.customer_id:
+                raise InvoiceError(
+                    f"Serial {u.serial} is no longer sold on this invoice", 409
+                )
     wh = main_warehouse(db)
     for ln in lines:
         ol = olines[ln.sales_order_line_id]
@@ -585,6 +592,7 @@ def cancel(
     was = o.status
     if was == "closed":  # reopen; recompute picks partly_invoiced / confirmed
         o.status = "partly_invoiced"
+        o.closed_at = o.closed_by = o.close_reason = None
     osvc.recompute_status(o, list(olines.values()))
     db.flush()
     for ln in lines:  # re-reserve the cancelled qty, as far as available
@@ -644,6 +652,8 @@ def update_references(
             409,
         )
     fs = [f for f in _REFS if f in data.model_fields_set]
+    if not fs:
+        return inv
 
     def snap() -> dict[str, Any]:
         return {f: _jsonable(getattr(inv, f)) for f in fs}

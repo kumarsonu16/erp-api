@@ -669,6 +669,46 @@ def _delete(db: Session, actor: User | None, u: SerialUnit, reason: str | None):
     db.delete(u)
 
 
+def _invoice_block(db: Session, units: Sequence[SerialUnit]) -> str | None:
+    """Why the first of `units` picked on a sales invoice can't be deleted
+    (the invoice line keeps a foreign key to it), or None."""
+    from app.invoices.models import (
+        SalesInvoice,
+        SalesInvoiceLine,
+        SalesInvoiceLineSerial,
+    )
+    from app.sales.models import SalesOrder
+
+    if not units:
+        return None
+    by_id = {u.id: u for u in units}
+    rows = db.execute(
+        select(
+            SalesInvoiceLineSerial.serial_unit_id,
+            SalesInvoice.status,
+            SalesInvoice.number,
+            SalesOrder.number,
+        )
+        .join(SalesInvoiceLine, SalesInvoiceLine.id == SalesInvoiceLineSerial.line_id)
+        .join(SalesInvoice, SalesInvoice.id == SalesInvoiceLine.invoice_id)
+        .join(SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id)
+        .where(SalesInvoiceLineSerial.serial_unit_id.in_(by_id))
+    ).all()
+    if not rows:
+        return None
+    # drafts first: those the user can fix
+    uid, status, inv_no, order_no = min(
+        rows, key=lambda r: (r[1] != "draft", by_id[r[0]].serial)
+    )
+    serial = by_id[uid].serial
+    if status == "draft":
+        return (
+            f"Serial {serial} is picked on a draft invoice for {order_no}; "
+            "remove it there first"
+        )
+    return f"Serial {serial} is on invoice {inv_no} and can't be deleted"
+
+
 def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
     """Hard delete; the unit goes back to pending. Flushed, not committed."""
     u = _lock_unit(db, unit_id)
@@ -677,6 +717,9 @@ def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
             "Only in-stock or defective units not sold to a customer can be deleted",
             409,
         )
+    blocked = _invoice_block(db, [u])
+    if blocked:
+        raise SerialError(blocked, 409)
     _delete(db, actor, u, None)
     db.flush()
 
@@ -697,6 +740,9 @@ def _delete_held_units(
             raise CancelBlocked(
                 f"Cannot cancel: serial {u.serial} has been {_blocked_word(u)}"
             )
+    blocked = _invoice_block(db, units)
+    if blocked:
+        raise CancelBlocked(blocked)
     for u in units:
         _delete(db, actor, u, reason)
     db.flush()
