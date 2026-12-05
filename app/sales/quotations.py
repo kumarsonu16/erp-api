@@ -642,14 +642,20 @@ def preview(
     db: Session, data: QuotationIn, quotation_id: uuid.UUID | None = None
 ) -> dict[str, Any]:
     """Priced document without saving or taking a number. With `quotation_id`
-    the stored lines' rates, notes and terms are kept as a save would, and
-    (same customer) the stored place of supply / seller state are pinned as
-    conversion does, so the convert dialog's total matches the order."""
+    the stored lines' rates, notes and terms are kept as a save would. An
+    editable (draft/sent) quote re-reads the customer exactly as PUT does; a
+    non-editable one (accepted: the convert dialog) pins its stored place of
+    supply / seller state as conversion does, so each preview matches the
+    action it stands for."""
     seller = require_profile_ready(db)
     cur = get_quotation(db, quotation_id) if quotation_id else None
     existing = get_lines(db, cur.id) if cur else []
     quote_date, valid_until = _dates(data, seller, cur)
-    pin = cur is not None and cur.customer_id == data.customer_id
+    pin = (
+        cur is not None
+        and cur.status not in EDITABLE
+        and cur.customer_id == data.customer_id
+    )
     b = _build(
         db,
         data,

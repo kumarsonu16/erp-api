@@ -729,3 +729,18 @@ def test_list_rows_carry_include_gst(client, db, ctx):
     by = {r["include_gst"]: r for r in rows}
     assert D(by[False]["grand_total"]) == D("2000")  # excl. GST
     assert D(by[True]["grand_total"]) == D("2360")
+
+
+def test_preview_editable_quote_rereads_customer_like_put(client, db, ctx):
+    c, p = _customer(db), _product(db, rate="18")
+    q = _create(client, ctx, c, [_ln(p)])
+    c.place_of_supply = "07"  # customer moved after the quote
+    db.commit()
+    body = _body(c, [_ln(p, id=q["lines"][0]["id"])])
+    prev = client.post(
+        f"{URL}/preview", headers=ctx.hdr, json={**body, "quotation_id": q["id"]}
+    ).json()
+    saved = _put(client, ctx, q["id"], c, body["lines"]).json()
+    assert prev["place_of_supply"] == saved["place_of_supply"] == "07"
+    assert D(prev["igst_total"]) == D(saved["igst_total"]) > 0
+    assert D(prev["grand_total"]) == D(saved["grand_total"])
