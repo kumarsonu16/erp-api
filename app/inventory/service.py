@@ -12,6 +12,7 @@ from app.auth.models import User
 from app.inventory.models import Product, StockBalance, StockMovement, Warehouse
 from app.inventory.schemas import ProductCreate, ProductUpdate
 from app.masters.models import Brand, Category, HsnCode
+from app.opening_stock.models import OpeningStockLine
 from app.purchases.models import PurchaseInvoiceLine
 from app.serials.models import SerialUnit
 
@@ -422,7 +423,7 @@ def create_product_from_form(db: Session, actor: User, data: ProductCreate) -> P
 
 
 def product_in_use(db: Session, product_id: uuid.UUID) -> bool:
-    """Whether any stock movement or purchase invoice line references it."""
+    """Whether any movement, invoice/opening line or serial unit references it."""
     mv = db.scalar(
         select(StockMovement.id).where(StockMovement.product_id == product_id).limit(1)
     )
@@ -431,7 +432,15 @@ def product_in_use(db: Session, product_id: uuid.UUID) -> bool:
         .where(PurchaseInvoiceLine.product_id == product_id)
         .limit(1)
     )
-    return mv is not None or ln is not None
+    os_ln = db.scalar(
+        select(OpeningStockLine.id)
+        .where(OpeningStockLine.product_id == product_id)
+        .limit(1)
+    )
+    su = db.scalar(
+        select(SerialUnit.id).where(SerialUnit.product_id == product_id).limit(1)
+    )
+    return any(x is not None for x in (mv, ln, os_ln, su))
 
 
 def delete_or_deactivate_product(

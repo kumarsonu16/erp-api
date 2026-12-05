@@ -27,6 +27,7 @@ from app.inventory.service import (
 )
 from app.masters.hsn import current_rate
 from app.masters.models import Brand, Category, HsnCode
+from app.opening_stock.models import OpeningStockEntry
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require, require_any
 from app.serials.models import SerialUnit
@@ -200,10 +201,16 @@ def _detail(db: Session, p: Product) -> ProductDetail:
         ).where(StockBalance.product_id == p.id)
     ).one()
     rows = db.execute(
-        select(StockMovement, Vendor.name, PurchaseInvoice.number)
+        select(
+            StockMovement, Vendor.name, PurchaseInvoice.number, OpeningStockEntry.number
+        )
         .outerjoin(Vendor, Vendor.id == StockMovement.vendor_id)
         .outerjoin(
             PurchaseInvoice, PurchaseInvoice.id == StockMovement.purchase_invoice_id
+        )
+        .outerjoin(
+            OpeningStockEntry,
+            OpeningStockEntry.id == StockMovement.opening_stock_entry_id,
         )
         .where(StockMovement.product_id == p.id)
         .order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
@@ -241,8 +248,10 @@ def _detail(db: Session, p: Product) -> ProductDetail:
                 vendor_name=vendor_name,
                 invoice_id=m.purchase_invoice_id,
                 invoice_number=number,
+                opening_stock_entry_id=m.opening_stock_entry_id,
+                opening_stock_number=os_number,
             )
-            for m, vendor_name, number in rows
+            for m, vendor_name, number, os_number in rows
         ],
     )
 

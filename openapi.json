@@ -4942,6 +4942,29 @@
             ],
             "title": "Invoice Number"
           },
+          "opening_stock_entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Stock Entry Id"
+          },
+          "opening_stock_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Stock Number"
+          },
           "qty": {
             "title": "Qty",
             "type": "string"

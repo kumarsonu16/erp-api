@@ -199,8 +199,9 @@ def downgrade() -> None:
         or conn.execute(sa.text("SELECT 1 FROM serial_units LIMIT 1")).first()
     ):
         raise RuntimeError(
-            "Cannot downgrade 0017: opening stock movements or serial units "
-            "exist; cancel those entries and remove the serials first"
+            "Cannot downgrade 0017: opening stock has been posted or serial "
+            "units exist (stock movements are append-only, so cancelling does "
+            "not help); restore a backup taken before 0017 instead"
         )
     op.drop_constraint("ck_stock_movements_type", "stock_movements", type_="check")
     op.create_check_constraint(

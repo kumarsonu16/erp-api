@@ -501,3 +501,21 @@ def test_openapi_has_opening_stock():
 
     paths = create_app().openapi()["paths"]
     assert f"{OS}/{{entry_id}}/confirm" in paths
+
+
+def test_product_with_opening_line_not_deletable(client, ctx, db):
+    p = _product(db)
+    _draft(client, ctx, [_line(p)])
+    d = client.get(f"/api/crm/products/{p.id}", headers=ctx.hdr).json()
+    assert d["can_delete"] is False
+
+
+def test_product_history_references_opening_entry(client, ctx, db):
+    p = _product(db)
+    d = _draft(client, ctx, [_line(p)])
+    number = _confirm(client, ctx, d["id"]).json()["number"]
+    mv = client.get(f"/api/crm/products/{p.id}", headers=ctx.hdr).json()["movements"]
+    assert mv[0]["type"] == "opening_stock"
+    assert mv[0]["opening_stock_entry_id"] == d["id"]
+    assert mv[0]["opening_stock_number"] == number
+    assert mv[0]["invoice_id"] is None

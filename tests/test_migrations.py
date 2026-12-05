@@ -108,3 +108,58 @@ def test_0017_downgrade_refuses_with_opening_stock_and_constraints() -> None:
                 command.downgrade(cfg, "0016")
         finally:
             engine.dispose()
+
+
+def test_0018_grants_purchase_manager_inventory_write_idempotently() -> None:
+    import uuid
+
+    from sqlalchemy import text
+
+    with PostgresContainer("postgres:16", driver="psycopg") as pg:
+        url = pg.get_connection_url()
+        cfg = Config(str(API_DIR / "alembic.ini"))
+        cfg.attributes["database_url"] = url
+        command.upgrade(cfg, "0017")
+        engine = create_engine(url)
+        rid, vid = uuid.uuid4(), uuid.uuid4()
+
+        def codes() -> set[str]:
+            with engine.begin() as c:
+                return {
+                    r[0]
+                    for r in c.execute(
+                        text(
+                            "SELECT p.code FROM role_permissions rp "
+                            "JOIN permissions p ON p.id = rp.permission_id "
+                            "WHERE rp.role_id = :r"
+                        ),
+                        {"r": rid},
+                    )
+                }
+
+        try:
+            with engine.begin() as c:
+                c.execute(
+                    text(
+                        "INSERT INTO roles (id, name, is_system) VALUES (:i, :n, true)"
+                    ),
+                    {"i": rid, "n": "Purchase Manager"},
+                )
+                c.execute(
+                    text(
+                        "INSERT INTO permissions (id, code) VALUES (:i, 'inventory.view')"
+                    ),
+                    {"i": vid},
+                )
+                c.execute(
+                    text("INSERT INTO role_permissions VALUES (:r, :p)"),
+                    {"r": rid, "p": vid},
+                )
+            command.upgrade(cfg, "0018")
+            assert codes() == {"inventory.view", "inventory.create", "inventory.edit"}
+            command.downgrade(cfg, "0017")
+            assert codes() == {"inventory.view"}
+            command.upgrade(cfg, "0018")  # idempotent re-run
+            assert codes() == {"inventory.view", "inventory.create", "inventory.edit"}
+        finally:
+            engine.dispose()

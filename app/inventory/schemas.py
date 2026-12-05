@@ -18,6 +18,8 @@ class ProductMovementRow(BaseModel):
     vendor_name: str | None
     invoice_id: uuid.UUID | None
     invoice_number: str | None
+    opening_stock_entry_id: uuid.UUID | None = None
+    opening_stock_number: str | None = None
 
 
 class Ref(BaseModel):
