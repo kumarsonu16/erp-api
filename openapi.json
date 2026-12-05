@@ -815,12 +815,10 @@
         "type": "object"
       },
       "CompanyOut": {
-        "additionalProperties": false,
         "properties": {
           "address_line1": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -832,7 +830,6 @@
           "address_line2": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -844,7 +841,6 @@
           "city": {
             "anyOf": [
               {
-                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -856,7 +852,6 @@
           "email": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -868,7 +863,6 @@
           "gstin": {
             "anyOf": [
               {
-                "maxLength": 15,
                 "type": "string"
               },
               {
@@ -885,7 +879,6 @@
           "legal_name": {
             "anyOf": [
               {
-                "maxLength": 300,
                 "type": "string"
               },
               {
@@ -909,7 +902,6 @@
           "phone": {
             "anyOf": [
               {
-                "maxLength": 30,
                 "type": "string"
               },
               {
@@ -921,7 +913,6 @@
           "pin": {
             "anyOf": [
               {
-                "maxLength": 10,
                 "type": "string"
               },
               {
@@ -933,7 +924,6 @@
           "quotation_terms": {
             "anyOf": [
               {
-                "maxLength": 5000,
                 "type": "string"
               },
               {
@@ -943,16 +933,12 @@
             "title": "Quotation Terms"
           },
           "quotation_validity_days": {
-            "default": 15,
-            "maximum": 365.0,
-            "minimum": 1.0,
             "title": "Quotation Validity Days",
             "type": "integer"
           },
           "state": {
             "anyOf": [
               {
-                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -964,7 +950,6 @@
           "state_code": {
             "anyOf": [
               {
-                "maxLength": 2,
                 "type": "string"
               },
               {
@@ -976,7 +961,6 @@
           "trade_name": {
             "anyOf": [
               {
-                "maxLength": 300,
                 "type": "string"
               },
               {
@@ -993,6 +977,20 @@
         },
         "required": [
           "id",
+          "legal_name",
+          "trade_name",
+          "gstin",
+          "state_code",
+          "address_line1",
+          "address_line2",
+          "city",
+          "pin",
+          "state",
+          "phone",
+          "email",
+          "logo_file_id",
+          "quotation_terms",
+          "quotation_validity_days",
           "updated_at"
         ],
         "title": "CompanyOut",
@@ -4947,6 +4945,25 @@
         "title": "NameMatch",
         "type": "object"
       },
+      "OrderRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number"
+        ],
+        "title": "OrderRef",
+        "type": "object"
+      },
       "PermissionCatalog": {
         "properties": {
           "actions": {
@@ -5706,6 +5723,711 @@
         ],
         "title": "Purpose",
         "type": "string"
+      },
+      "QuotationIn": {
+        "additionalProperties": false,
+        "description": "POST/PUT body (PUT replaces the whole document).",
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "include_gst": {
+            "default": true,
+            "title": "Include Gst",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuotationLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "quote_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Date"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "customer_id",
+          "lines"
+        ],
+        "title": "QuotationIn",
+        "type": "object"
+      },
+      "QuotationLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "discount_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Discount Pct"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "product_id",
+          "qty",
+          "unit_price"
+        ],
+        "title": "QuotationLineIn",
+        "type": "object"
+      },
+      "QuotationLineOut": {
+        "properties": {
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "discount_pct": {
+            "title": "Discount Pct",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "line_total": {
+            "title": "Line Total",
+            "type": "string"
+          },
+          "margin_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Pct"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "taxable_value": {
+            "title": "Taxable Value",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_no",
+          "product_id",
+          "description",
+          "hsn_code",
+          "qty",
+          "unit",
+          "unit_price",
+          "discount_pct",
+          "taxable_value",
+          "gst_rate",
+          "cgst",
+          "sgst",
+          "igst",
+          "line_total",
+          "cost",
+          "margin_pct"
+        ],
+        "title": "QuotationLineOut",
+        "type": "object"
+      },
+      "QuotationOut": {
+        "properties": {
+          "cgst_total": {
+            "title": "Cgst Total",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Snapshot"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst_total": {
+            "title": "Igst Total",
+            "type": "string"
+          },
+          "include_gst": {
+            "title": "Include Gst",
+            "type": "boolean"
+          },
+          "is_expired": {
+            "title": "Is Expired",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuotationLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "quote_date": {
+            "format": "date",
+            "title": "Quote Date",
+            "type": "string"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "sales_order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seller_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller State Code"
+          },
+          "sgst_total": {
+            "title": "Sgst Total",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "sent",
+              "accepted",
+              "rejected",
+              "converted",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date",
+            "title": "Valid Until",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "quote_date",
+          "valid_until",
+          "include_gst",
+          "customer_id",
+          "customer_name",
+          "customer_snapshot",
+          "place_of_supply",
+          "seller_state_code",
+          "notes",
+          "terms",
+          "taxable_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "round_off",
+          "grand_total",
+          "lines",
+          "warnings",
+          "id",
+          "number",
+          "status",
+          "is_expired",
+          "sales_order",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "QuotationOut",
+        "type": "object"
+      },
+      "QuotationPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuotationRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "QuotationPage",
+        "type": "object"
+      },
+      "QuotationPreview": {
+        "properties": {
+          "cgst_total": {
+            "title": "Cgst Total",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Snapshot"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "igst_total": {
+            "title": "Igst Total",
+            "type": "string"
+          },
+          "include_gst": {
+            "title": "Include Gst",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuotationLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "quote_date": {
+            "format": "date",
+            "title": "Quote Date",
+            "type": "string"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "seller_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller State Code"
+          },
+          "sgst_total": {
+            "title": "Sgst Total",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "valid_until": {
+            "format": "date",
+            "title": "Valid Until",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "quote_date",
+          "valid_until",
+          "include_gst",
+          "customer_id",
+          "customer_name",
+          "customer_snapshot",
+          "place_of_supply",
+          "seller_state_code",
+          "notes",
+          "terms",
+          "taxable_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "round_off",
+          "grand_total",
+          "lines",
+          "warnings"
+        ],
+        "title": "QuotationPreview",
+        "type": "object"
+      },
+      "QuotationRow": {
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_expired": {
+            "title": "Is Expired",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "quote_date": {
+            "format": "date",
+            "title": "Quote Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "sent",
+              "accepted",
+              "rejected",
+              "converted",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "quote_date",
+          "valid_until",
+          "customer_id",
+          "customer_name",
+          "status",
+          "is_expired",
+          "grand_total"
+        ],
+        "title": "QuotationRow",
+        "type": "object"
       },
       "Ref": {
         "properties": {
@@ -11404,6 +12126,701 @@
         "summary": "Attach Invoice File",
         "tags": [
           "purchases"
+        ]
+      }
+    },
+    "/api/crm/quotations": {
+      "get": {
+        "operationId": "get_quotations_api_crm_quotations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "sent",
+                    "accepted",
+                    "rejected",
+                    "converted",
+                    "cancelled",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Quotations",
+        "tags": [
+          "quotations"
+        ]
+      },
+      "post": {
+        "operationId": "post_quotation_api_crm_quotations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Quotation",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/preview": {
+      "post": {
+        "description": "Price a document without saving it or taking a number.",
+        "operationId": "post_preview_api_crm_quotations_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Preview",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/{quotation_id}": {
+      "get": {
+        "operationId": "get_one_api_crm_quotations__quotation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "quotations"
+        ]
+      },
+      "put": {
+        "description": "Replace the whole document (draft or sent only).",
+        "operationId": "put_quotation_api_crm_quotations__quotation_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Put Quotation",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/{quotation_id}/accept": {
+      "post": {
+        "operationId": "post_accept_api_crm_quotations__quotation_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Accept",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/{quotation_id}/cancel": {
+      "post": {
+        "operationId": "post_cancel_api_crm_quotations__quotation_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Cancel",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/{quotation_id}/duplicate": {
+      "post": {
+        "operationId": "post_duplicate_api_crm_quotations__quotation_id__duplicate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Duplicate",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/{quotation_id}/reject": {
+      "post": {
+        "operationId": "post_reject_api_crm_quotations__quotation_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Reject",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
+    "/api/crm/quotations/{quotation_id}/send": {
+      "post": {
+        "operationId": "post_send_api_crm_quotations__quotation_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Send",
+        "tags": [
+          "quotations"
         ]
       }
     },

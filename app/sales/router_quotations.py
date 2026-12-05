@@ -1,0 +1,180 @@
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.auth.models import User
+from app.company.service import CompanyError
+from app.db import get_db
+from app.rbac.deps import require, require_any
+from app.sales import quotations as svc
+from app.sales.schemas import (
+    QuotationFilter,
+    QuotationIn,
+    QuotationOut,
+    QuotationPage,
+    QuotationPreview,
+)
+from app.sales.tax import TaxError
+
+router = APIRouter(prefix="/api/crm/quotations", tags=["quotations"])
+
+_ERRORS = {
+    404: {"description": "Quotation not found"},
+    409: {"description": "Quotation status doesn't allow this"},
+    422: {"description": "Invalid lines, expired quotation or company not set up"},
+}
+
+
+def _http(e: Exception) -> HTTPException:
+    if isinstance(e, svc.QuotationError) and e.loc is not None:
+        detail = [{"type": "value_error", "loc": e.loc, "msg": str(e)}]
+        return HTTPException(e.status_code, detail)
+    code = getattr(e, "status_code", 422)
+    return HTTPException(code, str(e))
+
+
+_Known = (svc.QuotationError, TaxError, CompanyError)
+
+Db = Annotated[Session, Depends(get_db)]
+
+
+def _out(db: Session, q) -> QuotationOut:
+    return QuotationOut.model_validate(svc.quotation_view(db, q))
+
+
+@router.get("", response_model=QuotationPage)
+def get_quotations(
+    _: Annotated[User, Depends(require("quotations.view"))],
+    db: Db,
+    status: QuotationFilter | None = None,
+    customer_id: uuid.UUID | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> QuotationPage:
+    items, total = svc.list_quotations(
+        db,
+        status=status,
+        customer_id=customer_id,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+        limit=limit,
+        offset=offset,
+    )
+    return QuotationPage.model_validate({"items": items, "total": total})
+
+
+@router.post("/preview", response_model=QuotationPreview, responses=_ERRORS)
+def post_preview(
+    body: QuotationIn,
+    _: Annotated[User, Depends(require_any("quotations.create", "quotations.edit"))],
+    db: Db,
+) -> QuotationPreview:
+    """Price a document without saving it or taking a number."""
+    try:
+        view = svc.preview(db, body)
+    except _Known as e:
+        db.rollback()
+        raise _http(e) from e
+    return QuotationPreview.model_validate(view)
+
+
+@router.post("", response_model=QuotationOut, status_code=201, responses=_ERRORS)
+def post_quotation(
+    body: QuotationIn,
+    user: Annotated[User, Depends(require("quotations.create"))],
+    db: Db,
+) -> QuotationOut:
+    try:
+        q = svc.create_quotation(db, user, body)
+        db.commit()
+    except _Known as e:
+        db.rollback()
+        raise _http(e) from e
+    return _out(db, q)
+
+
+@router.get("/{quotation_id}", response_model=QuotationOut, responses=_ERRORS)
+def get_one(
+    quotation_id: uuid.UUID,
+    _: Annotated[User, Depends(require("quotations.view"))],
+    db: Db,
+) -> QuotationOut:
+    try:
+        return _out(db, svc.get_quotation(db, quotation_id))
+    except svc.QuotationError as e:
+        raise _http(e) from e
+
+
+@router.put("/{quotation_id}", response_model=QuotationOut, responses=_ERRORS)
+def put_quotation(
+    quotation_id: uuid.UUID,
+    body: QuotationIn,
+    user: Annotated[User, Depends(require("quotations.edit"))],
+    db: Db,
+) -> QuotationOut:
+    """Replace the whole document (draft or sent only)."""
+    try:
+        q = svc.get_quotation(db, quotation_id, lock=True)
+        svc.update_quotation(db, user, q, body)
+        db.commit()
+    except _Known as e:
+        db.rollback()
+        raise _http(e) from e
+    return _out(db, q)
+
+
+def _action(name: svc.Action):
+    def endpoint(
+        quotation_id: uuid.UUID,
+        user: Annotated[User, Depends(require("quotations.edit"))],
+        db: Db,
+    ) -> QuotationOut:
+        try:
+            q = svc.get_quotation(db, quotation_id, lock=True)
+            svc.transition(db, user, q, name)
+            db.commit()
+        except _Known as e:
+            db.rollback()
+            raise _http(e) from e
+        return _out(db, q)
+
+    endpoint.__name__ = f"post_{name}"
+    return endpoint
+
+
+for _name in ("send", "accept", "reject", "cancel"):
+    router.add_api_route(
+        f"/{{quotation_id}}/{_name}",
+        _action(_name),  # type: ignore[arg-type]
+        methods=["POST"],
+        response_model=QuotationOut,
+        responses=_ERRORS,
+    )
+
+
+@router.post(
+    "/{quotation_id}/duplicate",
+    response_model=QuotationOut,
+    status_code=201,
+    responses=_ERRORS,
+)
+def post_duplicate(
+    quotation_id: uuid.UUID,
+    user: Annotated[User, Depends(require("quotations.create"))],
+    db: Db,
+) -> QuotationOut:
+    try:
+        src = svc.get_quotation(db, quotation_id)
+        q = svc.duplicate(db, user, src)
+        db.commit()
+    except _Known as e:
+        db.rollback()
+        raise _http(e) from e
+    return _out(db, q)

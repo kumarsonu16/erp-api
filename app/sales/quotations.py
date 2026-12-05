@@ -1,0 +1,603 @@
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Literal
+
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.audit.service import record
+from app.auth.models import User
+from app.common.time import today_ist
+from app.company.models import CompanyProfile
+from app.company.service import require_profile_ready
+from app.customers.models import Customer
+from app.inventory.models import Product, StockBalance
+from app.inventory.service import main_warehouse
+from app.masters.hsn import rate_on
+from app.masters.models import HsnCode
+from app.numbering.service import next_number
+from app.sales import tax
+from app.sales.models import Quotation, QuotationLine, SalesOrder
+from app.sales.schemas import QuotationIn, QuotationLineIn
+
+Action = Literal["send", "accept", "reject", "cancel"]
+EDITABLE = ("draft", "sent")
+_TRANSITIONS: dict[str, tuple[tuple[str, ...], str, str]] = {
+    # action: (allowed from, new status, past tense for the 409 copy)
+    "send": (("draft",), "sent", "sent"),
+    "accept": (("sent",), "accepted", "accepted"),
+    "reject": (("sent",), "rejected", "rejected"),
+    "cancel": (("draft", "sent", "accepted"), "cancelled", "cancelled"),
+}
+_NEEDS_VALID = ("send", "accept")
+
+
+class QuotationError(Exception):
+    """`loc` set -> a 422 tied to that body path; else a plain message."""
+
+    def __init__(
+        self, message: str, status_code: int, loc: list[str | int] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.loc = loc
+
+
+@dataclass
+class ResolvedLine:
+    product: Product
+    description: str
+    hsn_code: str | None
+    qty: Decimal
+    unit: str
+    unit_price: Decimal
+    discount_pct: Decimal
+    gst_rate: Decimal
+
+
+# --- shared with sales orders ----------------------------------------------
+
+
+def customer_name(c: Customer) -> str:
+    return c.company_name or c.contact_name or c.client_id
+
+
+def customer_snapshot(c: Customer, place_of_supply: str) -> dict[str, Any]:
+    return {
+        "customer_id": str(c.id),
+        "client_id": c.client_id,
+        "name": customer_name(c),
+        "gstin": c.gstin,
+        "gst_registration_type": c.gst_registration_type,
+        "billing_address": c.billing_address,
+        "shipping_address": c.shipping_address,
+        "place_of_supply": place_of_supply,
+    }
+
+
+def _whole(qty: Decimal) -> bool:
+    return qty == qty.to_integral_value()
+
+
+def resolve_lines(
+    db: Session,
+    data_lines: Sequence[Any],
+    existing_lines: Sequence[Any],
+    doc_date: date,
+) -> list[ResolvedLine]:
+    """Products, snapshots and GST rates for each incoming line.
+
+    A line keeps its stored rate and HSN when an existing line has the same
+    product; new lines (or a changed product) resolve the rate from the HSN
+    master on `doc_date`, falling back to the product's own rate.
+    """
+    ids = {ln.product_id for ln in data_lines}
+    products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+    spare: dict[uuid.UUID, list[Any]] = {}
+    for ex in existing_lines:
+        spare.setdefault(ex.product_id, []).append(ex)
+    out: list[ResolvedLine] = []
+    for i, ln in enumerate(data_lines):
+        loc: list[str | int] = ["body", "lines", i]
+        p = products.get(ln.product_id)
+        if p is None:
+            raise QuotationError("Product not found", 422, [*loc, "product_id"])
+        if p.tracking_type == "serialized" and not _whole(ln.qty):
+            raise QuotationError(
+                f"Quantity of {p.name} must be a whole number", 422, [*loc, "qty"]
+            )
+        prior = spare.get(p.id)
+        if prior:
+            old = prior.pop(0)
+            rate, hsn = old.gst_rate, old.hsn_code
+        else:
+            hsn = None
+            rate = p.gst_rate
+            if p.hsn_code_id is not None:
+                code = db.get(HsnCode, p.hsn_code_id)
+                hsn = code.code if code else None
+                hr = rate_on(db, p.hsn_code_id, doc_date)
+                if hr is not None:
+                    rate = hr.gst_rate
+        out.append(
+            ResolvedLine(
+                product=p,
+                description=ln.description or p.name,
+                hsn_code=hsn,
+                qty=ln.qty,
+                unit=p.unit,
+                unit_price=ln.unit_price,
+                discount_pct=ln.discount_pct,
+                gst_rate=rate,
+            )
+        )
+    return out
+
+
+def margin_pct(unit_price: Decimal, discount_pct: Decimal, cost: Decimal | None):
+    """(net - cost) / net x 100 to 2 dp; None when net is 0 or cost unknown."""
+    net = unit_price * (Decimal(100) - discount_pct) / 100
+    if cost is None or net == 0:
+        return None
+    return ((net - cost) / net * 100).quantize(Decimal("0.01"), ROUND_HALF_UP)
+
+
+def line_extras(
+    db: Session, lines: Sequence[Any]
+) -> tuple[dict[uuid.UUID, Decimal], dict[uuid.UUID, Product]]:
+    """Average cost (MAIN warehouse) and product rows for lines' products."""
+    ids = {ln.product_id for ln in lines}
+    if not ids:
+        return {}, {}
+    wh = main_warehouse(db)
+    costs = {
+        r.product_id: r.avg_cost
+        for r in db.scalars(
+            select(StockBalance).where(
+                StockBalance.warehouse_id == wh.id, StockBalance.product_id.in_(ids)
+            )
+        )
+    }
+    prods = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+    return costs, prods
+
+
+def line_views(db: Session, lines: Sequence[Any]) -> tuple[list[dict], list[dict]]:
+    """Detail rows (with cost/margin) and no-HSN warnings for stored lines."""
+    costs, prods = line_extras(db, lines)
+    rows, warnings = [], []
+    for ln in lines:
+        cost = costs.get(ln.product_id)
+        rows.append(
+            {
+                "id": ln.id,
+                "line_no": ln.line_no,
+                "product_id": ln.product_id,
+                "description": ln.description,
+                "hsn_code": ln.hsn_code,
+                "qty": ln.qty,
+                "unit": ln.unit,
+                "unit_price": ln.unit_price,
+                "discount_pct": ln.discount_pct,
+                "taxable_value": ln.taxable_value,
+                "gst_rate": ln.gst_rate,
+                "cgst": ln.cgst,
+                "sgst": ln.sgst,
+                "igst": ln.igst,
+                "line_total": ln.line_total,
+                "cost": cost,
+                "margin_pct": margin_pct(ln.unit_price, ln.discount_pct, cost),
+            }
+        )
+        p = prods.get(ln.product_id)
+        if p is not None and p.hsn_code_id is None:
+            warnings.append(
+                {
+                    "code": "no_hsn",
+                    "line_no": ln.line_no,
+                    "message": f"No HSN on {p.name}",
+                }
+            )
+    return rows, warnings
+
+
+# --- building a document ----------------------------------------------------
+
+
+@dataclass
+class _Built:
+    customer: Customer
+    place_of_supply: str
+    seller: CompanyProfile
+    resolved: list[ResolvedLine]
+    taxes: list[tax.LineTax]
+    totals: tax.Totals
+
+
+def _build(
+    db: Session, data: QuotationIn, existing: Sequence[Any], doc_date: date
+) -> _Built:
+    seller = require_profile_ready(db)
+    customer = db.get(Customer, data.customer_id)
+    if customer is None:
+        raise QuotationError("Customer not found", 422, ["body", "customer_id"])
+    pos = tax.place_of_supply_for(customer)
+    resolved = resolve_lines(db, data.lines, existing, doc_date)
+    taxes, totals = tax.compute(
+        [tax.LineIn(r.qty, r.unit_price, r.discount_pct, r.gst_rate) for r in resolved],
+        intra_state=pos == seller.state_code,
+        include_gst=data.include_gst,
+    )
+    return _Built(customer, pos, seller, resolved, taxes, totals)
+
+
+def _dates(
+    data: QuotationIn, seller: CompanyProfile, cur: Quotation | None = None
+) -> tuple[date, date]:
+    quote_date = data.quote_date or (cur.quote_date if cur else today_ist())
+    valid_until = data.valid_until or (
+        cur.valid_until
+        if cur
+        else quote_date + timedelta(days=seller.quotation_validity_days)
+    )
+    if valid_until < quote_date:
+        raise QuotationError(
+            "Valid until can't be before the quote date", 422, ["body", "valid_until"]
+        )
+    return quote_date, valid_until
+
+
+def _new_lines(b: _Built) -> list[QuotationLine]:
+    return [
+        QuotationLine(
+            line_no=i,
+            product_id=r.product.id,
+            description=r.description,
+            hsn_code=r.hsn_code,
+            qty=r.qty,
+            unit=r.unit,
+            unit_price=r.unit_price,
+            discount_pct=r.discount_pct,
+            taxable_value=t.taxable,
+            gst_rate=r.gst_rate,
+            cgst=t.cgst,
+            sgst=t.sgst,
+            igst=t.igst,
+            line_total=t.line_total,
+        )
+        for i, (r, t) in enumerate(zip(b.resolved, b.taxes, strict=True), start=1)
+    ]
+
+
+def _set_header(q: Quotation, data: QuotationIn, b: _Built) -> None:
+    q.customer_id = b.customer.id
+    q.customer_snapshot = customer_snapshot(b.customer, b.place_of_supply)
+    q.place_of_supply = b.place_of_supply
+    q.seller_state_code = b.seller.state_code
+    q.include_gst = data.include_gst
+    q.notes = data.notes or None
+    t = b.totals
+    q.taxable_total, q.cgst_total, q.sgst_total = (
+        t.taxable_total,
+        t.cgst_total,
+        t.sgst_total,
+    )
+    q.igst_total, q.round_off, q.grand_total = t.igst_total, t.round_off, t.grand_total
+
+
+def _audit_state(q: Quotation, lines: Sequence[QuotationLine]) -> dict[str, Any]:
+    return {
+        "number": q.number,
+        "status": q.status,
+        "customer_id": str(q.customer_id),
+        "quote_date": q.quote_date.isoformat(),
+        "valid_until": q.valid_until.isoformat(),
+        "include_gst": q.include_gst,
+        "grand_total": str(q.grand_total),
+        "lines": [
+            {
+                "line_no": ln.line_no,
+                "product_id": str(ln.product_id),
+                "qty": str(ln.qty),
+                "unit_price": str(ln.unit_price),
+                "discount_pct": str(ln.discount_pct),
+                "gst_rate": str(ln.gst_rate),
+            }
+            for ln in lines
+        ],
+    }
+
+
+def get_quotation(db: Session, qid: uuid.UUID, *, lock: bool = False) -> Quotation:
+    q = db.get(Quotation, qid, with_for_update=lock)
+    if q is None:
+        raise QuotationError("Quotation not found", 404)
+    return q
+
+
+def get_lines(db: Session, qid: uuid.UUID) -> list[QuotationLine]:
+    return list(
+        db.scalars(
+            select(QuotationLine)
+            .where(QuotationLine.quotation_id == qid)
+            .order_by(QuotationLine.line_no)
+        )
+    )
+
+
+def is_expired(q: Quotation) -> bool:
+    return q.status in EDITABLE and q.valid_until < today_ist()
+
+
+def _create(
+    db: Session,
+    actor: User,
+    data: QuotationIn,
+    existing: Sequence[Any],
+    action: str,
+    extra: dict[str, Any] | None = None,
+) -> Quotation:
+    seller = require_profile_ready(db)
+    quote_date, valid_until = _dates(data, seller)
+    b = _build(db, data, existing, quote_date)
+    try:
+        with db.begin_nested():
+            q = Quotation(
+                number=next_number(db, "quotation", quote_date),
+                status="draft",
+                quote_date=quote_date,
+                valid_until=valid_until,
+                terms=(seller.quotation_terms if data.terms is None else data.terms)
+                or None,
+                created_by=actor.id,
+            )
+            _set_header(q, data, b)
+            db.add(q)
+            db.flush()
+            lines = _new_lines(b)
+            for ln in lines:
+                ln.quotation_id = q.id
+            db.add_all(lines)
+            db.flush()
+    except IntegrityError as e:
+        raise QuotationError("Could not save the quotation; please retry", 409) from e
+    record(
+        db,
+        actor=actor,
+        action=action,
+        entity_type="quotation",
+        entity_id=q.id,
+        after={**_audit_state(q, lines), **(extra or {})},
+    )
+    return q
+
+
+def create_quotation(db: Session, actor: User, data: QuotationIn) -> Quotation:
+    return _create(db, actor, data, [], "quotation.created")
+
+
+def update_quotation(
+    db: Session, actor: User, q: Quotation, data: QuotationIn
+) -> Quotation:
+    if q.status not in EDITABLE:
+        raise QuotationError(f"Quotation is {q.status} and can't be edited", 409)
+    old_lines = get_lines(db, q.id)
+    before = _audit_state(q, old_lines)
+    seller = require_profile_ready(db)
+    quote_date, valid_until = _dates(data, seller, q)
+    b = _build(db, data, old_lines, quote_date)
+    db.execute(delete(QuotationLine).where(QuotationLine.quotation_id == q.id))
+    db.flush()
+    q.quote_date, q.valid_until = quote_date, valid_until
+    if data.terms is not None:
+        q.terms = data.terms or None
+    _set_header(q, data, b)
+    lines = _new_lines(b)
+    for ln in lines:
+        ln.quotation_id = q.id
+    db.add_all(lines)
+    db.flush()
+    record(
+        db,
+        actor=actor,
+        action="quotation.updated",
+        entity_type="quotation",
+        entity_id=q.id,
+        before=before,
+        after=_audit_state(q, lines),
+    )
+    return q
+
+
+@dataclass
+class SimpleLine:
+    product_id: uuid.UUID
+    gst_rate: Decimal
+    hsn_code: str | None
+
+
+def transition(db: Session, actor: User, q: Quotation, action: Action) -> Quotation:
+    allowed, new, past = _TRANSITIONS[action]
+    if q.status not in allowed:
+        raise QuotationError(f"Quotation is {q.status} and can't be {past}", 409)
+    if action in _NEEDS_VALID and is_expired(q):
+        raise QuotationError(
+            f"Quotation expired on {q.valid_until:%d-%m-%Y}; extend Valid until first",
+            422,
+        )
+    old = q.status
+    q.status = new
+    db.flush()
+    record(
+        db,
+        actor=actor,
+        action=f"quotation.{past}",
+        entity_type="quotation",
+        entity_id=q.id,
+        before={"status": old},
+        after={"status": new, "number": q.number},
+    )
+    return q
+
+
+def duplicate(db: Session, actor: User, q: Quotation) -> Quotation:
+    """New draft, today's date, same customer and lines copied as-is."""
+    src = get_lines(db, q.id)
+    data = QuotationIn(
+        customer_id=q.customer_id,
+        include_gst=q.include_gst,
+        notes=q.notes,
+        terms=q.terms,
+        lines=[
+            QuotationLineIn(
+                product_id=ln.product_id,
+                description=ln.description,
+                qty=ln.qty,
+                unit_price=ln.unit_price,
+                discount_pct=ln.discount_pct,
+            )
+            for ln in src
+        ],
+    )
+    return _create(
+        db,
+        actor,
+        data,
+        [SimpleLine(ln.product_id, ln.gst_rate, ln.hsn_code) for ln in src],
+        "quotation.duplicated",
+        {"source_id": str(q.id), "source_number": q.number},
+    )
+
+
+# --- views ------------------------------------------------------------------
+
+
+def _view(db: Session, q: Quotation, lines: Sequence[Any]) -> dict[str, Any]:
+    rows, warnings = line_views(db, lines)
+    snap = q.customer_snapshot or {}
+    return {
+        "quote_date": q.quote_date,
+        "valid_until": q.valid_until,
+        "include_gst": q.include_gst,
+        "customer_id": q.customer_id,
+        "customer_name": snap.get("name", ""),
+        "customer_snapshot": q.customer_snapshot,
+        "place_of_supply": q.place_of_supply,
+        "seller_state_code": q.seller_state_code,
+        "notes": q.notes,
+        "terms": q.terms,
+        "taxable_total": q.taxable_total,
+        "cgst_total": q.cgst_total,
+        "sgst_total": q.sgst_total,
+        "igst_total": q.igst_total,
+        "round_off": q.round_off,
+        "grand_total": q.grand_total,
+        "lines": rows,
+        "warnings": warnings,
+    }
+
+
+def quotation_view(db: Session, q: Quotation) -> dict[str, Any]:
+    order = None
+    if q.sales_order_id is not None:
+        so = db.get(SalesOrder, q.sales_order_id)
+        if so is not None:
+            order = {"id": so.id, "number": so.number}
+    return {
+        **_view(db, q, get_lines(db, q.id)),
+        "id": q.id,
+        "number": q.number,
+        "status": q.status,
+        "is_expired": is_expired(q),
+        "sales_order": order,
+        "created_by": q.created_by,
+        "created_at": q.created_at,
+        "updated_at": q.updated_at,
+    }
+
+
+def preview(db: Session, data: QuotationIn) -> dict[str, Any]:
+    """Priced document without saving or taking a number."""
+    seller = require_profile_ready(db)
+    quote_date, valid_until = _dates(data, seller)
+    b = _build(db, data, [], quote_date)
+    q = Quotation(
+        quote_date=quote_date,
+        valid_until=valid_until,
+        terms=(seller.quotation_terms if data.terms is None else data.terms) or None,
+    )
+    _set_header(q, data, b)
+    lines = _new_lines(b)
+    for i, ln in enumerate(lines, start=1):
+        ln.line_no = i
+    return _view(db, q, lines)
+
+
+# --- list -------------------------------------------------------------------
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def list_quotations(
+    db: Session,
+    *,
+    status: str | None,
+    customer_id: uuid.UUID | None,
+    q: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    limit: int,
+    offset: int,
+) -> tuple[list[dict[str, Any]], int]:
+    name = Quotation.customer_snapshot["name"].astext
+    conds = []
+    if status == "expired":
+        conds += [
+            Quotation.status.in_(EDITABLE),
+            Quotation.valid_until < today_ist(),
+        ]
+    elif status is not None:
+        conds.append(Quotation.status == status)
+    if customer_id is not None:
+        conds.append(Quotation.customer_id == customer_id)
+    term = (q or "").strip()
+    if term:
+        pat = f"%{_escape_like(term)}%"
+        conds.append(
+            or_(
+                Quotation.number.ilike(pat, escape="\\"),
+                name.ilike(pat, escape="\\"),
+            )
+        )
+    if date_from is not None:
+        conds.append(Quotation.quote_date >= date_from)
+    if date_to is not None:
+        conds.append(Quotation.quote_date <= date_to)
+    total = db.scalar(select(func.count()).select_from(Quotation).where(*conds)) or 0
+    rows = db.scalars(
+        select(Quotation)
+        .where(*conds)
+        .order_by(Quotation.quote_date.desc(), Quotation.number.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [
+        {
+            "id": r.id,
+            "number": r.number,
+            "quote_date": r.quote_date,
+            "valid_until": r.valid_until,
+            "customer_id": r.customer_id,
+            "customer_name": (r.customer_snapshot or {}).get("name", ""),
+            "status": r.status,
+            "is_expired": is_expired(r),
+            "grand_total": r.grand_total,
+        }
+        for r in rows
+    ], total

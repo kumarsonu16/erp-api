@@ -94,7 +94,7 @@ class Quotation(UUIDPk, Timestamps, _Totals, Base):
     include_gst: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
-    customer_id: Mapped[uuid.UUID] = _fk("customers.id")
+    customer_id: Mapped[uuid.UUID] = _fk("customers.id", index=True)
     customer_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     place_of_supply: Mapped[str | None] = mapped_column(String(2))
     seller_state_code: Mapped[str | None] = mapped_column(String(2))
@@ -117,8 +117,10 @@ class QuotationLine(UUIDPk, _Line, Base):
         ),
     )
 
-    quotation_id: Mapped[uuid.UUID] = _fk("quotations.id", ondelete="CASCADE")
-    product_id: Mapped[uuid.UUID] = _fk("products.id")
+    quotation_id: Mapped[uuid.UUID] = _fk(
+        "quotations.id", index=True, ondelete="CASCADE"
+    )
+    product_id: Mapped[uuid.UUID] = _fk("products.id", index=True)
 
 
 class SalesOrder(UUIDPk, Timestamps, _Totals, Base):
@@ -138,7 +140,7 @@ class SalesOrder(UUIDPk, Timestamps, _Totals, Base):
         String(20), default="draft", server_default="draft", nullable=False
     )
     order_date: Mapped[date] = mapped_column(Date, nullable=False)
-    customer_id: Mapped[uuid.UUID] = _fk("customers.id")
+    customer_id: Mapped[uuid.UUID] = _fk("customers.id", index=True)
     customer_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     place_of_supply: Mapped[str | None] = mapped_column(String(2))
     seller_state_code: Mapped[str | None] = mapped_column(String(2))
@@ -169,8 +171,10 @@ class SalesOrderLine(UUIDPk, _Line, Base):
         ),
     )
 
-    sales_order_id: Mapped[uuid.UUID] = _fk("sales_orders.id", ondelete="CASCADE")
-    product_id: Mapped[uuid.UUID] = _fk("products.id")
+    sales_order_id: Mapped[uuid.UUID] = _fk(
+        "sales_orders.id", index=True, ondelete="CASCADE"
+    )
+    product_id: Mapped[uuid.UUID] = _fk("products.id", index=True)
     reserved_qty: Mapped[Decimal] = mapped_column(
         Numeric(14, 3), nullable=False, default=Decimal(0), server_default="0"
     )

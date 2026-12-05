@@ -40,6 +40,22 @@ class CompanyIn(BaseModel):
         return v
 
 
-class CompanyOut(CompanyIn):
+class CompanyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
+    legal_name: str | None
+    trade_name: str | None
+    gstin: str | None
+    state_code: str | None
+    address_line1: str | None
+    address_line2: str | None
+    city: str | None
+    pin: str | None
+    state: str | None
+    phone: str | None
+    email: str | None
+    logo_file_id: uuid.UUID | None
+    quotation_terms: str | None
+    quotation_validity_days: int
     updated_at: datetime
