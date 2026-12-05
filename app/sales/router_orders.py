@@ -33,6 +33,14 @@ _ERRORS = {
 
 Db = Annotated[Session, Depends(get_db)]
 
+_PDF_RESPONSES = {
+    200: {"content": {"application/pdf": {}}},
+    401: {"description": "Not signed in"},
+    403: {"description": "Missing permission"},
+    404: {"description": "Sales order not found"},
+    503: {"description": "PDF engine is not available on this server"},
+}
+
 
 def _out(db: Session, o) -> SalesOrderOut:
     return SalesOrderOut.model_validate(svc.order_view(db, o))
@@ -110,7 +118,7 @@ def get_one(
 
 @router.get(
     "/{order_id}/pdf",
-    responses={**_ERRORS, 200: {"content": {"application/pdf": {}}}},
+    responses=_PDF_RESPONSES,
     response_class=Response,
 )
 def get_pdf(
@@ -124,8 +132,12 @@ def get_pdf(
     except svc.OrderError as e:
         raise http_error(e) from e
     name = pdf_svc.filename(o.number)
+    try:
+        body = pdf_svc.render_order_pdf(db, o)
+    except pdf_svc.PdfEngineUnavailable as e:
+        raise HTTPException(503, "PDF engine is not available on this server") from e
     return Response(
-        pdf_svc.render_order_pdf(db, o),
+        body,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

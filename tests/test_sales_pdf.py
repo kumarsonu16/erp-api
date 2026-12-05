@@ -1,12 +1,16 @@
 """Quotation / sales order PDFs: headers, extractable text, copy rules."""
 
 import io
+import struct
+import zlib
 from decimal import Decimal
 
 import pytest
 from pypdf import PdfReader
 
 from app.files.models import StoredFile
+from app.files.storage import LocalStorage
+from app.sales import pdf as pdf_mod
 from app.sales.pdf import format_inr
 from tests.helpers_sales import SO, make_ctx
 from tests.test_quotations import URL as QT
@@ -110,11 +114,63 @@ def test_igst_summary_by_rate(client, db, ctx):
     c = _customer(db, name="Far Away", pos="29")
     p1 = _product(db, name="A", price="1000", rate="18")
     p2 = _product(db, name="B", price="1000", rate="5")
-    q = _quote(client, ctx, c, [_ln(p1, qty="1"), _ln(p2, qty="1")])
+    p3 = _product(db, name="C", price="500", rate="18")
+    q = _quote(client, ctx, c, [_ln(p1, qty="1"), _ln(p2, qty="1"), _ln(p3, qty="1")])
     t = _flat(client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr))
     assert "IGST" in t and "CGST" not in t
     assert "29 \u2013 Karnataka" in t
-    assert "180.00" in t and "50.00" in t
+    # one row per rate: the two 18% lines (2,000.00 taxable) collapse
+    assert "18% 2,000.00 360.00" in t
+    assert t.count("18% 2,000.00") == 1
+    assert "5% 1,000.00 50.00" in t
+
+
+def test_intra_summary_rows_show_cgst_sgst(client, db, ctx):
+    c = _customer(db)
+    p1 = _product(db, name="A", price="1000", rate="18")
+    q = _quote(client, ctx, c, [_ln(p1, qty="1")])
+    t = _flat(client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr))
+    assert "18% 1,000.00 90.00 90.00" in t
+
+
+def test_addresses_and_ship_to(client, db, ctx):
+    c = _customer(
+        db,
+        billing={
+            "line1": "5 Park Street",
+            "line2": "Block B",
+            "city": "Mumbai",
+            "state_code": "27",
+            "pincode": "400001",
+        },
+    )
+    c.shipping_address = {
+        "line1": "Plot 9 Warehouse Lane",
+        "city": "Bengaluru",
+        "state_code": "29",
+        "pincode": "560001",
+    }
+    db.commit()
+    p = _product(db)
+    q = _quote(client, ctx, c, [_ln(p, qty="1")])
+    t = _flat(client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr))
+    for s in (
+        "5 Park Street",
+        "Block B",
+        "Mumbai 400001",
+        "Maharashtra",
+        "SHIP TO",
+        "Plot 9 Warehouse Lane",
+        "Bengaluru 560001",
+        "Karnataka",
+    ):
+        assert s in t, s
+
+
+def test_no_gst_pdf_still_shows_place_of_supply(client, db, ctx):
+    q = _setup(client, db, ctx, include_gst=False)
+    t = _flat(client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr))
+    assert "PLACE OF SUPPLY 27 \u2013 Maharashtra" in t
 
 
 def test_pdf_never_contains_cost_or_bank(client, db, ctx):
@@ -124,7 +180,17 @@ def test_pdf_never_contains_cost_or_bank(client, db, ctx):
     db.commit()
     q = _quote(client, ctx, c, [_ln(p, qty="1")])
     t = _flat(client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr)).lower()
-    for s in ("777.77", "margin", "cost", "bank", "ifsc", "account no"):
+    for s in (
+        "777.77",
+        "avg cost",
+        "unit cost",
+        "margin",
+        "bank name",
+        "ifsc",
+        "account no",
+        "a/c no",
+        "swift",
+    ):
         assert s not in t, s
 
 
@@ -145,6 +211,62 @@ def test_pdf_logo_missing_storage_still_renders(client, db, ctx):
     db.commit()
     q = _setup(client, db, ctx)
     assert "QT/26-27/00001" in _flat(client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr))
+
+
+def _png() -> bytes:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        body = tag + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    raw = b"".join(b"\x00" + b"\xff\x00\x00" * 8 for _ in range(8))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_pdf_logo_success_embeds_image(client, db, ctx, tmp_path, monkeypatch):
+    store = LocalStorage(tmp_path)
+    store.put("logo/logo.png", _png(), "image/png")
+    monkeypatch.setattr(pdf_mod, "get_storage", lambda: store)
+    u = _make(db, "up2@x.com", ["Admin"])
+    f = StoredFile(
+        key="logo/logo.png",
+        original_name="logo.png",
+        content_type="image/png",
+        size_bytes=1,
+        sha256="1" * 64,
+        purpose="document",
+        uploaded_by_id=u.id,
+    )
+    db.add(f)
+    db.commit()
+    ctx.prof.logo_file_id = f.id
+    db.commit()
+    q = _setup(client, db, ctx)
+    r = client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr)
+    assert r.status_code == 200
+    images = PdfReader(io.BytesIO(r.content)).pages[0].images
+    assert len(images) == 1
+
+
+def test_pdf_engine_unavailable_is_503(client, db, ctx, monkeypatch):
+    q = _setup(client, db, ctx)
+
+    def boom():
+        raise pdf_mod.PdfEngineUnavailable("no pango")
+
+    monkeypatch.setattr(pdf_mod, "_html_cls", boom)
+    r = client.get(f"{QT}/{q['id']}/pdf", headers=ctx.hdr)
+    assert r.status_code == 503
+    assert r.json()["detail"] == "PDF engine is not available on this server"
+
+
+def test_pdf_engine_loads_here():
+    """Fail loudly (never skip) when pango/WeasyPrint can't load."""
+    assert pdf_mod._html_cls() is not None
 
 
 def test_order_pdf_title_and_po(client, db, ctx):

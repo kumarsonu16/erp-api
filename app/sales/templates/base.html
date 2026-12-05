@@ -38,7 +38,7 @@
     <div class="label">Ship to</div>
     {% for l in customer.shipping %}<div>{{ l }}</div>{% endfor %}
     {% endif %}
-    {% if show_gst %}<div class="label" style="margin-top:4px">Place of supply</div>
+    {% if place_of_supply %}<div class="label" style="margin-top:4px">Place of supply</div>
     <div>{{ place_of_supply }}</div>{% endif %}
   </td>
 </tr></table>

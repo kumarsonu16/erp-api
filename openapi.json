@@ -13906,14 +13906,27 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
           "404": {
             "description": "Quotation not found"
           },
-          "409": {
-            "description": "Quotation status doesn't allow this"
-          },
           "422": {
-            "description": "Invalid lines, expired quotation or company not set up"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
           }
         },
         "summary": "Get Pdf",
@@ -15003,17 +15016,27 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "Not signed in"
+          },
           "403": {
             "description": "Missing permission"
           },
           "404": {
             "description": "Sales order not found"
           },
-          "409": {
-            "description": "Order status doesn't allow this"
-          },
           "422": {
-            "description": "Invalid lines, inactive product or company not set up"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
           }
         },
         "summary": "Get Pdf",

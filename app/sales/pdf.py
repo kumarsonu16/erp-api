@@ -6,9 +6,12 @@
 
 import base64
 import logging
+import os
+import sys
 from collections import defaultdict
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +19,6 @@ from jinja2 import Environment, FileSystemLoader
 from markupsafe import Markup
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from weasyprint import HTML
 
 from app.company.models import CompanyProfile
 from app.company.service import get_profile
@@ -161,10 +163,33 @@ def _context(
     }
 
 
+class PdfEngineUnavailable(Exception):
+    """WeasyPrint (or its pango libraries) can't be loaded on this server."""
+
+
+@lru_cache(maxsize=1)
+def _html_cls() -> Any:
+    """Import WeasyPrint lazily: it needs pango at import time, which must
+    not break the rest of the app (or the test suite) when missing."""
+    brew = "/opt/homebrew/lib"
+    if (
+        sys.platform == "darwin"
+        and not os.environ.get("DYLD_FALLBACK_LIBRARY_PATH")
+        and os.path.isdir(brew)
+    ):
+        os.environ["DYLD_FALLBACK_LIBRARY_PATH"] = brew
+    try:
+        from weasyprint import HTML
+    except (OSError, ImportError) as e:
+        log.error("PDF engine unavailable: %s", e)
+        raise PdfEngineUnavailable(str(e)) from e
+    return HTML
+
+
 def _render(template: str, ctx: dict[str, Any]) -> bytes:
     css = Markup((_TEMPLATES / "styles.css").read_text())
     html = _env.get_template(template).render(css=css, **ctx)
-    return HTML(string=html, base_url=None).write_pdf()
+    return _html_cls()(string=html, base_url=None).write_pdf()
 
 
 def render_quotation_pdf(db: Session, q: Quotation) -> bytes:

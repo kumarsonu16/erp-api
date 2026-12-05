@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
@@ -32,6 +32,14 @@ _ERRORS = {
 
 
 Db = Annotated[Session, Depends(get_db)]
+
+_PDF_RESPONSES = {
+    200: {"content": {"application/pdf": {}}},
+    401: {"description": "Not signed in"},
+    403: {"description": "Missing permission"},
+    404: {"description": "Quotation not found"},
+    503: {"description": "PDF engine is not available on this server"},
+}
 
 
 def _out(db: Session, q) -> QuotationOut:
@@ -107,7 +115,7 @@ def get_one(
 
 @router.get(
     "/{quotation_id}/pdf",
-    responses={**_ERRORS, 200: {"content": {"application/pdf": {}}}},
+    responses=_PDF_RESPONSES,
     response_class=Response,
 )
 def get_pdf(
@@ -121,8 +129,12 @@ def get_pdf(
     except svc.QuotationError as e:
         raise http_error(e) from e
     name = pdf_svc.filename(q.number)
+    try:
+        body = pdf_svc.render_quotation_pdf(db, q)
+    except pdf_svc.PdfEngineUnavailable as e:
+        raise HTTPException(503, "PDF engine is not available on this server") from e
     return Response(
-        pdf_svc.render_quotation_pdf(db, q),
+        body,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
