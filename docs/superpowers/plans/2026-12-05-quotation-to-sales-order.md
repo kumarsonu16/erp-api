@@ -141,6 +141,27 @@
 
 ---
 
-## Execution notes
+## Execution notes (2026-12-05)
+- Built task by task with a review after each, then a whole-branch review and one fix wave. erp-api `b94b61c..8c1377a`, erp-crm `0f26f66..39887c1`. Final: API 791 passed / 1 skipped, ruff clean; CRM 431 passed, build OK, lint at the 8-warning baseline.
+- Migrations: 0019 (company profile row, `products.selling_price`, quotations, sales orders, `stock_reservations`; downgrade refuses once any quote/order exists) and 0020 (index on `stock_reservations.order_line_id`). Dev DB migrated to 0020 after a rehearsal on a copy.
+- Owner decisions during design: GST optional per quotation (orders always include GST, added on top at convert); no bank details this round (they come with the proforma / tax invoice); permissions decide who sees what (cost/margin shown to anyone who can view the document; never on PDFs); short orders reserve what is available and show the shortfall; next round is the GST tax invoice.
+- Decisions made during the build:
+  - Quote/order numbers on first save; no deletes; Expired is computed (draft/sent past valid until) and blocks send/accept/convert until extended.
+  - GST rate frozen per line; re-resolved only for new lines / changed product; duplicate re-resolves rates on the new date but keeps prices.
+  - Preview takes the document id and uses stored lines; for an accepted quote it pins the stored place of supply (matches convert), otherwise re-reads the customer (matches save).
+  - Lines carry an optional `id`; the server matches by id first, then by product (first come first served).
+  - Reservations: lock order row → balances sorted by product id; every change logged in `stock_reservations`; never touches the stock ledger; `remove_stock` refuses to eat into reserved stock (`on_hand − qty − damaged < reserved`) with a 409 in purchase and opening stock cancel. Inactive products refused as new lines on confirmed orders and skipped by Reserve available.
+  - Notes/terms: omitted keeps (PUT) or uses the company default terms (create); explicit empty clears.
+  - PDFs: WeasyPrint loaded lazily (macOS finds Homebrew pango automatically; 503 if the engine is missing); banners DRAFT / CANCELLED / REJECTED / EXPIRED; CI and Docker install pango.
+  - Logo has its own endpoints guarded by `settings.edit`; it can only be a PNG/JPEG file and is only served if it is one.
+- Manual check on copies of the dev DB (no QT/SO numbers used in dev): profile-required 422; GST intra-state and no-GST inter-state figures checked by hand (₹2,243.00 / ₹1,000.00); PDFs; send/accept/convert once; confirm 4 with 1 on hand → 1 reserved, 3 short; opening stock +5 → Reserve available fills it; opening stock cancel blocked while reserved; cancel order needs a reason and releases everything.
 
 ## Follow-ups
+- Fill in the real Company profile (Settings → Company profile) before creating the first quotation — the dev DB has an empty profile.
+- Replaced/removed logo files stay in storage (no cleanup).
+- A line id sent with a changed product becomes a new line (not a 422); a new line of a removed product can inherit that stored line by product match.
+- Skipped inactive lines on Reserve available give no signal on the order.
+- `ReservedStockConflict` message ignores the damaged share (damaged is always 0 today).
+- Quotation list customer filter shows "Selected customer" after reload; Send/Accept stay enabled on expired quotes (API 422 shown).
+- Client-side max lengths on the company profile; a few untested CRM paths (logo upload UI, 422 display).
+- A Sales Executive can create draft orders but confirming needs `sales.edit` (grant it in Roles & Permissions if wanted).
