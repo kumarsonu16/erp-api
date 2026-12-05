@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Tracking = Literal["quantity", "serialized"]
 WarrantyMonths = Annotated[int, Field(ge=0, le=120)]
+Price = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
 GstRate = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
 
 
@@ -46,6 +47,7 @@ class ProductDetail(BaseModel):
     status: str
     tracking_type: str
     warranty_months: int | None
+    selling_price: Decimal | None
     serials_pending: int
     serial_count: int
     on_hand: Decimal
@@ -68,6 +70,7 @@ class ProductUpdate(BaseModel):
     status: Literal["active", "inactive"] | None = None
     tracking_type: Tracking | None = None
     warranty_months: WarrantyMonths | None = None
+    selling_price: Price | None = None
 
 
 class ProductCreate(BaseModel):
@@ -83,3 +86,4 @@ class ProductCreate(BaseModel):
     subcategory_id: uuid.UUID | None = None
     tracking_type: Tracking = "quantity"
     warranty_months: WarrantyMonths | None = None
+    selling_price: Price | None = None

@@ -6,6 +6,7 @@ Later tasks append `from app.<module> import models  # noqa: F401` lines here.
 from app.accounting import models as accounting_models  # noqa: F401
 from app.audit import models as audit_models  # noqa: F401
 from app.auth import models as auth_models  # noqa: F401
+from app.company import models as company_models  # noqa: F401
 from app.customers import models as customers_models  # noqa: F401
 from app.files import models as files_models  # noqa: F401
 from app.inventory import models as inventory_models  # noqa: F401
@@ -15,5 +16,6 @@ from app.numbering import models as numbering_models  # noqa: F401
 from app.opening_stock import models as opening_stock_models  # noqa: F401
 from app.purchases import models as purchases_models  # noqa: F401
 from app.rbac import models as rbac_models  # noqa: F401
+from app.sales import models as sales_models  # noqa: F401
 from app.serials import models as serials_models  # noqa: F401
 from app.vendors import models as vendors_models  # noqa: F401

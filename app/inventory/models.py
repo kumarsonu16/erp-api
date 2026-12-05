@@ -35,6 +35,10 @@ class Product(UUIDPk, Timestamps, Base):
             name="ck_products_tracking_type",
         ),
         CheckConstraint(
+            "selling_price IS NULL OR selling_price >= 0",
+            name="ck_products_selling_price",
+        ),
+        CheckConstraint(
             "warranty_months IS NULL OR (warranty_months BETWEEN 0 AND 120)",
             name="ck_products_warranty_months",
         ),
@@ -62,6 +66,7 @@ class Product(UUIDPk, Timestamps, Base):
         String(20), default="quantity", server_default="quantity", nullable=False
     )
     warranty_months: Mapped[int | None] = mapped_column(Integer)
+    selling_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active", nullable=False
     )

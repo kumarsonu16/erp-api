@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.accounting.router import router as accounting_router
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
+from app.company.router import router as company_router
 from app.config import get_settings
 from app.customers.router import gstin_router
 from app.customers.router import meta_router as crm_meta_router
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     app.include_router(serials_router)
     app.include_router(opening_stock_router)
     app.include_router(customers_router)
+    app.include_router(company_router)
     app.include_router(brands_router)
     app.include_router(categories_router)
     app.include_router(hsn_router)

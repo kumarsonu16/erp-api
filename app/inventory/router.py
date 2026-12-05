@@ -46,6 +46,7 @@ class StockRow(BaseModel):
     part_code: str | None
     on_hand: Decimal
     avg_cost: Decimal
+    selling_price: Decimal | None
     last_vendor_name: str | None
     brand_name: str | None
     category_name: str | None
@@ -93,6 +94,7 @@ def list_stock(
             Brand.name,
             Category.name,
             Product.tracking_type,
+            Product.selling_price,
         )
         .outerjoin(totals, totals.c.product_id == Product.id)
         .outerjoin(Brand, Brand.id == Product.brand_id)
@@ -115,6 +117,7 @@ def list_stock(
             brand_name=r[7],
             category_name=r[8],
             tracking_type=r[9],
+            selling_price=r[10],
             serials_pending=pending[r[0]],
         )
         for r in rows
@@ -229,6 +232,7 @@ def _detail(db: Session, p: Product) -> ProductDetail:
         status=p.status,
         tracking_type=p.tracking_type,
         warranty_months=p.warranty_months,
+        selling_price=p.selling_price,
         serials_pending=product_serials_pending(db, p.id),
         serial_count=db.scalar(
             select(func.count())
