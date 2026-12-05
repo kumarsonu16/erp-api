@@ -1,0 +1,156 @@
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy.orm import Session
+
+from app.auth.models import User
+from app.db import get_db
+from app.invoices import service as svc
+from app.invoices.schemas import (
+    InvoiceIn,
+    InvoiceOut,
+    InvoicePage,
+    InvoicePreview,
+    InvoicePreviewIn,
+    InvoiceStatus,
+)
+from app.rbac.deps import require
+from app.sales import orders as osvc
+from app.sales.http import KNOWN_ERRORS, http_error
+
+router = APIRouter(prefix="/api/crm", tags=["sales-invoices"])
+
+_ERRORS = {
+    403: {"description": "Missing permission"},
+    404: {"description": "Invoice or order not found"},
+    409: {"description": "Order or invoice status doesn't allow this"},
+    422: {"description": "Invalid lines, quantities or serials"},
+}
+
+Db = Annotated[Session, Depends(get_db)]
+
+
+def _out(db: Session, inv) -> InvoiceOut:
+    return InvoiceOut.model_validate(svc.invoice_view(db, inv))
+
+
+@router.post(
+    "/sales-orders/{order_id}/invoices",
+    response_model=InvoiceOut,
+    status_code=201,
+    responses=_ERRORS,
+)
+def post_draft(
+    order_id: uuid.UUID,
+    body: InvoiceIn,
+    user: Annotated[User, Depends(require("invoices.create"))],
+    db: Db,
+) -> InvoiceOut:
+    """Draft invoice for part or all of what's left on an open order."""
+    try:
+        o = osvc.get_order(db, order_id, lock=True)
+        inv = svc.create_draft(db, user, o, body)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return _out(db, inv)
+
+
+@router.get("/sales-invoices", response_model=InvoicePage)
+def get_invoices(
+    _: Annotated[User, Depends(require("invoices.view"))],
+    db: Db,
+    status: InvoiceStatus | None = None,
+    customer_id: uuid.UUID | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> InvoicePage:
+    """`q` matches invoice number, customer name and order number."""
+    items, total = svc.list_invoices(
+        db,
+        status=status,
+        customer_id=customer_id,
+        date_from=date_from,
+        date_to=date_to,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return InvoicePage.model_validate({"items": items, "total": total})
+
+
+@router.post(
+    "/sales-invoices/preview", response_model=InvoicePreview, responses=_ERRORS
+)
+def post_preview(
+    body: InvoicePreviewIn,
+    _: Annotated[User, Depends(require("invoices.create"))],
+    db: Db,
+) -> InvoicePreview:
+    """Price a draft without saving it."""
+    try:
+        view = svc.preview(db, body.sales_order_id, body)
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return InvoicePreview.model_validate(view)
+
+
+@router.get(
+    "/sales-invoices/{invoice_id}", response_model=InvoiceOut, responses=_ERRORS
+)
+def get_one(
+    invoice_id: uuid.UUID,
+    _: Annotated[User, Depends(require("invoices.view"))],
+    db: Db,
+) -> InvoiceOut:
+    try:
+        return _out(db, svc.get_invoice(db, invoice_id))
+    except KNOWN_ERRORS as e:
+        raise http_error(e) from e
+
+
+@router.put(
+    "/sales-invoices/{invoice_id}", response_model=InvoiceOut, responses=_ERRORS
+)
+def put_draft(
+    invoice_id: uuid.UUID,
+    body: InvoiceIn,
+    user: Annotated[User, Depends(require("invoices.create"))],
+    db: Db,
+) -> InvoiceOut:
+    """Replace a draft's lines and header."""
+    try:
+        inv = svc.get_invoice(db, invoice_id)
+        o = osvc.get_order(db, inv.sales_order_id, lock=True)  # order, then invoice
+        inv = svc.get_invoice(db, invoice_id, lock=True)
+        inv = svc.update_draft(db, user, o, inv, body)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return _out(db, inv)
+
+
+@router.delete("/sales-invoices/{invoice_id}", status_code=204, responses=_ERRORS)
+def delete_draft(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("invoices.create"))],
+    db: Db,
+) -> Response:
+    try:
+        inv = svc.get_invoice(db, invoice_id)
+        osvc.get_order(db, inv.sales_order_id, lock=True)
+        inv = svc.get_invoice(db, invoice_id, lock=True)
+        svc.delete_draft(db, user, inv)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return Response(status_code=204)

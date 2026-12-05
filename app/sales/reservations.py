@@ -31,6 +31,17 @@ def available(bal: StockBalance) -> Decimal:
     return bal.on_hand - bal.reserved - bal.damaged
 
 
+def can_invoice_now(
+    line: SalesOrderLine, bal: StockBalance | None, *, order_open: bool = True
+) -> Decimal:
+    """min(qty - invoiced, reserved + free available); 0 on a non-open order."""
+    zero = Decimal("0.000")
+    if not order_open:
+        return zero
+    free = max(available(bal), _ZERO) if bal is not None else _ZERO
+    return max(min(line.qty - line.invoiced_qty, line.reserved_qty + free), zero)
+
+
 def lock_balances(
     db: Session, product_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, StockBalance]:

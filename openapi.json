@@ -4265,6 +4265,86 @@
         "title": "InvoiceData",
         "type": "object"
       },
+      "InvoiceIn": {
+        "additionalProperties": false,
+        "description": "POST/PUT body for a draft. Lines are replaced; header fields left out\nkeep their stored value on PUT (`terms` takes the company default on\ncreate); null or blank clears them.",
+        "properties": {
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "transporter_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transporter Name"
+          },
+          "vehicle_number": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Number"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "InvoiceIn",
+        "type": "object"
+      },
       "InvoiceLine-Input": {
         "properties": {
           "cess": {
@@ -4663,6 +4743,909 @@
           }
         },
         "title": "InvoiceLine",
+        "type": "object"
+      },
+      "InvoiceLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "sales_order_line_id": {
+            "format": "uuid",
+            "title": "Sales Order Line Id",
+            "type": "string"
+          },
+          "serial_unit_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Serial Unit Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sales_order_line_id",
+          "qty"
+        ],
+        "title": "InvoiceLineIn",
+        "type": "object"
+      },
+      "InvoiceLineOut": {
+        "properties": {
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "discount_pct": {
+            "title": "Discount Pct",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "gst_rate_manual": {
+            "title": "Gst Rate Manual",
+            "type": "boolean"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "line_total": {
+            "title": "Line Total",
+            "type": "string"
+          },
+          "margin_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Pct"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "sales_order_line_id": {
+            "format": "uuid",
+            "title": "Sales Order Line Id",
+            "type": "string"
+          },
+          "serials": {
+            "items": {
+              "$ref": "#/components/schemas/SerialRef"
+            },
+            "title": "Serials",
+            "type": "array"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "taxable_value": {
+            "title": "Taxable Value",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_no",
+          "product_id",
+          "description",
+          "hsn_code",
+          "qty",
+          "unit",
+          "unit_price",
+          "discount_pct",
+          "taxable_value",
+          "gst_rate",
+          "gst_rate_manual",
+          "cgst",
+          "sgst",
+          "igst",
+          "line_total",
+          "cost",
+          "margin_pct",
+          "sales_order_line_id",
+          "serials"
+        ],
+        "title": "InvoiceLineOut",
+        "type": "object"
+      },
+      "InvoiceOut": {
+        "properties": {
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "cgst_total": {
+            "title": "Cgst Total",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "customer_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Snapshot"
+          },
+          "eway_bill_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eway Bill Date"
+          },
+          "eway_bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eway Bill Number"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst_total": {
+            "title": "Igst Total",
+            "type": "string"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "irn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irn"
+          },
+          "irn_ack_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irn Ack Date"
+          },
+          "irn_ack_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irn Ack No"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "issued_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued By"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "sales_order": {
+            "$ref": "#/components/schemas/OrderRef"
+          },
+          "seller_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller State Code"
+          },
+          "sgst_total": {
+            "title": "Sgst Total",
+            "type": "string"
+          },
+          "ship_to": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ship To"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "issued",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "transporter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transporter Name"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "vehicle_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Number"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DocWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sales_order",
+          "customer_id",
+          "customer_name",
+          "customer_snapshot",
+          "ship_to",
+          "place_of_supply",
+          "seller_state_code",
+          "invoice_date",
+          "customer_po_number",
+          "transporter_name",
+          "vehicle_number",
+          "notes",
+          "terms",
+          "taxable_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "round_off",
+          "grand_total",
+          "lines",
+          "warnings",
+          "id",
+          "number",
+          "status",
+          "irn",
+          "irn_ack_no",
+          "irn_ack_date",
+          "eway_bill_number",
+          "eway_bill_date",
+          "issued_at",
+          "issued_by",
+          "cancelled_at",
+          "cancelled_by",
+          "cancel_reason",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "InvoiceOut",
+        "type": "object"
+      },
+      "InvoicePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "InvoicePage",
+        "type": "object"
+      },
+      "InvoicePreview": {
+        "properties": {
+          "cgst_total": {
+            "title": "Cgst Total",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "customer_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Snapshot"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "igst_total": {
+            "title": "Igst Total",
+            "type": "string"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "sales_order": {
+            "$ref": "#/components/schemas/OrderRef"
+          },
+          "seller_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller State Code"
+          },
+          "sgst_total": {
+            "title": "Sgst Total",
+            "type": "string"
+          },
+          "ship_to": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ship To"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "transporter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transporter Name"
+          },
+          "vehicle_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Number"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DocWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sales_order",
+          "customer_id",
+          "customer_name",
+          "customer_snapshot",
+          "ship_to",
+          "place_of_supply",
+          "seller_state_code",
+          "invoice_date",
+          "customer_po_number",
+          "transporter_name",
+          "vehicle_number",
+          "notes",
+          "terms",
+          "taxable_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "round_off",
+          "grand_total",
+          "lines",
+          "warnings"
+        ],
+        "title": "InvoicePreview",
+        "type": "object"
+      },
+      "InvoicePreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "sales_order_id": {
+            "format": "uuid",
+            "title": "Sales Order Id",
+            "type": "string"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "transporter_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transporter Name"
+          },
+          "vehicle_number": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Number"
+          }
+        },
+        "required": [
+          "lines",
+          "sales_order_id"
+        ],
+        "title": "InvoicePreviewIn",
+        "type": "object"
+      },
+      "InvoiceRow": {
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "sales_order_id": {
+            "format": "uuid",
+            "title": "Sales Order Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "issued",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "invoice_date",
+          "customer_id",
+          "customer_name",
+          "sales_order_id",
+          "order_number",
+          "grand_total"
+        ],
+        "title": "InvoiceRow",
         "type": "object"
       },
       "Issue": {
@@ -5183,6 +6166,53 @@
           "reserved_qty"
         ],
         "title": "OpenOrderRow",
+        "type": "object"
+      },
+      "OrderInvoiceRef": {
+        "properties": {
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "issued",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "invoice_date",
+          "grand_total"
+        ],
+        "title": "OrderInvoiceRef",
         "type": "object"
       },
       "OrderRef": {
@@ -7183,6 +8213,10 @@
             "title": "Available Now",
             "type": "string"
           },
+          "can_invoice_now": {
+            "title": "Can Invoice Now",
+            "type": "string"
+          },
           "cgst": {
             "title": "Cgst",
             "type": "string"
@@ -7241,6 +8275,10 @@
             "title": "Igst",
             "type": "string"
           },
+          "invoiced_qty": {
+            "title": "Invoiced Qty",
+            "type": "string"
+          },
           "line_no": {
             "title": "Line No",
             "type": "integer"
@@ -7267,6 +8305,10 @@
           },
           "qty": {
             "title": "Qty",
+            "type": "string"
+          },
+          "remaining_qty": {
+            "title": "Remaining Qty",
             "type": "string"
           },
           "reserved_qty": {
@@ -7314,7 +8356,10 @@
           "margin_pct",
           "reserved_qty",
           "short_qty",
-          "available_now"
+          "available_now",
+          "invoiced_qty",
+          "remaining_qty",
+          "can_invoice_now"
         ],
         "title": "SalesOrderLineOut",
         "type": "object"
@@ -7462,6 +8507,17 @@
             "title": "Igst Total",
             "type": "string"
           },
+          "invoiced_total": {
+            "title": "Invoiced Total",
+            "type": "string"
+          },
+          "invoices": {
+            "items": {
+              "$ref": "#/components/schemas/OrderInvoiceRef"
+            },
+            "title": "Invoices",
+            "type": "array"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/SalesOrderLineOut"
@@ -7483,6 +8539,18 @@
           "number": {
             "title": "Number",
             "type": "string"
+          },
+          "open_draft_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Draft Invoice Id"
           },
           "order_date": {
             "format": "date",
@@ -7587,6 +8655,9 @@
           "cancelled_by",
           "cancelled_at",
           "cancel_reason",
+          "invoices",
+          "invoiced_total",
+          "open_draft_invoice_id",
           "created_at",
           "updated_at"
         ],
@@ -8125,6 +9196,37 @@
           "total"
         ],
         "title": "SerialPage",
+        "type": "object"
+      },
+      "SerialRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "serial": {
+            "title": "Serial",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "serial",
+          "imei"
+        ],
+        "title": "SerialRef",
         "type": "object"
       },
       "SerialSource": {
@@ -14823,6 +15925,413 @@
         ]
       }
     },
+    "/api/crm/sales-invoices": {
+      "get": {
+        "description": "`q` matches invoice number, customer name and order number.",
+        "operationId": "get_invoices_api_crm_sales_invoices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "issued",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Invoices",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
+    "/api/crm/sales-invoices/preview": {
+      "post": {
+        "description": "Price a draft without saving it.",
+        "operationId": "post_preview_api_crm_sales_invoices_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicePreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Post Preview",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
+    "/api/crm/sales-invoices/{invoice_id}": {
+      "delete": {
+        "operationId": "delete_draft_api_crm_sales_invoices__invoice_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Delete Draft",
+        "tags": [
+          "sales-invoices"
+        ]
+      },
+      "get": {
+        "operationId": "get_one_api_crm_sales_invoices__invoice_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "sales-invoices"
+        ]
+      },
+      "put": {
+        "description": "Replace a draft's lines and header.",
+        "operationId": "put_draft_api_crm_sales_invoices__invoice_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Put Draft",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
     "/api/crm/sales-orders": {
       "get": {
         "description": "`shortfall=true`: confirmed orders with a line not fully reserved.",
@@ -15394,6 +16903,78 @@
         "summary": "Post Confirm",
         "tags": [
           "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/invoices": {
+      "post": {
+        "description": "Draft invoice for part or all of what's left on an open order.",
+        "operationId": "post_draft_api_crm_sales_orders__order_id__invoices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Post Draft",
+        "tags": [
+          "sales-invoices"
         ]
       }
     },

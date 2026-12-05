@@ -18,6 +18,7 @@ from app.auth.models import User
 from app.common.time import now_utc, today_ist
 from app.company.service import require_profile_ready
 from app.inventory.models import Product, StockBalance
+from app.invoices.models import SalesInvoice
 from app.numbering.service import next_number
 from app.sales import quotations as qsvc
 from app.sales.models import (
@@ -29,6 +30,7 @@ from app.sales.models import (
 from app.sales.quotations import Built, QuotationError
 from app.sales.reservations import (
     available,
+    can_invoice_now,
     lock_balances,
     release_order,
     reserve_for_order,
@@ -109,6 +111,56 @@ def _audit(
 # --- building ---------------------------------------------------------------
 
 
+def _qty(d: Decimal) -> str:
+    return format(d.normalize(), "f")
+
+
+_READ_ONLY = ("cancelled", "invoiced", "closed")
+
+
+def _check_editable(o: SalesOrder) -> None:
+    if o.status in _READ_ONLY:
+        raise OrderError(f"Order is {o.status} and can't be edited", 409)
+
+
+def open_draft_invoice_id(db: Session, oid: uuid.UUID) -> uuid.UUID | None:
+    return db.scalar(
+        select(SalesInvoice.id).where(
+            SalesInvoice.sales_order_id == oid, SalesInvoice.status == "draft"
+        )
+    )
+
+
+def _check_invoiced_locks(old: Sequence[SalesOrderLine], b: Built) -> None:
+    """A line with invoiced_qty > 0: not removable, qty not below what's
+    invoiced, price / discount / GST % fixed."""
+    for ln in qsvc.removed_lines(old, b):
+        if ln.invoiced_qty > 0:
+            raise OrderError(
+                f"Line {ln.line_no} has been invoiced and can't be removed", 422
+            )
+    for i, r in enumerate(b.resolved):
+        ex = r.existing
+        if ex is None or ex.invoiced_qty <= 0:
+            continue
+        if r.qty < ex.invoiced_qty:
+            raise OrderError(
+                f"Quantity can't be below the {_qty(ex.invoiced_qty)} already invoiced",
+                422,
+                ["body", "lines", i, "qty"],
+            )
+        if (r.unit_price, r.discount_pct, r.gst_rate) != (
+            ex.unit_price,
+            ex.discount_pct,
+            ex.gst_rate,
+        ):
+            raise OrderError(
+                f"Line {ex.line_no} has been invoiced; "
+                "its price, discount and GST % are fixed",
+                422,
+            )
+
+
 def _build(
     db: Session,
     data: SalesOrderIn,
@@ -119,8 +171,8 @@ def _build(
     """Price the document (save and preview share this); a confirmed order
     keeps its customer and GST states (place of supply / seller) snapshot and
     takes no new line for an inactive product."""
-    if cur is not None and cur.status == "cancelled":
-        raise OrderError("Order is cancelled and can't be edited", 409)
+    if cur is not None:
+        _check_editable(cur)
     confirmed = cur is not None and cur.status in OPEN_ORDER_STATUSES
     if confirmed and cur is not None and data.customer_id != cur.customer_id:
         raise OrderError("Customer can't change after the order is confirmed", 409)
@@ -138,6 +190,7 @@ def _build(
         for r in b.resolved:
             if r.existing is None and r.product.status == "inactive":
                 raise OrderError(f"{r.product.name} is inactive", 422)
+        _check_invoiced_locks(existing, b)
     return b
 
 
@@ -212,6 +265,9 @@ def update_order(
     not the customer. A line cut below its reserved qty releases the excess
     (`edit`); a removed line releases everything (`release`); raising a qty
     reserves nothing (use Reserve available)."""
+    _check_editable(o)
+    if open_draft_invoice_id(db, o.id) is not None:
+        raise OrderError("Finish or delete the draft invoice first", 409)
     old = get_lines(db, o.id)
     before = _audit_state(o, old)
     order_date = _order_date(data, o)
@@ -289,6 +345,10 @@ def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> Sales
     """Release all reservations; a reason is required once confirmed."""
     if o.status == "cancelled":
         raise OrderError("Order is already cancelled", 409)
+    if open_draft_invoice_id(db, o.id) is not None:
+        raise OrderError("Finish or delete the draft invoice first", 409)
+    if o.status in ("partly_invoiced", "invoiced", "closed"):
+        raise OrderError("Order has invoices; use Close remaining", 409)
     reason = (reason or "").strip() or None
     was = o.status
     if was in OPEN_ORDER_STATUSES:
@@ -382,6 +442,7 @@ def _line_rows(
     balances: dict[uuid.UUID, StockBalance] = {}
     rows, warnings = qsvc.line_views(db, lines, doc_date, balances)
     short_any = False
+    is_open = status in OPEN_ORDER_STATUSES
     for row, ln in zip(rows, lines, strict=True):
         reserved = ln.reserved_qty if ln.reserved_qty is not None else _ZERO
         invoiced = ln.invoiced_qty if ln.invoiced_qty is not None else _ZERO
@@ -391,6 +452,9 @@ def _line_rows(
         row["reserved_qty"] = reserved
         row["short_qty"] = short
         row["available_now"] = max(available(bal), _ZERO) if bal else _ZERO
+        row["invoiced_qty"] = invoiced
+        row["remaining_qty"] = ln.qty - invoiced
+        row["can_invoice_now"] = can_invoice_now(ln, bal, order_open=is_open)
     return rows, warnings, short_any
 
 
@@ -427,9 +491,32 @@ def order_view(db: Session, o: SalesOrder) -> dict[str, Any]:
         q = db.get(Quotation, o.quotation_id)
         if q is not None:
             quote = {"id": q.id, "number": q.number}
+    invs = list(
+        db.scalars(
+            select(SalesInvoice)
+            .where(SalesInvoice.sales_order_id == o.id)
+            .order_by(SalesInvoice.created_at, SalesInvoice.id)
+        )
+    )
     return {
         **_view(db, o, get_lines(db, o.id), o.status),
         "id": o.id,
+        "invoices": [
+            {
+                "id": i.id,
+                "number": i.number,
+                "status": i.status,
+                "invoice_date": i.invoice_date,
+                "grand_total": i.grand_total,
+            }
+            for i in invs
+        ],
+        "invoiced_total": sum(
+            (i.grand_total for i in invs if i.status == "issued"), Decimal("0.00")
+        ),
+        "open_draft_invoice_id": next(
+            (i.id for i in invs if i.status == "draft"), None
+        ),
         "number": o.number,
         "status": o.status,
         "quotation": quote,

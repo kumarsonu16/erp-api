@@ -191,6 +191,9 @@ class SalesOrderLineOut(QuotationLineOut):
     reserved_qty: Decimal
     short_qty: Decimal
     available_now: Decimal
+    invoiced_qty: Decimal
+    remaining_qty: Decimal
+    can_invoice_now: Decimal
 
 
 class QuotationRef(BaseModel):
@@ -219,6 +222,14 @@ class SalesOrderPreview(BaseModel):
     has_shortfall: bool
 
 
+class OrderInvoiceRef(BaseModel):
+    id: uuid.UUID
+    number: str | None
+    status: Literal["draft", "issued", "cancelled"]
+    invoice_date: date
+    grand_total: Decimal
+
+
 class SalesOrderOut(SalesOrderPreview):
     id: uuid.UUID
     number: str
@@ -230,6 +241,9 @@ class SalesOrderOut(SalesOrderPreview):
     cancelled_by: uuid.UUID | None
     cancelled_at: datetime | None
     cancel_reason: str | None
+    invoices: list[OrderInvoiceRef]
+    invoiced_total: Decimal  # sum of issued invoices
+    open_draft_invoice_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
 

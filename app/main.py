@@ -18,6 +18,7 @@ from app.files.router import router as files_router
 from app.files.storage import Storage, get_storage
 from app.inventory.router import products_router
 from app.inventory.router import router as inventory_router
+from app.invoices.router import router as invoices_router
 from app.masters.brands_router import router as brands_router
 from app.masters.categories_router import router as categories_router
 from app.masters.hsn_router import router as hsn_router
@@ -93,6 +94,7 @@ def create_app() -> FastAPI:
     app.include_router(company_router)
     app.include_router(quotations_router)
     app.include_router(sales_orders_router)
+    app.include_router(invoices_router)
     app.include_router(brands_router)
     app.include_router(categories_router)
     app.include_router(hsn_router)

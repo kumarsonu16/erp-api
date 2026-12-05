@@ -16,6 +16,7 @@ from app.sales.models import Quotation, SalesOrder
 from tests.helpers_sales import (
     SO,
     assert_reservation_invariant,
+    balance,
     make_ctx,
     stock_in,
 )
@@ -409,3 +410,87 @@ def test_product_in_quote_or_order_is_in_use(client, db, ctx):
     _order(client, ctx, c, [_ln(po)])
     assert product_in_use(db, pq.id) and product_in_use(db, po.id)
     assert not product_in_use(db, free.id)
+
+
+# --- invoiced-line locks, read-only statuses, cancel rules ------------------
+
+
+def _invoiced_order(client, db, ctx, invoiced="2"):
+    """Confirmed order, 5 x 1000, with `invoiced` units marked invoiced (as an
+    issued invoice would leave it)."""
+    from app.sales.models import SalesOrderLine, StockReservation
+
+    c, p = _customer(db), _product(db)
+    stock_in(db, p, "10")
+    o = _order(client, ctx, c, [_ln(p, "5")])
+    o = _act(client, ctx.hdr, o["id"], "confirm").json()
+    line = db.get(SalesOrderLine, o["lines"][0]["id"])
+    line.invoiced_qty, line.reserved_qty = D(invoiced), D(5) - D(invoiced)
+    bal = balance(db, p.id)
+    bal.reserved = line.reserved_qty
+    bal.on_hand = bal.on_hand - D(invoiced)
+    db.get(SalesOrder, o["id"]).status = "partly_invoiced"
+    db.add(
+        StockReservation(
+            sales_order_id=line.sales_order_id,
+            order_line_id=line.id,
+            product_id=p.id,
+            qty_delta=-D(invoiced),
+            reason="invoice",
+        )
+    )
+    db.commit()
+    return c, p, o
+
+
+def test_invoiced_line_locks(client, db, ctx):
+    c, p, o = _invoiced_order(client, db, ctx)
+    lid = o["lines"][0]["id"]
+
+    def put(lines):
+        return client.put(f"{SO}/{o['id']}", headers=ctx.hdr, json=_body(c, lines))
+
+    r = put([_ln(p, "1", id=lid)])
+    assert r.status_code == 422
+    d = r.json()["detail"][0]
+    assert d["loc"] == ["body", "lines", 0, "qty"]
+    assert d["msg"] == "Quantity can't be below the 2 already invoiced"
+    r = put([_ln(p, "5", price="1100", id=lid)])
+    assert r.status_code == 422
+    assert r.json()["detail"] == (
+        "Line 1 has been invoiced; its price, discount and GST % are fixed"
+    )
+    assert put([_ln(p, "5", disc="5", id=lid)]).status_code == 422
+    assert put([_ln(p, "5", gst_rate="5", id=lid)]).status_code == 422
+    r = put([_ln(_product(db, "Other"), "1")])  # removes the invoiced line
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Line 1 has been invoiced and can't be removed"
+    # at the invoiced qty exactly (reserved drops to 0), and adding a line, are fine
+    r = put([_ln(p, "2", id=lid), _ln(_product(db, "Other"), "1")])
+    assert r.status_code == 200, r.text
+    assert r.json()["lines"][0]["reserved_qty"] == "0.000"
+    assert_reservation_invariant(db)
+
+
+def test_read_only_statuses_409(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    o = _order(client, ctx, c, [_ln(p)])
+    for status in ("invoiced", "closed"):
+        db.get(SalesOrder, o["id"]).status = status
+        db.commit()
+        r = client.put(f"{SO}/{o['id']}", headers=ctx.hdr, json=_body(c, [_ln(p)]))
+        assert r.status_code == 409
+        assert r.json()["detail"] == f"Order is {status} and can't be edited"
+        r = client.post(
+            f"{SO}/preview",
+            headers=ctx.hdr,
+            json={**_body(c, [_ln(p)]), "sales_order_id": o["id"]},
+        )
+        assert r.status_code == 409
+
+
+def test_cancel_with_invoices_409(client, db, ctx):
+    _, _, o = _invoiced_order(client, db, ctx)
+    r = _act(client, ctx.hdr, o["id"], "cancel", {"reason": "x"})
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Order has invoices; use Close remaining"
