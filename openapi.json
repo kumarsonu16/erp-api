@@ -3657,6 +3657,25 @@
         "title": "HsnUpdate",
         "type": "object"
       },
+      "InvoiceCancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "InvoiceCancelIn",
+        "type": "object"
+      },
       "InvoiceData-Input": {
         "properties": {
           "ack_date": {
@@ -4343,6 +4362,25 @@
           "lines"
         ],
         "title": "InvoiceIn",
+        "type": "object"
+      },
+      "InvoiceIssueIn": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          }
+        },
+        "title": "InvoiceIssueIn",
         "type": "object"
       },
       "InvoiceLine-Input": {
@@ -5577,6 +5615,110 @@
           "sales_order_id"
         ],
         "title": "InvoicePreviewIn",
+        "type": "object"
+      },
+      "InvoiceReferencesIn": {
+        "additionalProperties": false,
+        "description": "PUT body for an issued invoice: reference fields only. Fields left out\nkeep their stored value; null or blank clears them.",
+        "properties": {
+          "eway_bill_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eway Bill Date"
+          },
+          "eway_bill_number": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eway Bill Number"
+          },
+          "irn": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irn"
+          },
+          "irn_ack_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irn Ack Date"
+          },
+          "irn_ack_no": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Irn Ack No"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "transporter_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transporter Name"
+          },
+          "vehicle_number": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Number"
+          }
+        },
+        "title": "InvoiceReferencesIn",
         "type": "object"
       },
       "InvoiceRow": {
@@ -8038,6 +8180,25 @@
         "title": "SalesOrderCancelIn",
         "type": "object"
       },
+      "SalesOrderCloseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "SalesOrderCloseIn",
+        "type": "object"
+      },
       "SalesOrderIn": {
         "additionalProperties": false,
         "description": "POST/PUT body. On PUT, header fields left out keep their stored value\n(null clears the optional ones); lines are replaced.",
@@ -8405,6 +8566,41 @@
             "title": "Cgst Total",
             "type": "string"
           },
+          "close_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Reason"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed By"
+          },
           "confirmed_at": {
             "anyOf": [
               {
@@ -8655,6 +8851,9 @@
           "cancelled_by",
           "cancelled_at",
           "cancel_reason",
+          "closed_by",
+          "closed_at",
+          "close_reason",
           "invoices",
           "invoiced_total",
           "open_draft_invoice_id",
@@ -16262,8 +16461,8 @@
         ]
       },
       "put": {
-        "description": "Replace a draft's lines and header.",
-        "operationId": "put_draft_api_crm_sales_invoices__invoice_id__put",
+        "description": "Draft (`invoices.create`): replace lines and header. Issued\n(`invoices.edit`): reference fields only (IRN, ack, e-way bill,\ntransporter, vehicle, notes); fields left out keep their value.",
+        "operationId": "put_invoice_api_crm_sales_invoices__invoice_id__put",
         "parameters": [
           {
             "in": "path",
@@ -16296,7 +16495,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/InvoiceIn"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InvoiceReferencesIn"
+                  }
+                ],
+                "title": "Body"
               }
             }
           },
@@ -16326,7 +16533,165 @@
             "description": "Invalid lines, quantities or serials"
           }
         },
-        "summary": "Put Draft",
+        "summary": "Put Invoice",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
+    "/api/crm/sales-invoices/{invoice_id}/cancel": {
+      "post": {
+        "description": "Cancel an issued invoice (reason required; number kept). Stock,\nserials and the order's reservation are restored.",
+        "operationId": "post_cancel_api_crm_sales_invoices__invoice_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceCancelIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Post Cancel",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
+    "/api/crm/sales-invoices/{invoice_id}/issue": {
+      "post": {
+        "description": "Take the next invoice number and remove the stock. `invoice_date`\ndefaults to today; not in the future, not before the last issued invoice\nof its fiscal year.",
+        "operationId": "post_issue_api_crm_sales_invoices__invoice_id__issue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceIssueIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Post Issue",
         "tags": [
           "sales-invoices"
         ]
@@ -16839,6 +17204,85 @@
           }
         },
         "summary": "Post Cancel",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/close": {
+      "post": {
+        "description": "Close remaining (partly invoiced only, reason required): releases all\nreservations; line quantities and the order total are unchanged.",
+        "operationId": "post_close_api_crm_sales_orders__order_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SalesOrderCloseIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Post Close",
         "tags": [
           "sales-orders"
         ]

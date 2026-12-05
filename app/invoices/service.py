@@ -1,6 +1,7 @@
-"""Sales invoices. Drafts here: create / edit / delete / preview / views.
-Callers lock the order row (FOR UPDATE) before create / update / delete; the
-invoice row is locked after it. Functions flush; routers commit."""
+"""Sales invoices: drafts (create / edit / delete / preview), issue, cancel,
+references after issue, views. Callers lock the order row (FOR UPDATE), then
+the invoice row; issue / cancel then lock MAIN balances in product-id order and
+serial units in id order. Functions flush; routers commit."""
 
 import uuid
 from collections.abc import Sequence
@@ -14,18 +15,32 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
-from app.common.time import today_ist
-from app.company.service import get_profile
+from app.common.time import now_utc, today_ist
+from app.company.service import get_profile, require_profile_ready
 from app.inventory.models import Product
+from app.inventory.service import (
+    InsufficientStock,
+    ReservedStockConflict,
+    fmt_qty,
+    main_warehouse,
+    receive_stock,
+    remove_stock,
+)
 from app.invoices.models import SalesInvoice, SalesInvoiceLine, SalesInvoiceLineSerial
-from app.invoices.schemas import InvoiceIn
+from app.invoices.schemas import InvoiceIn, InvoiceReferencesIn
 from app.masters.models import HsnCode
+from app.numbering.service import next_number
 from app.sales import orders as osvc
 from app.sales import quotations as qsvc
 from app.sales import tax
-from app.sales.models import OPEN_ORDER_STATUSES, SalesOrder
+from app.sales.models import OPEN_ORDER_STATUSES, SalesOrder, SalesOrderLine
 from app.sales.quotations import QuotationError
-from app.sales.reservations import can_invoice_now  # noqa: F401  (re-exported)
+from app.sales.reservations import (
+    available,
+    can_invoice_now,
+    lock_balances,
+    set_line_reserved,
+)
 from app.serials.models import SerialUnit
 
 _ZERO = Decimal(0)
@@ -210,6 +225,11 @@ def _build(
             )
         )
         serials.append(picked)
+    return lines, serials, _price(o, lines)
+
+
+def _price(o: SalesOrder, lines: Sequence[SalesInvoiceLine]) -> tax.Totals:
+    """Set each line's tax amounts (GST-inclusive invoice) and return totals."""
     taxes, totals = tax.compute(
         [
             tax.LineIn(ln.qty, ln.unit_price, ln.discount_pct, ln.gst_rate)
@@ -226,7 +246,7 @@ def _build(
             t.igst,
             t.line_total,
         )
-    return lines, serials, totals
+    return totals
 
 
 def _set_totals(inv: SalesInvoice, t: tax.Totals) -> None:
@@ -344,6 +364,301 @@ def delete_draft(db: Session, actor: User, inv: SalesInvoice) -> None:
         entity_id=iid,
         before=before,
     )
+
+
+# --- issue / cancel / references ---------------------------------------------
+
+
+def _fy_bounds(d: date) -> tuple[date, date]:
+    start = d.year if d.month >= 4 else d.year - 1
+    return date(start, 4, 1), date(start + 1, 3, 31)
+
+
+def _check_not_before_last(db: Session, inv: SalesInvoice, d: date) -> None:
+    """Not before the latest numbered invoice of the date's fiscal year. Run
+    after `next_number` so the sequence lock is held and earlier issues of the
+    same series are committed and visible."""
+    lo, hi = _fy_bounds(d)
+    last = db.scalar(
+        select(func.max(SalesInvoice.invoice_date)).where(
+            SalesInvoice.number.is_not(None),
+            SalesInvoice.id != inv.id,
+            SalesInvoice.invoice_date.between(lo, hi),
+        )
+    )
+    if last is not None and d < last:
+        raise InvoiceError(
+            f"Invoice date can't be before {last:%d-%m-%Y} (last issued invoice)",
+            422,
+        )
+
+
+def _serial_ids_by_line(
+    db: Session, line_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    out: dict[uuid.UUID, list[uuid.UUID]] = {lid: [] for lid in line_ids}
+    if not line_ids:
+        return out
+    for lid, uid in db.execute(
+        select(
+            SalesInvoiceLineSerial.line_id, SalesInvoiceLineSerial.serial_unit_id
+        ).where(SalesInvoiceLineSerial.line_id.in_(line_ids))
+    ).all():
+        out[lid].append(uid)
+    return out
+
+
+def _lock_units(db: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, SerialUnit]:
+    """Serial units FOR UPDATE in id order (last in the lock order)."""
+    if not ids:
+        return {}
+    rows = db.scalars(
+        select(SerialUnit)
+        .where(SerialUnit.id.in_(ids))
+        .order_by(SerialUnit.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    return {u.id: u for u in rows}
+
+
+def _order_lines(db: Session, o: SalesOrder) -> dict[uuid.UUID, SalesOrderLine]:
+    return {
+        ln.id: ln
+        for ln in db.scalars(
+            select(SalesOrderLine)
+            .where(SalesOrderLine.sales_order_id == o.id)
+            .order_by(SalesOrderLine.line_no)
+            .execution_options(populate_existing=True)
+        )
+    }
+
+
+def _products(db: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, Product]:
+    return {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
+
+
+def issue(
+    db: Session, actor: User | None, inv: SalesInvoice, invoice_date: date | None
+) -> SalesInvoice:
+    """Issue a draft. Caller holds the order row, then the invoice row (FOR
+    UPDATE); balances and serial units are locked here, in that order. Line
+    values are re-read from the order lines and totals recomputed."""
+    _require_draft(inv, "issued")
+    o = osvc.get_order(db, inv.sales_order_id)
+    _require_open(o)
+    require_profile_ready(db)
+    d = invoice_date or today_ist()
+    if d > today_ist():
+        raise InvoiceError("Invoice date can't be in the future", 422)
+    lines = get_lines(db, inv.id)
+    olines = _order_lines(db, o)
+    prods = _products(db, {ln.product_id for ln in lines})
+    # refresh from the order (never stale draft copies)
+    for ln in lines:
+        ol = olines.get(ln.sales_order_line_id)
+        if ol is None:
+            raise InvoiceError(f"Line {ln.line_no} is no longer on the order", 409)
+        p = prods[ln.product_id]
+        ln.description = ol.description
+        ln.unit = ol.unit
+        ln.unit_price = ol.unit_price
+        ln.discount_pct = ol.discount_pct
+        ln.gst_rate = ol.gst_rate
+        ln.gst_rate_manual = ol.gst_rate_manual
+        ln.hsn_code = ol.hsn_code or _product_hsn(db, p)
+        if not ln.hsn_code:
+            raise InvoiceError(
+                f"Line {ln.line_no}: {p.name} has no HSN code — add it on the product",
+                422,
+            )
+    before = _audit_state(inv, lines)
+    _set_totals(inv, _price(o, lines))
+    serial_ids = _serial_ids_by_line(db, [ln.id for ln in lines])
+    balances = lock_balances(db, prods)
+    units = _lock_units(db, {u for ids in serial_ids.values() for u in ids})
+    wh = main_warehouse(db)
+    sold_at = now_utc()
+    for ln in lines:
+        ol, p = olines[ln.sales_order_line_id], prods[ln.product_id]
+        bal = balances[ln.product_id]
+        can = can_invoice_now(ol, bal)
+        too_many = InvoiceError(
+            f"Line {ln.line_no}: only {fmt_qty(can)} can be invoiced now", 422
+        )
+        if ln.qty > can:
+            raise too_many
+        picked = [units[u] for u in serial_ids[ln.id]]
+        if p.tracking_type == "serialized" and len(picked) != ln.qty:
+            raise InvoiceError(
+                f"Line {ln.line_no}: pick {fmt_qty(ln.qty)} serial number(s) "
+                f"for {p.name}",
+                422,
+            )
+        for u in sorted(picked, key=lambda u: u.serial):
+            if u.status != "in_stock" or u.product_id != ln.product_id:
+                raise InvoiceError(f"Serial {u.serial} is not in stock", 422)
+        take = min(ol.reserved_qty, ln.qty)
+        if take > 0:
+            set_line_reserved(
+                db, actor, ol, ol.reserved_qty - take, "invoice", balances=balances
+            )
+        cost = bal.avg_cost
+        try:
+            remove_stock(
+                db,
+                actor=actor,
+                product=p,
+                warehouse=wh,
+                qty=ln.qty,
+                unit_cost=cost,
+                vendor_id=None,
+                purchase_invoice_id=None,
+                movement_type="sales_dispatch",
+                sales_invoice_id=inv.id,
+            )
+        except (InsufficientStock, ReservedStockConflict) as e:
+            raise too_many from e
+        ln.unit_cost = cost
+        ol.invoiced_qty = ol.invoiced_qty + ln.qty
+        for u in picked:
+            u.status = "sold"
+            u.customer_id = inv.customer_id
+            u.sold_at = sold_at
+    db.flush()
+    number = next_number(db, "tax_invoice", d)
+    _check_not_before_last(db, inv, d)
+    inv.number = number
+    inv.status = "issued"
+    inv.invoice_date = d
+    inv.issued_at = sold_at
+    inv.issued_by = actor.id if actor else None
+    inv.updated_by = actor.id if actor else None
+    osvc.recompute_status(o, list(olines.values()))
+    db.flush()
+    _audit(db, actor, inv, "issued", before=before, after=_audit_state(inv, lines))
+    return inv
+
+
+def cancel(
+    db: Session, actor: User | None, inv: SalesInvoice, reason: str | None
+) -> SalesInvoice:
+    """Cancel an issued invoice (number kept). Same lock order as issue:
+    stock back at each line's unit cost, serials back in stock, invoiced qty
+    returned to the order and re-reserved as far as available; a closed order
+    reopens."""
+    if inv.status == "draft":
+        raise InvoiceError("Invoice is draft; delete it instead", 409)
+    if inv.status != "issued":
+        raise InvoiceError(
+            f"Invoice is {inv.status}; only an issued invoice can be cancelled", 409
+        )
+    reason = (reason or "").strip() or None
+    if reason is None:
+        raise InvoiceError("Give a reason", 422, ["body", "reason"])
+    o = osvc.get_order(db, inv.sales_order_id)
+    lines = get_lines(db, inv.id)
+    olines = _order_lines(db, o)
+    prods = _products(db, {ln.product_id for ln in lines})
+    serial_ids = _serial_ids_by_line(db, [ln.id for ln in lines])
+    balances = lock_balances(db, prods)
+    units = _lock_units(db, {u for ids in serial_ids.values() for u in ids})
+    wh = main_warehouse(db)
+    for ln in lines:
+        ol = olines[ln.sales_order_line_id]
+        receive_stock(
+            db,
+            actor=actor,
+            product=prods[ln.product_id],
+            warehouse=wh,
+            qty=ln.qty,
+            unit_cost=ln.unit_cost if ln.unit_cost is not None else _ZERO,
+            vendor_id=None,
+            purchase_invoice_id=None,
+            movement_type="sales_cancel",
+            sales_invoice_id=inv.id,
+        )
+        ol.invoiced_qty = ol.invoiced_qty - ln.qty
+        for uid in serial_ids[ln.id]:
+            u = units[uid]
+            u.status, u.customer_id, u.sold_at = "in_stock", None, None
+    was = o.status
+    if was == "closed":  # reopen; recompute picks partly_invoiced / confirmed
+        o.status = "partly_invoiced"
+    osvc.recompute_status(o, list(olines.values()))
+    db.flush()
+    for ln in lines:  # re-reserve the cancelled qty, as far as available
+        ol = olines[ln.sales_order_line_id]
+        short = ol.qty - ol.invoiced_qty - ol.reserved_qty
+        take = min(ln.qty, short, max(available(balances[ln.product_id]), _ZERO))
+        if take > 0:
+            set_line_reserved(
+                db,
+                actor,
+                ol,
+                ol.reserved_qty + take,
+                "invoice_cancel",
+                balances=balances,
+            )
+    inv.status = "cancelled"
+    inv.cancelled_at = now_utc()
+    inv.cancelled_by = actor.id if actor else None
+    inv.cancel_reason = reason
+    inv.updated_by = actor.id if actor else None
+    db.flush()
+    _audit(
+        db,
+        actor,
+        inv,
+        "cancelled",
+        before={"status": "issued", "order_status": was},
+        after={
+            "status": "cancelled",
+            "number": inv.number,
+            "reason": reason,
+            "order_status": o.status,
+        },
+    )
+    return inv
+
+
+_REFS = (
+    "irn",
+    "irn_ack_no",
+    "irn_ack_date",
+    "eway_bill_number",
+    "eway_bill_date",
+    "transporter_name",
+    "vehicle_number",
+    "notes",
+)
+
+
+def update_references(
+    db: Session, actor: User, inv: SalesInvoice, data: InvoiceReferencesIn
+) -> SalesInvoice:
+    """Issued invoices: only IRN / ack / e-way bill / transport / notes."""
+    if inv.status != "issued":
+        raise InvoiceError(
+            f"Invoice is {inv.status}; references can be edited only after issue",
+            409,
+        )
+    fs = [f for f in _REFS if f in data.model_fields_set]
+
+    def snap() -> dict[str, Any]:
+        return {f: _jsonable(getattr(inv, f)) for f in fs}
+
+    before = snap()
+    for f in fs:
+        setattr(inv, f, getattr(data, f))
+    inv.updated_by = actor.id
+    db.flush()
+    _audit(db, actor, inv, "references_updated", before=before, after=snap())
+    return inv
+
+
+def _jsonable(v: Any) -> Any:
+    return v.isoformat() if isinstance(v, date) else v
 
 
 # --- views ------------------------------------------------------------------

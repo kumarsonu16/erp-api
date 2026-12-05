@@ -227,7 +227,8 @@ def test_edit_delete_only_drafts(client, db, ctx):
     row.number = "INV/26-27/00001"
     db.commit()
     body = {"lines": [{"sales_order_line_id": e.line["id"], "qty": "1"}]}
-    assert client.put(f"{INV}/{i['id']}", headers=ctx.hdr, json=body).status_code == 409
+    # after issue only reference fields are accepted (lines -> 422)
+    assert client.put(f"{INV}/{i['id']}", headers=ctx.hdr, json=body).status_code == 422
     assert client.delete(f"{INV}/{i['id']}", headers=ctx.hdr).status_code == 409
 
 

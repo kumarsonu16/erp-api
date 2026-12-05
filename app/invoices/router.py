@@ -2,21 +2,25 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
 from app.invoices import service as svc
 from app.invoices.schemas import (
+    InvoiceCancelIn,
     InvoiceIn,
+    InvoiceIssueIn,
     InvoiceOut,
     InvoicePage,
     InvoicePreview,
     InvoicePreviewIn,
+    InvoiceReferencesIn,
     InvoiceStatus,
 )
-from app.rbac.deps import require
+from app.rbac.deps import require, require_any
+from app.rbac.service import user_permissions
 from app.sales import orders as osvc
 from app.sales.http import KNOWN_ERRORS, http_error
 
@@ -119,18 +123,80 @@ def get_one(
 @router.put(
     "/sales-invoices/{invoice_id}", response_model=InvoiceOut, responses=_ERRORS
 )
-def put_draft(
+def put_invoice(
     invoice_id: uuid.UUID,
-    body: InvoiceIn,
-    user: Annotated[User, Depends(require("invoices.create"))],
+    body: InvoiceIn | InvoiceReferencesIn,
+    user: Annotated[User, Depends(require_any("invoices.create", "invoices.edit"))],
     db: Db,
 ) -> InvoiceOut:
-    """Replace a draft's lines and header."""
+    """Draft (`invoices.create`): replace lines and header. Issued
+    (`invoices.edit`): reference fields only (IRN, ack, e-way bill,
+    transporter, vehicle, notes); fields left out keep their value."""
     try:
         inv = svc.get_invoice(db, invoice_id)
         o = osvc.get_order(db, inv.sales_order_id, lock=True)  # order, then invoice
         inv = svc.get_invoice(db, invoice_id, lock=True)
-        inv = svc.update_draft(db, user, o, inv, body)
+        need = "invoices.create" if inv.status == "draft" else "invoices.edit"
+        if need not in user_permissions(db, user):
+            db.rollback()
+            raise HTTPException(403, f"Missing permission: {need}")
+        if inv.status == "draft":
+            if not isinstance(body, InvoiceIn):
+                raise svc.InvoiceError("Field required", 422, ["body", "lines"])
+            inv = svc.update_draft(db, user, o, inv, body)
+        else:
+            if not isinstance(body, InvoiceReferencesIn):
+                raise svc.InvoiceError(
+                    "Only the reference fields can be changed after issue", 422
+                )
+            inv = svc.update_references(db, user, inv, body)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return _out(db, inv)
+
+
+@router.post(
+    "/sales-invoices/{invoice_id}/issue", response_model=InvoiceOut, responses=_ERRORS
+)
+def post_issue(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("invoices.create"))],
+    db: Db,
+    body: InvoiceIssueIn | None = None,
+) -> InvoiceOut:
+    """Take the next invoice number and remove the stock. `invoice_date`
+    defaults to today; not in the future, not before the last issued invoice
+    of its fiscal year."""
+    try:
+        inv = svc.get_invoice(db, invoice_id)
+        osvc.get_order(db, inv.sales_order_id, lock=True)
+        inv = svc.get_invoice(db, invoice_id, lock=True)
+        svc.issue(db, user, inv, body.invoice_date if body else None)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return _out(db, inv)
+
+
+@router.post(
+    "/sales-invoices/{invoice_id}/cancel", response_model=InvoiceOut, responses=_ERRORS
+)
+def post_cancel(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("invoices.delete"))],
+    db: Db,
+    body: InvoiceCancelIn | None = None,
+) -> InvoiceOut:
+    """Cancel an issued invoice (reason required; number kept). Stock,
+    serials and the order's reservation are restored."""
+    try:
+        inv = svc.get_invoice(db, invoice_id)
+        osvc.get_order(db, inv.sales_order_id, lock=True)
+        inv = svc.get_invoice(db, invoice_id, lock=True)
+        svc.cancel(db, user, inv, body.reason if body else None)
         db.commit()
     except KNOWN_ERRORS as e:
         db.rollback()

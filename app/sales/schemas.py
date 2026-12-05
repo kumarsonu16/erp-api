@@ -187,6 +187,12 @@ class SalesOrderCancelIn(BaseModel):
     reason: Annotated[str | None, Field(max_length=1000)] = None
 
 
+class SalesOrderCloseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Annotated[str | None, Field(max_length=1000)] = None
+
+
 class SalesOrderLineOut(QuotationLineOut):
     reserved_qty: Decimal
     short_qty: Decimal
@@ -241,6 +247,9 @@ class SalesOrderOut(SalesOrderPreview):
     cancelled_by: uuid.UUID | None
     cancelled_at: datetime | None
     cancel_reason: str | None
+    closed_by: uuid.UUID | None
+    closed_at: datetime | None
+    close_reason: str | None
     invoices: list[OrderInvoiceRef]
     invoiced_total: Decimal  # sum of issued invoices
     open_draft_invoice_id: uuid.UUID | None

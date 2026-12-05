@@ -39,6 +39,47 @@ class InvoiceIn(BaseModel):
         return v or None
 
 
+class InvoiceReferencesIn(BaseModel):
+    """PUT body for an issued invoice: reference fields only. Fields left out
+    keep their stored value; null or blank clears them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    irn: Annotated[str | None, Field(max_length=64)] = None
+    irn_ack_no: Annotated[str | None, Field(max_length=30)] = None
+    irn_ack_date: date | None = None
+    eway_bill_number: Annotated[str | None, Field(max_length=20)] = None
+    eway_bill_date: date | None = None
+    transporter_name: Annotated[str | None, Field(max_length=200)] = None
+    vehicle_number: Annotated[str | None, Field(max_length=30)] = None
+    notes: Annotated[str | None, Field(max_length=5000)] = None
+
+    @field_validator(
+        "irn",
+        "irn_ack_no",
+        "eway_bill_number",
+        "transporter_name",
+        "vehicle_number",
+        "notes",
+    )
+    @classmethod
+    def _blank(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
+
+class InvoiceIssueIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_date: date | None = None
+
+
+class InvoiceCancelIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Annotated[str | None, Field(max_length=1000)] = None
+
+
 class InvoicePreviewIn(InvoiceIn):
     sales_order_id: uuid.UUID
 

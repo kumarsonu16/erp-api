@@ -371,6 +371,51 @@ def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> Sales
     return o
 
 
+def recompute_status(o: SalesOrder, lines: Sequence[SalesOrderLine]) -> None:
+    """Status from invoiced quantities (issue / cancel): nothing invoiced ->
+    confirmed; some -> partly_invoiced; every line fully invoiced -> invoiced.
+    A closed order stays closed (cancelling an invoice reopens it first)."""
+    if o.status not in (*OPEN_ORDER_STATUSES, "invoiced"):
+        return
+    if lines and all(ln.invoiced_qty >= ln.qty for ln in lines):
+        o.status = "invoiced"
+    elif any(ln.invoiced_qty > 0 for ln in lines):
+        o.status = "partly_invoiced"
+    else:
+        o.status = "confirmed"
+
+
+def close_order(
+    db: Session, actor: User, o: SalesOrder, reason: str | None
+) -> SalesOrder:
+    """Close remaining: drop the undelivered part of a partly invoiced order.
+    Releases all reservations; quantities and totals are unchanged."""
+    if o.status != "partly_invoiced":
+        raise OrderError(
+            f"Order is {o.status}; only a partly invoiced order can be closed", 409
+        )
+    if open_draft_invoice_id(db, o.id) is not None:
+        raise OrderError("Finish or delete the draft invoice first", 409)
+    reason = (reason or "").strip() or None
+    if reason is None:
+        raise OrderError("Give a reason", 422)
+    release_order(db, actor, o)
+    o.status = "closed"
+    o.closed_by = actor.id
+    o.closed_at = now_utc()
+    o.close_reason = reason
+    db.flush()
+    _audit(
+        db,
+        actor,
+        o,
+        "closed",
+        before={"status": "partly_invoiced"},
+        after={"status": "closed", "number": o.number, "reason": reason},
+    )
+    return o
+
+
 def convert_quotation(db: Session, actor: User, q: Quotation) -> SalesOrder:
     """Draft order from an accepted quote: lines, prices and GST rates copied
     as-is, GST always added (even if the quote hid it). Quote -> converted."""
@@ -526,6 +571,9 @@ def order_view(db: Session, o: SalesOrder) -> dict[str, Any]:
         "cancelled_by": o.cancelled_by,
         "cancelled_at": o.cancelled_at,
         "cancel_reason": o.cancel_reason,
+        "closed_by": o.closed_by,
+        "closed_at": o.closed_at,
+        "close_reason": o.close_reason,
         "created_at": o.created_at,
         "updated_at": o.updated_at,
     }

@@ -16,6 +16,7 @@ from app.sales.models import OPEN_ORDER_STATUSES
 from app.sales.schemas import (
     OrderStatus,
     SalesOrderCancelIn,
+    SalesOrderCloseIn,
     SalesOrderIn,
     SalesOrderOut,
     SalesOrderPage,
@@ -213,6 +214,25 @@ def post_cancel(
             db.rollback()
             raise HTTPException(403, f"Missing permission: {need}")
         svc.cancel(db, user, o, body.reason if body else None)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return _out(db, o)
+
+
+@router.post("/{order_id}/close", response_model=SalesOrderOut, responses=_ERRORS)
+def post_close(
+    order_id: uuid.UUID,
+    user: Annotated[User, Depends(require("sales.edit"))],
+    db: Db,
+    body: SalesOrderCloseIn | None = None,
+) -> SalesOrderOut:
+    """Close remaining (partly invoiced only, reason required): releases all
+    reservations; line quantities and the order total are unchanged."""
+    try:
+        o = svc.get_order(db, order_id, lock=True)
+        svc.close_order(db, user, o, body.reason if body else None)
         db.commit()
     except KNOWN_ERRORS as e:
         db.rollback()
