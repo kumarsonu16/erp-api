@@ -22,7 +22,7 @@ from app.inventory.models import Product, StockBalance
 from app.inventory.service import main_warehouse
 from app.sales.models import SalesOrder, SalesOrderLine, StockReservation
 
-Reason = Literal["confirm", "top_up", "edit", "release"]
+Reason = Literal["confirm", "top_up", "edit", "release", "invoice", "invoice_cancel"]
 _ZERO = Decimal(0)
 
 
@@ -97,8 +97,10 @@ def set_line_reserved(
     delta = new_reserved - line.reserved_qty
     if delta == 0:
         return delta
-    if new_reserved < 0 or new_reserved > line.qty:
-        raise ValueError("Reserved quantity must be between 0 and the line qty")
+    if new_reserved < 0 or new_reserved > line.qty - line.invoiced_qty:
+        raise ValueError(
+            "Reserved quantity must be between 0 and the line qty not yet invoiced"
+        )
     if delta > 0 and delta > available(bal):
         raise ValueError("Not enough available stock to reserve")
     line.reserved_qty = new_reserved
@@ -139,7 +141,7 @@ def reserve_for_order(
     balances = lock_balances(db, [ln.product_id for ln in lines])
     total = _ZERO
     for ln in lines:
-        short = ln.qty - ln.reserved_qty
+        short = ln.qty - ln.invoiced_qty - ln.reserved_qty  # not yet invoiced
         take = min(short, max(available(balances[ln.product_id]), _ZERO))
         if take > 0:
             total += set_line_reserved(

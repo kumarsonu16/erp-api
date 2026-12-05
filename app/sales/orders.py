@@ -20,7 +20,12 @@ from app.company.service import require_profile_ready
 from app.inventory.models import Product, StockBalance
 from app.numbering.service import next_number
 from app.sales import quotations as qsvc
-from app.sales.models import Quotation, SalesOrder, SalesOrderLine
+from app.sales.models import (
+    OPEN_ORDER_STATUSES,
+    Quotation,
+    SalesOrder,
+    SalesOrderLine,
+)
 from app.sales.quotations import Built, QuotationError
 from app.sales.reservations import (
     available,
@@ -116,7 +121,7 @@ def _build(
     takes no new line for an inactive product."""
     if cur is not None and cur.status == "cancelled":
         raise OrderError("Order is cancelled and can't be edited", 409)
-    confirmed = cur is not None and cur.status == "confirmed"
+    confirmed = cur is not None and cur.status in OPEN_ORDER_STATUSES
     if confirmed and cur is not None and data.customer_id != cur.customer_id:
         raise OrderError("Customer can't change after the order is confirmed", 409)
     b = qsvc.build(
@@ -211,14 +216,15 @@ def update_order(
     before = _audit_state(o, old)
     order_date = _order_date(data, o)
     b = _build(db, data, old, order_date, o)
-    if o.status == "confirmed":
+    if o.status in OPEN_ORDER_STATUSES:
         balances = lock_balances(
             db, [ln.product_id for ln in old if ln.reserved_qty > 0]
         )
         for r in b.resolved:
             ex = r.existing
-            if ex is not None and ex.reserved_qty > r.qty:
-                set_line_reserved(db, actor, ex, r.qty, "edit", balances=balances)
+            cap = r.qty - ex.invoiced_qty if ex is not None else _ZERO
+            if ex is not None and ex.reserved_qty > cap:
+                set_line_reserved(db, actor, ex, cap, "edit", balances=balances)
         for ln in qsvc.removed_lines(old, b):
             if ln.reserved_qty > 0:
                 set_line_reserved(db, actor, ln, _ZERO, "release", balances=balances)
@@ -270,7 +276,7 @@ def reserve_available(db: Session, actor: User, o: SalesOrder) -> SalesOrder:
     """Top up lines with a shortfall from what's available now."""
     if o.status == "draft":
         raise OrderError("Order is draft; confirm it first", 409)
-    if o.status != "confirmed":
+    if o.status not in OPEN_ORDER_STATUSES:
         raise OrderError(f"Order is {o.status} and can't reserve stock", 409)
     lines = get_lines(db, o.id)
     before = _audit_state(o, lines)
@@ -285,7 +291,7 @@ def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> Sales
         raise OrderError("Order is already cancelled", 409)
     reason = (reason or "").strip() or None
     was = o.status
-    if was == "confirmed":
+    if was in OPEN_ORDER_STATUSES:
         if reason is None:
             raise OrderError("Give a reason", 422)
         release_order(db, actor, o)
@@ -378,7 +384,8 @@ def _line_rows(
     short_any = False
     for row, ln in zip(rows, lines, strict=True):
         reserved = ln.reserved_qty if ln.reserved_qty is not None else _ZERO
-        short = ln.qty - reserved if status == "confirmed" else _ZERO
+        invoiced = ln.invoiced_qty if ln.invoiced_qty is not None else _ZERO
+        short = ln.qty - invoiced - reserved if status in OPEN_ORDER_STATUSES else _ZERO
         short_any = short_any or short > 0
         bal = balances.get(ln.product_id)
         row["reserved_qty"] = reserved
@@ -452,7 +459,7 @@ def preview(
     if cur is not None:
         for f in ("customer_po_number", "expected_dispatch_date", "notes"):
             setattr(o, f, getattr(cur, f))
-    if cur is not None and cur.status == "confirmed":
+    if cur is not None and cur.status in OPEN_ORDER_STATUSES:
         for f in ("customer_id", "customer_snapshot", "place_of_supply"):
             setattr(o, f, getattr(cur, f))
         o.seller_state_code = cur.seller_state_code
@@ -463,7 +470,8 @@ def preview(
     lines = qsvc.new_lines(b, SalesOrderLine)
     for ln, r in zip(lines, b.resolved, strict=True):
         held = r.existing.reserved_qty if r.existing is not None else _ZERO
-        ln.reserved_qty = min(held, ln.qty)
+        ln.invoiced_qty = r.existing.invoiced_qty if r.existing is not None else _ZERO
+        ln.reserved_qty = min(held, ln.qty - ln.invoiced_qty)
     return _view(db, o, lines, cur.status if cur else "draft")
 
 
@@ -472,10 +480,11 @@ def preview(
 
 def _has_shortfall():
     return and_(
-        SalesOrder.status == "confirmed",
+        SalesOrder.status.in_(OPEN_ORDER_STATUSES),
         exists().where(
             SalesOrderLine.sales_order_id == SalesOrder.id,
-            SalesOrderLine.reserved_qty < SalesOrderLine.qty,
+            SalesOrderLine.reserved_qty
+            < SalesOrderLine.qty - SalesOrderLine.invoiced_qty,
         ),
     )
 

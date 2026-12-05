@@ -33,8 +33,25 @@ QUOTATION_STATUSES = (
     "converted",
     "cancelled",
 )
-ORDER_STATUSES = ("draft", "confirmed", "cancelled")
-RESERVATION_REASONS = ("confirm", "top_up", "edit", "release")
+ORDER_STATUSES = (
+    "draft",
+    "confirmed",
+    "cancelled",
+    "partly_invoiced",
+    "invoiced",
+    "closed",
+)
+# Orders that hold reservations and can still be edited / invoiced.
+OPEN_ORDER_STATUSES = ("confirmed", "partly_invoiced")
+INVOICE_STATUSES = ("draft", "issued", "cancelled")
+RESERVATION_REASONS = (
+    "confirm",
+    "top_up",
+    "edit",
+    "release",
+    "invoice",
+    "invoice_cancel",
+)
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -158,6 +175,9 @@ class SalesOrder(UUIDPk, Timestamps, _Totals, Base):
     cancelled_by: Mapped[uuid.UUID | None] = _fk("users.id")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_reason: Mapped[str | None] = mapped_column(Text)
+    closed_by: Mapped[uuid.UUID | None] = _fk("users.id")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    close_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class SalesOrderLine(UUIDPk, _Line, Base):
@@ -170,7 +190,11 @@ class SalesOrderLine(UUIDPk, _Line, Base):
             "discount_pct BETWEEN 0 AND 100", name="ck_sales_order_lines_discount"
         ),
         CheckConstraint(
-            "reserved_qty >= 0 AND reserved_qty <= qty",
+            "invoiced_qty >= 0 AND invoiced_qty <= qty",
+            name="ck_sales_order_lines_invoiced",
+        ),
+        CheckConstraint(
+            "reserved_qty >= 0 AND reserved_qty <= qty - invoiced_qty",
             name="ck_sales_order_lines_reserved",
         ),
     )
@@ -180,6 +204,9 @@ class SalesOrderLine(UUIDPk, _Line, Base):
     )
     product_id: Mapped[uuid.UUID] = _fk("products.id", index=True)
     reserved_qty: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3), nullable=False, default=Decimal(0), server_default="0"
+    )
+    invoiced_qty: Mapped[Decimal] = mapped_column(
         Numeric(14, 3), nullable=False, default=Decimal(0), server_default="0"
     )
 
@@ -207,3 +234,8 @@ class StockReservation(UUIDPk, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+# Register the invoice tables whenever sales models load: stock_movements and
+# sales_order_lines reference them (circular, hence the late import).
+import app.invoices.models  # noqa: F401

@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 from app.company.service import get_profile
 from app.inventory.models import StockBalance
 from app.inventory.service import main_warehouse, receive_stock
-from app.sales.models import SalesOrder, SalesOrderLine, StockReservation
+from app.sales.models import (
+    OPEN_ORDER_STATUSES,
+    SalesOrder,
+    SalesOrderLine,
+    StockReservation,
+)
 from tests.test_rbac import _hdr, _make
 
 D = Decimal
@@ -25,7 +30,7 @@ def assert_reservation_invariant(db: Session) -> None:
         db.execute(
             select(SalesOrderLine.product_id, func.sum(SalesOrderLine.reserved_qty))
             .join(SalesOrder, SalesOrder.id == SalesOrderLine.sales_order_id)
-            .where(SalesOrder.status == "confirmed")
+            .where(SalesOrder.status.in_(OPEN_ORDER_STATUSES))
             .group_by(SalesOrderLine.product_id)
         ).all()
     )
@@ -47,7 +52,10 @@ def assert_reservation_invariant(db: Session) -> None:
         select(func.count())
         .select_from(SalesOrderLine)
         .join(SalesOrder, SalesOrder.id == SalesOrderLine.sales_order_id)
-        .where(SalesOrder.status != "confirmed", SalesOrderLine.reserved_qty != 0)
+        .where(
+            SalesOrder.status.not_in(OPEN_ORDER_STATUSES),
+            SalesOrderLine.reserved_qty != 0,
+        )
     )
     assert stray == 0
     for pid in set(by_lines) | set(by_log) | set(balances):

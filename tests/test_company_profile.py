@@ -191,3 +191,50 @@ def test_logo_cannot_point_at_a_non_image_file(client, db, seeded, logo_store): 
     get_profile(db).logo_file_id = bill.id
     db.commit()
     assert client.get(LOGO, headers=h).status_code == 404
+
+
+def test_put_company_bank_details(client, db, seeded):  # noqa: F811
+    _make(db, "a@x.com", ["Admin"])
+    h = _hdr(client, "a@x.com")
+    r = client.put(
+        URL,
+        headers=h,
+        json={
+            "legal_name": "Acme",
+            "bank_account_name": "Acme Pvt Ltd",
+            "bank_name": "HDFC Bank",
+            "bank_account_number": "50100012345678",
+            "bank_ifsc": " hdfc0001234 ",
+            "bank_branch": "Pune",
+            "upi_id": "acme.pay@okhdfc",
+            "invoice_terms": "Pay in 15 days",
+        },
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["bank_ifsc"] == "HDFC0001234" and d["upi_id"] == "acme.pay@okhdfc"
+    assert d["invoice_terms"] == "Pay in 15 days" and d["bank_name"] == "HDFC Bank"
+    assert client.get(URL, headers=h).json()["bank_branch"] == "Pune"
+    # blank clears
+    r = client.put(URL, headers=h, json={"legal_name": "Acme", "bank_ifsc": ""})
+    assert r.status_code == 200 and r.json()["bank_ifsc"] is None
+
+
+@pytest.mark.parametrize("field,value", [
+    ("bank_ifsc", "ABCD1234567"),
+    ("bank_ifsc", "HDFC001234"),
+    ("upi_id", "no-at-sign"),
+    ("upi_id", "a b@bank"),
+])  # fmt: skip
+def test_put_company_rejects_bad_bank_fields(client, db, seeded, field, value):  # noqa: F811
+    _make(db, "a@x.com", ["Admin"])
+    r = client.put(
+        URL,
+        headers=_hdr(client, "a@x.com"),
+        json={"legal_name": "Acme", field: value},
+    )
+    assert r.status_code == 422
+
+
+def test_in_use_modules_include_invoices():
+    assert "invoices" in IN_USE_MODULES

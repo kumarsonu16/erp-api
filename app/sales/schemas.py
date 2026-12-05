@@ -148,7 +148,9 @@ class QuotationPage(BaseModel):
 
 # --- sales orders -----------------------------------------------------------
 
-OrderStatus = Literal["draft", "confirmed", "cancelled"]
+OrderStatus = Literal[
+    "draft", "confirmed", "cancelled", "partly_invoiced", "invoiced", "closed"
+]
 
 
 class SalesOrderLineIn(QuotationLineIn):

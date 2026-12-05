@@ -97,7 +97,7 @@ def test_downgrade_0019_refuses_with_quotation() -> None:
                     text(
                         "INSERT INTO sales_orders (id, number, status, order_date, "
                         "customer_id) "
-                        "VALUES (:i, 'SO/1', 'invoiced', '2026-12-05', :c)"
+                        "VALUES (:i, 'SO/1', 'bogus', '2026-12-05', :c)"
                     ),
                     {"i": qid, "c": cid},
                 )

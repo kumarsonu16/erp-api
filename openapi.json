@@ -685,6 +685,66 @@
             ],
             "title": "Address Line2"
           },
+          "bank_account_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Name"
+          },
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_branch": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Branch"
+          },
+          "bank_ifsc": {
+            "anyOf": [
+              {
+                "maxLength": 11,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Ifsc"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
           "city": {
             "anyOf": [
               {
@@ -720,6 +780,18 @@
               }
             ],
             "title": "Gstin"
+          },
+          "invoice_terms": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Terms"
           },
           "legal_name": {
             "anyOf": [
@@ -823,6 +895,18 @@
               }
             ],
             "title": "Trade Name"
+          },
+          "upi_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Id"
           }
         },
         "title": "CompanyIn",
@@ -851,6 +935,61 @@
               }
             ],
             "title": "Address Line2"
+          },
+          "bank_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Name"
+          },
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Branch"
+          },
+          "bank_ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Ifsc"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
           },
           "city": {
             "anyOf": [
@@ -889,6 +1028,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "invoice_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Terms"
           },
           "legal_name": {
             "anyOf": [
@@ -987,6 +1137,17 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "upi_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upi Id"
           }
         },
         "required": [
@@ -1003,6 +1164,13 @@
           "phone",
           "email",
           "logo_file_id",
+          "bank_account_name",
+          "bank_name",
+          "bank_account_number",
+          "bank_ifsc",
+          "bank_branch",
+          "upi_id",
+          "invoice_terms",
           "quotation_terms",
           "quotation_validity_days",
           "updated_at"
@@ -7365,7 +7533,10 @@
             "enum": [
               "draft",
               "confirmed",
-              "cancelled"
+              "cancelled",
+              "partly_invoiced",
+              "invoiced",
+              "closed"
             ],
             "title": "Status",
             "type": "string"
@@ -7738,7 +7909,10 @@
             "enum": [
               "draft",
               "confirmed",
-              "cancelled"
+              "cancelled",
+              "partly_invoiced",
+              "invoiced",
+              "closed"
             ],
             "title": "Status",
             "type": "string"
@@ -14664,7 +14838,10 @@
                   "enum": [
                     "draft",
                     "confirmed",
-                    "cancelled"
+                    "cancelled",
+                    "partly_invoiced",
+                    "invoiced",
+                    "closed"
                   ],
                   "type": "string"
                 },

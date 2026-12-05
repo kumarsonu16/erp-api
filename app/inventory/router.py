@@ -31,7 +31,7 @@ from app.masters.models import Brand, Category, HsnCode
 from app.opening_stock.models import OpeningStockEntry
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require, require_any
-from app.sales.models import SalesOrder, SalesOrderLine
+from app.sales.models import OPEN_ORDER_STATUSES, SalesOrder, SalesOrderLine
 from app.serials.models import SerialUnit
 from app.serials.service import (
     product_serials_pending,
@@ -287,7 +287,8 @@ def _open_orders(db: Session, product_id: uuid.UUID) -> list[OpenOrderRow]:
         )
         .join(SalesOrderLine, SalesOrderLine.sales_order_id == SalesOrder.id)
         .where(
-            SalesOrder.status == "confirmed", SalesOrderLine.product_id == product_id
+            SalesOrder.status.in_(OPEN_ORDER_STATUSES),
+            SalesOrderLine.product_id == product_id,
         )
         .group_by(SalesOrder.id)
         .order_by(SalesOrder.order_date, SalesOrder.number)

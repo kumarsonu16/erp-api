@@ -12,6 +12,7 @@ from app.rbac.service import user_permissions
 from app.sales import orders as svc
 from app.sales import pdf as pdf_svc
 from app.sales.http import KNOWN_ERRORS, http_error
+from app.sales.models import OPEN_ORDER_STATUSES
 from app.sales.schemas import (
     OrderStatus,
     SalesOrderCancelIn,
@@ -207,7 +208,7 @@ def post_cancel(
     all reservations."""
     try:
         o = svc.get_order(db, order_id, lock=True)
-        need = "sales.approve" if o.status == "confirmed" else "sales.edit"
+        need = "sales.approve" if o.status in OPEN_ORDER_STATUSES else "sales.edit"
         if need not in user_permissions(db, user):
             db.rollback()
             raise HTTPException(403, f"Missing permission: {need}")

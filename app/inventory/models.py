@@ -24,6 +24,7 @@ MOVEMENT_TYPES = (
     "pc_assembly",
     "pc_disassembly",
     "opening_stock",
+    "sales_cancel",
 )
 
 
@@ -106,6 +107,10 @@ class StockMovement(UUIDPk, Base):
     )
     opening_stock_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("opening_stock_entries.id")
+    )
+    sales_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sales_invoices.id", name="fk_stock_movements_sales_invoice_id"),
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id")
