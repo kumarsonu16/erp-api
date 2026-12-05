@@ -5922,6 +5922,22 @@
             "default": "0",
             "title": "Discount Pct"
           },
+          "gst_rate": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst Rate"
+          },
           "id": {
             "anyOf": [
               {
@@ -6000,6 +6016,10 @@
           "gst_rate": {
             "title": "Gst Rate",
             "type": "string"
+          },
+          "gst_rate_manual": {
+            "title": "Gst Rate Manual",
+            "type": "boolean"
           },
           "hsn_code": {
             "anyOf": [
@@ -6084,6 +6104,7 @@
           "discount_pct",
           "taxable_value",
           "gst_rate",
+          "gst_rate_manual",
           "cgst",
           "sgst",
           "igst",
@@ -6922,6 +6943,22 @@
             "default": "0",
             "title": "Discount Pct"
           },
+          "gst_rate": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst Rate"
+          },
           "id": {
             "anyOf": [
               {
@@ -7004,6 +7041,10 @@
           "gst_rate": {
             "title": "Gst Rate",
             "type": "string"
+          },
+          "gst_rate_manual": {
+            "title": "Gst Rate Manual",
+            "type": "boolean"
           },
           "hsn_code": {
             "anyOf": [
@@ -7096,6 +7137,7 @@
           "discount_pct",
           "taxable_value",
           "gst_rate",
+          "gst_rate_manual",
           "cgst",
           "sgst",
           "igst",

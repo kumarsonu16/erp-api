@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
     true,
@@ -72,6 +73,9 @@ class _Line:
     taxable_value: Mapped[Decimal] = _money()
     gst_rate: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, default=Decimal(0), server_default="0"
+    )
+    gst_rate_manual: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
     )
     cgst: Mapped[Decimal] = _money()
     sgst: Mapped[Decimal] = _money()

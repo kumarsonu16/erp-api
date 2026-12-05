@@ -26,6 +26,10 @@ class QuotationLineIn(BaseModel):
     discount_pct: Annotated[
         Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)
     ] = Decimal(0)
+    # Overrides the HSN/product rate for this line; null/omitted = automatic.
+    gst_rate: Annotated[
+        Decimal | None, Field(ge=0, le=100, max_digits=5, decimal_places=2)
+    ] = None
 
     @field_validator("description")
     @classmethod
@@ -74,6 +78,7 @@ class QuotationLineOut(BaseModel):
     discount_pct: Decimal
     taxable_value: Decimal
     gst_rate: Decimal
+    gst_rate_manual: bool
     cgst: Decimal
     sgst: Decimal
     igst: Decimal

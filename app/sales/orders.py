@@ -329,6 +329,7 @@ def convert_quotation(db: Session, actor: User, q: Quotation) -> SalesOrder:
                 qty=ln.qty,
                 unit_price=ln.unit_price,
                 discount_pct=ln.discount_pct,
+                gst_rate=ln.gst_rate if ln.gst_rate_manual else None,
             )
             for ln in qlines
         ],
@@ -369,10 +370,10 @@ def convert_quotation(db: Session, actor: User, q: Quotation) -> SalesOrder:
 
 
 def _line_rows(
-    db: Session, lines: Sequence[SalesOrderLine], status: str
+    db: Session, lines: Sequence[SalesOrderLine], status: str, doc_date: date
 ) -> tuple[list[dict], list[dict], bool]:
     balances: dict[uuid.UUID, StockBalance] = {}
-    rows, warnings = qsvc.line_views(db, lines, balances)
+    rows, warnings = qsvc.line_views(db, lines, balances, doc_date)
     short_any = False
     for row, ln in zip(rows, lines, strict=True):
         reserved = ln.reserved_qty if ln.reserved_qty is not None else _ZERO
@@ -388,7 +389,7 @@ def _line_rows(
 def _view(
     db: Session, o: SalesOrder, lines: Sequence[SalesOrderLine], status: str
 ) -> dict[str, Any]:
-    rows, warnings, short_any = _line_rows(db, lines, status)
+    rows, warnings, short_any = _line_rows(db, lines, status, o.order_date)
     snap = o.customer_snapshot or {}
     return {
         "order_date": o.order_date,

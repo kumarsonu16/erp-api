@@ -57,6 +57,7 @@ class ResolvedLine:
     unit_price: Decimal
     discount_pct: Decimal
     gst_rate: Decimal
+    gst_rate_manual: bool = False
     existing: Any | None = None  # matched stored line, kept in place
 
 
@@ -84,6 +85,24 @@ def _whole(qty: Decimal) -> bool:
     return qty == qty.to_integral_value()
 
 
+def _auto_rate(db: Session, p: Product, doc_date: date) -> tuple[str | None, Decimal]:
+    """(HSN code, GST rate) from the HSN master on `doc_date`, falling back to
+    the product's own rate."""
+    hsn, rate = None, p.gst_rate
+    if p.hsn_code_id is not None:
+        code = db.get(HsnCode, p.hsn_code_id)
+        hsn = code.code if code else None
+        hr = rate_on(db, p.hsn_code_id, doc_date)
+        if hr is not None:
+            rate = hr.gst_rate
+    return hsn, rate
+
+
+def _pct(rate: Decimal) -> str:
+    s = format(rate.normalize(), "f")
+    return s
+
+
 def resolve_lines(
     db: Session,
     data_lines: Sequence[Any],
@@ -95,8 +114,10 @@ def resolve_lines(
     An incoming line is matched to a stored line by its `id` first (it must
     belong to this document); lines without an id take the next unclaimed
     stored line of the same product. A matched line keeps its stored rate and
-    HSN; new lines (or a changed product) resolve the rate from the HSN
-    master on `doc_date`, falling back to the product's own rate.
+    HSN unless the incoming `gst_rate` overrides it (a manual rate; null on a
+    manual line hands it back to the HSN master); new lines (or a changed
+    product) resolve the rate from the HSN master on `doc_date`, falling back
+    to the product's own rate.
     """
     ids = {ln.product_id for ln in data_lines}
     products = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
@@ -134,17 +155,18 @@ def resolve_lines(
                 matched = claimed[i]
         elif getattr(ln, "id", None) is None and spare.get(p.id):
             matched = spare[p.id].pop(0)
+        manual = ln.gst_rate is not None
         if matched is not None:
-            rate, hsn = matched.gst_rate, matched.hsn_code
-        else:
-            hsn = None
-            rate = p.gst_rate
-            if p.hsn_code_id is not None:
-                code = db.get(HsnCode, p.hsn_code_id)
-                hsn = code.code if code else None
-                hr = rate_on(db, p.hsn_code_id, doc_date)
-                if hr is not None:
-                    rate = hr.gst_rate
+            hsn = matched.hsn_code
+            rate = matched.gst_rate
+        if matched is None or (not manual and matched.gst_rate_manual):
+            # New line, or a manual rate handed back to automatic.
+            hsn_now, auto = _auto_rate(db, p, doc_date)
+            rate = auto
+            if matched is None:
+                hsn = hsn_now
+        if manual:
+            rate = ln.gst_rate
         out.append(
             ResolvedLine(
                 product=p,
@@ -155,6 +177,7 @@ def resolve_lines(
                 unit_price=ln.unit_price,
                 discount_pct=ln.discount_pct,
                 gst_rate=rate,
+                gst_rate_manual=manual,
                 existing=matched,
             )
         )
@@ -189,12 +212,35 @@ def line_extras(
     return balances, prods
 
 
+def _rate_mismatch(
+    db: Session, ln: Any, p: Product, doc_date: date
+) -> dict[str, Any] | None:
+    """Warning for a manual rate that differs from the HSN rate on the
+    document date (the product's rate when it has no HSN master rate)."""
+    hsn_rate = None
+    if p.hsn_code_id is not None:
+        hr = rate_on(db, p.hsn_code_id, doc_date)
+        hsn_rate = hr.gst_rate if hr is not None else None
+    if hsn_rate is not None and ln.hsn_code is not None:
+        ref, expected = f"HSN {ln.hsn_code} rate", hsn_rate
+    else:
+        ref, expected = "product rate", p.gst_rate
+    if ln.gst_rate == expected:
+        return None
+    return {
+        "code": "rate_mismatch",
+        "line_no": ln.line_no,
+        "message": f"GST {_pct(ln.gst_rate)}% differs from {ref} {_pct(expected)}%",
+    }
+
+
 def line_views(
     db: Session,
     lines: Sequence[Any],
     balances: dict[uuid.UUID, StockBalance] | None = None,
+    doc_date: date | None = None,
 ) -> tuple[list[dict], list[dict]]:
-    """Detail rows (with cost/margin) and no-HSN warnings for stored lines."""
+    """Detail rows (with cost/margin), no-HSN and rate-mismatch warnings."""
     found, prods = line_extras(db, lines)
     if balances is not None:
         balances.update(found)
@@ -215,6 +261,7 @@ def line_views(
                 "discount_pct": ln.discount_pct,
                 "taxable_value": ln.taxable_value,
                 "gst_rate": ln.gst_rate,
+                "gst_rate_manual": ln.gst_rate_manual,
                 "cgst": ln.cgst,
                 "sgst": ln.sgst,
                 "igst": ln.igst,
@@ -232,6 +279,10 @@ def line_views(
                     "message": f"No HSN on {p.name}",
                 }
             )
+        if p is not None and ln.gst_rate_manual:
+            warn = _rate_mismatch(db, ln, p, doc_date or today_ist())
+            if warn:
+                warnings.append(warn)
     return rows, warnings
 
 
@@ -346,6 +397,7 @@ def fill_line[L: (QuotationLine, SalesOrderLine)](
     ln.discount_pct = r.discount_pct
     ln.taxable_value = t.taxable
     ln.gst_rate = r.gst_rate
+    ln.gst_rate_manual = r.gst_rate_manual
     ln.cgst, ln.sgst, ln.igst, ln.line_total = t.cgst, t.sgst, t.igst, t.line_total
     return ln
 
@@ -577,6 +629,7 @@ def duplicate(db: Session, actor: User, q: Quotation) -> Quotation:
                 qty=ln.qty,
                 unit_price=ln.unit_price,
                 discount_pct=ln.discount_pct,
+                gst_rate=ln.gst_rate if ln.gst_rate_manual else None,
             )
             for ln in src
         ],
@@ -595,7 +648,7 @@ def duplicate(db: Session, actor: User, q: Quotation) -> Quotation:
 
 
 def _view(db: Session, q: Quotation, lines: Sequence[Any]) -> dict[str, Any]:
-    rows, warnings = line_views(db, lines)
+    rows, warnings = line_views(db, lines, doc_date=q.quote_date)
     snap = q.customer_snapshot or {}
     return {
         "quote_date": q.quote_date,
