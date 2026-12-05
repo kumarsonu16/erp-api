@@ -52,7 +52,7 @@ class QuotationIn(BaseModel):
         return v.strip()
 
 
-class Warning(BaseModel):
+class DocWarning(BaseModel):
     code: str
     line_no: int
     message: str
@@ -78,6 +78,10 @@ class QuotationLineOut(BaseModel):
     margin_pct: Decimal | None
 
 
+class QuotationPreviewIn(QuotationIn):
+    quotation_id: uuid.UUID | None = None
+
+
 class QuotationPreview(BaseModel):
     quote_date: date
     valid_until: date
@@ -96,7 +100,7 @@ class QuotationPreview(BaseModel):
     round_off: Decimal
     grand_total: Decimal
     lines: list[QuotationLineOut]
-    warnings: list[Warning]
+    warnings: list[DocWarning]
 
 
 class OrderRef(BaseModel):

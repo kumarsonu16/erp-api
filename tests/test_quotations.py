@@ -369,8 +369,10 @@ def test_duplicate_copies_as_is_new_number_draft(client, db, ctx):
     ln, src = d["lines"][0], q["lines"][0]
     assert ln["description"] == "Custom"
     assert D(ln["unit_price"]) == D("777") and D(ln["discount_pct"]) == D("5")
-    assert D(ln["gst_rate"]) == D("18")
-    assert D(d["grand_total"]) == D(q["grand_total"])
+    # rates are re-resolved on the new document date; prices stay as-is
+    assert D(ln["gst_rate"]) == D("28") and D(ln["taxable_value"]) == D(
+        src["taxable_value"]
+    )
     assert ln["id"] != src["id"]
     assert client.get(f"{URL}/{q['id']}", headers=ctx.hdr).json()["status"] == "sent"
 
@@ -570,3 +572,69 @@ def test_audit_rows(client, db, ctx):
     assert upd.before["grand_total"] != upd.after["grand_total"]
     dup = db.scalar(select(AuditLog).where(AuditLog.action == "quotation.duplicated"))
     assert str(dup.entity_id) == d["id"] and dup.after["source_id"] == q["id"]
+
+
+def _bump_hsn_rate(db, h, new="28"):
+    db.execute(
+        HsnRate.__table__.update()
+        .where(HsnRate.hsn_code_id == h.id)
+        .values(gst_rate=D(new))
+    )
+    db.commit()
+
+
+def test_preview_with_quotation_id_matches_put(client, db, ctx):
+    c = _customer(db)
+    h = _hsn(db, rate="18")
+    p = _product(db, hsn=h)
+    q = _create(client, ctx, c, [_ln(p)])
+    _bump_hsn_rate(db, h)
+    body = _body(c, [_ln(p, qty="3")])
+    fresh = client.post(f"{URL}/preview", headers=ctx.hdr, json=body).json()
+    assert D(fresh["lines"][0]["gst_rate"]) == D("28")
+    prev = client.post(
+        f"{URL}/preview", headers=ctx.hdr, json={**body, "quotation_id": q["id"]}
+    )
+    assert prev.status_code == 200, prev.text
+    saved = client.put(f"{URL}/{q['id']}", headers=ctx.hdr, json=body).json()
+    assert D(prev.json()["grand_total"]) == D(saved["grand_total"])
+    assert D(prev.json()["lines"][0]["gst_rate"]) == D("18")
+    missing = {**body, "quotation_id": str(uuid.uuid4())}
+    assert (
+        client.post(f"{URL}/preview", headers=ctx.hdr, json=missing).status_code == 404
+    )
+
+
+def test_no_hsn_warning_uses_stored_line(client, db, ctx):
+    c = _customer(db)
+    p = _product(db, "Later", rate="12")
+    q = _create(client, ctx, c, [_ln(p)])
+    assert len(q["warnings"]) == 1
+    p.hsn_code_id = _hsn(db).id  # product gains an HSN after the line was stored
+    db.commit()
+    got = client.get(f"{URL}/{q['id']}", headers=ctx.hdr).json()
+    assert len(got["warnings"]) == 1  # stored line still has no HSN
+
+
+def test_put_keeps_line_ids_for_matched_lines(client, db, ctx):
+    c = _customer(db)
+    a, b, n = _product(db, "A"), _product(db, "B"), _product(db, "N")
+    q = _create(client, ctx, c, [_ln(a), _ln(b)])
+    ida, idb = (x["id"] for x in q["lines"])
+    r = _put(client, ctx, q["id"], c, [_ln(b, qty="5", price="900"), _ln(a, qty="7")])
+    assert r.status_code == 200, r.text
+    lines = r.json()["lines"]
+    assert [x["id"] for x in lines] == [idb, ida]
+    assert [x["line_no"] for x in lines] == [1, 2]
+    assert D(lines[0]["qty"]) == 5 and D(lines[0]["unit_price"]) == 900
+    r = _put(client, ctx, q["id"], c, [_ln(a), _ln(n)])
+    lines = r.json()["lines"]
+    assert lines[0]["id"] == ida and lines[1]["id"] not in (ida, idb)
+    assert len(lines) == 2
+
+
+def test_put_omitted_notes_keeps_value(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    q = _create(client, ctx, c, [_ln(p)], notes="keep me")
+    assert _put(client, ctx, q["id"], c, [_ln(p)]).json()["notes"] == "keep me"
+    assert _put(client, ctx, q["id"], c, [_ln(p)], notes="").json()["notes"] is None

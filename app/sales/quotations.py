@@ -57,6 +57,7 @@ class ResolvedLine:
     unit_price: Decimal
     discount_pct: Decimal
     gst_rate: Decimal
+    existing: Any | None = None  # matched stored line, kept in place
 
 
 # --- shared with sales orders ----------------------------------------------
@@ -111,8 +112,10 @@ def resolve_lines(
                 f"Quantity of {p.name} must be a whole number", 422, [*loc, "qty"]
             )
         prior = spare.get(p.id)
+        matched = None
         if prior:
             old = prior.pop(0)
+            matched = old
             rate, hsn = old.gst_rate, old.hsn_code
         else:
             hsn = None
@@ -133,6 +136,7 @@ def resolve_lines(
                 unit_price=ln.unit_price,
                 discount_pct=ln.discount_pct,
                 gst_rate=rate,
+                existing=matched,
             )
         )
     return out
@@ -194,7 +198,7 @@ def line_views(db: Session, lines: Sequence[Any]) -> tuple[list[dict], list[dict
             }
         )
         p = prods.get(ln.product_id)
-        if p is not None and p.hsn_code_id is None:
+        if p is not None and ln.hsn_code is None:
             warnings.append(
                 {
                     "code": "no_hsn",
@@ -251,26 +255,51 @@ def _dates(
     return quote_date, valid_until
 
 
+def _fill(
+    ln: QuotationLine, line_no: int, r: ResolvedLine, t: tax.LineTax
+) -> QuotationLine:
+    ln.line_no = line_no
+    ln.product_id = r.product.id
+    ln.description = r.description
+    ln.hsn_code = r.hsn_code
+    ln.qty = r.qty
+    ln.unit = r.unit
+    ln.unit_price = r.unit_price
+    ln.discount_pct = r.discount_pct
+    ln.taxable_value = t.taxable
+    ln.gst_rate = r.gst_rate
+    ln.cgst, ln.sgst, ln.igst, ln.line_total = t.cgst, t.sgst, t.igst, t.line_total
+    return ln
+
+
 def _new_lines(b: _Built) -> list[QuotationLine]:
     return [
-        QuotationLine(
-            line_no=i,
-            product_id=r.product.id,
-            description=r.description,
-            hsn_code=r.hsn_code,
-            qty=r.qty,
-            unit=r.unit,
-            unit_price=r.unit_price,
-            discount_pct=r.discount_pct,
-            taxable_value=t.taxable,
-            gst_rate=r.gst_rate,
-            cgst=t.cgst,
-            sgst=t.sgst,
-            igst=t.igst,
-            line_total=t.line_total,
-        )
+        _fill(QuotationLine(), i, r, t)
         for i, (r, t) in enumerate(zip(b.resolved, b.taxes, strict=True), start=1)
     ]
+
+
+def _sync_lines(
+    db: Session, q: Quotation, old: list[QuotationLine], b: _Built
+) -> list[QuotationLine]:
+    """Update matched lines in place (ids stay), delete the rest, add new."""
+    keep = {id(r.existing) for r in b.resolved if r.existing is not None}
+    gone = [ln.id for ln in old if id(ln) not in keep]
+    if gone:
+        db.execute(delete(QuotationLine).where(QuotationLine.id.in_(gone)))
+    for i, ln in enumerate(x for x in old if id(x) in keep):
+        ln.line_no = 10_000 + i  # step aside so reordering can't clash
+    db.flush()
+    out: list[QuotationLine] = []
+    for i, (r, t) in enumerate(zip(b.resolved, b.taxes, strict=True), start=1):
+        if r.existing is not None:
+            out.append(_fill(r.existing, i, r, t))
+        else:
+            ln = _fill(QuotationLine(quotation_id=q.id), i, r, t)
+            db.add(ln)
+            out.append(ln)
+    db.flush()
+    return out
 
 
 def _set_header(q: Quotation, data: QuotationIn, b: _Built) -> None:
@@ -390,17 +419,14 @@ def update_quotation(
     seller = require_profile_ready(db)
     quote_date, valid_until = _dates(data, seller, q)
     b = _build(db, data, old_lines, quote_date)
-    db.execute(delete(QuotationLine).where(QuotationLine.quotation_id == q.id))
-    db.flush()
     q.quote_date, q.valid_until = quote_date, valid_until
     if data.terms is not None:
         q.terms = data.terms or None
+    old_notes = q.notes
     _set_header(q, data, b)
-    lines = _new_lines(b)
-    for ln in lines:
-        ln.quotation_id = q.id
-    db.add_all(lines)
-    db.flush()
+    if data.notes is None:  # omitted keeps the stored value; "" clears it
+        q.notes = old_notes
+    lines = _sync_lines(db, q, old_lines, b)
     record(
         db,
         actor=actor,
@@ -411,13 +437,6 @@ def update_quotation(
         after=_audit_state(q, lines),
     )
     return q
-
-
-@dataclass
-class SimpleLine:
-    product_id: uuid.UUID
-    gst_rate: Decimal
-    hsn_code: str | None
 
 
 def transition(db: Session, actor: User, q: Quotation, action: Action) -> Quotation:
@@ -445,7 +464,8 @@ def transition(db: Session, actor: User, q: Quotation, action: Action) -> Quotat
 
 
 def duplicate(db: Session, actor: User, q: Quotation) -> Quotation:
-    """New draft, today's date, same customer and lines copied as-is."""
+    """New draft dated today; lines copied with their prices as-is, GST rates
+    re-resolved on the new date."""
     src = get_lines(db, q.id)
     data = QuotationIn(
         customer_id=q.customer_id,
@@ -467,7 +487,7 @@ def duplicate(db: Session, actor: User, q: Quotation) -> Quotation:
         db,
         actor,
         data,
-        [SimpleLine(ln.product_id, ln.gst_rate, ln.hsn_code) for ln in src],
+        [],  # rates re-resolve on today's date; prices stay as copied
         "quotation.duplicated",
         {"source_id": str(q.id), "source_number": q.number},
     )
@@ -520,20 +540,25 @@ def quotation_view(db: Session, q: Quotation) -> dict[str, Any]:
     }
 
 
-def preview(db: Session, data: QuotationIn) -> dict[str, Any]:
-    """Priced document without saving or taking a number."""
+def preview(
+    db: Session, data: QuotationIn, quotation_id: uuid.UUID | None = None
+) -> dict[str, Any]:
+    """Priced document without saving or taking a number. With `quotation_id`
+    the stored lines' rates are kept, exactly as a save would."""
     seller = require_profile_ready(db)
-    quote_date, valid_until = _dates(data, seller)
-    b = _build(db, data, [], quote_date)
+    cur = get_quotation(db, quotation_id) if quotation_id else None
+    existing = get_lines(db, cur.id) if cur else []
+    quote_date, valid_until = _dates(data, seller, cur)
+    b = _build(db, data, existing, quote_date)
     q = Quotation(
         quote_date=quote_date,
         valid_until=valid_until,
         terms=(seller.quotation_terms if data.terms is None else data.terms) or None,
     )
     _set_header(q, data, b)
+    if cur is not None and data.notes is None:
+        q.notes = cur.notes
     lines = _new_lines(b)
-    for i, ln in enumerate(lines, start=1):
-        ln.line_no = i
     return _view(db, q, lines)
 
 

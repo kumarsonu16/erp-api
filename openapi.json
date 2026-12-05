@@ -1749,6 +1749,29 @@
         "title": "CustomerUpdate",
         "type": "object"
       },
+      "DocWarning": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "line_no",
+          "message"
+        ],
+        "title": "DocWarning",
+        "type": "object"
+      },
       "DraftOut": {
         "properties": {
           "cancel_reason": {
@@ -6163,7 +6186,7 @@
           },
           "warnings": {
             "items": {
-              "$ref": "#/components/schemas/Warning"
+              "$ref": "#/components/schemas/DocWarning"
             },
             "title": "Warnings",
             "type": "array"
@@ -6335,7 +6358,7 @@
           },
           "warnings": {
             "items": {
-              "$ref": "#/components/schemas/Warning"
+              "$ref": "#/components/schemas/DocWarning"
             },
             "title": "Warnings",
             "type": "array"
@@ -6362,6 +6385,96 @@
           "warnings"
         ],
         "title": "QuotationPreview",
+        "type": "object"
+      },
+      "QuotationPreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "include_gst": {
+            "default": true,
+            "title": "Include Gst",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuotationLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "quotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quotation Id"
+          },
+          "quote_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Date"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "customer_id",
+          "lines"
+        ],
+        "title": "QuotationPreviewIn",
         "type": "object"
       },
       "QuotationRow": {
@@ -12376,7 +12489,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/QuotationIn"
+                "$ref": "#/components/schemas/QuotationPreviewIn"
               }
             }
           },

@@ -16,6 +16,7 @@ from app.sales.schemas import (
     QuotationOut,
     QuotationPage,
     QuotationPreview,
+    QuotationPreviewIn,
 )
 from app.sales.tax import TaxError
 
@@ -72,13 +73,13 @@ def get_quotations(
 
 @router.post("/preview", response_model=QuotationPreview, responses=_ERRORS)
 def post_preview(
-    body: QuotationIn,
+    body: QuotationPreviewIn,
     _: Annotated[User, Depends(require_any("quotations.create", "quotations.edit"))],
     db: Db,
 ) -> QuotationPreview:
     """Price a document without saving it or taking a number."""
     try:
-        view = svc.preview(db, body)
+        view = svc.preview(db, body, body.quotation_id)
     except _Known as e:
         db.rollback()
         raise _http(e) from e
