@@ -304,7 +304,8 @@ def _check_gstin_state(c: Customer, pos: str | None) -> None:
     if state and state != pos:
         raise InvoiceError(
             f"Customer GSTIN is for state {state} but this order's place of "
-            f"supply is {pos}",
+            f"supply is {pos}. Close the remaining items and create a new order "
+            "for the new state.",
             422,
         )
 

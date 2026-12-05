@@ -26,6 +26,7 @@ from app.inventory.service import (
     product_in_use,
     update_product,
 )
+from app.invoices.models import SalesInvoice
 from app.masters.hsn import current_rate
 from app.masters.models import Brand, Category, HsnCode
 from app.opening_stock.models import OpeningStockEntry
@@ -217,7 +218,11 @@ def _detail(db: Session, p: Product) -> ProductDetail:
     ).one()
     rows = db.execute(
         select(
-            StockMovement, Vendor.name, PurchaseInvoice.number, OpeningStockEntry.number
+            StockMovement,
+            Vendor.name,
+            PurchaseInvoice.number,
+            OpeningStockEntry.number,
+            SalesInvoice.number,
         )
         .outerjoin(Vendor, Vendor.id == StockMovement.vendor_id)
         .outerjoin(
@@ -227,6 +232,7 @@ def _detail(db: Session, p: Product) -> ProductDetail:
             OpeningStockEntry,
             OpeningStockEntry.id == StockMovement.opening_stock_entry_id,
         )
+        .outerjoin(SalesInvoice, SalesInvoice.id == StockMovement.sales_invoice_id)
         .where(StockMovement.product_id == p.id)
         .order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
         .limit(20)
@@ -268,8 +274,10 @@ def _detail(db: Session, p: Product) -> ProductDetail:
                 invoice_number=number,
                 opening_stock_entry_id=m.opening_stock_entry_id,
                 opening_stock_number=os_number,
+                sales_invoice_id=m.sales_invoice_id,
+                sales_invoice_number=si_number,
             )
-            for m, vendor_name, number, os_number in rows
+            for m, vendor_name, number, os_number, si_number in rows
         ],
         open_orders=_open_orders(db, p.id),
     )

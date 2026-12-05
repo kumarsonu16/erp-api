@@ -276,3 +276,17 @@ def test_references_reject_lines_and_need_edit(client, db, ctx):
     )
     assert r.status_code == 409
     assert SO  # imported for symmetry with other modules
+
+
+def test_product_movements_carry_sales_invoice_ref(client, db, ctx):
+    p = _product(db, hsn=_hsn(db, code="84710077"))
+    e = confirmed(client, db, ctx, qty="5", stock="5", p=p)
+    inv = issued(client, db, ctx, e, "2")
+    assert cancel(client, ctx, inv["id"]).status_code == 200
+    r = client.get(f"/api/crm/products/{p.id}", headers=ctx.hdr)
+    assert r.status_code == 200, r.text
+    mv = {m["type"]: m for m in r.json()["movements"]}
+    for t in ("sales_dispatch", "sales_cancel"):
+        assert mv[t]["sales_invoice_id"] == inv["id"]
+        assert mv[t]["sales_invoice_number"] == inv["number"]
+        assert mv[t]["invoice_id"] is None

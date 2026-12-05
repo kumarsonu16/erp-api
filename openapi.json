@@ -6828,6 +6828,29 @@
             "title": "Qty",
             "type": "string"
           },
+          "sales_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Invoice Id"
+          },
+          "sales_invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Invoice Number"
+          },
           "type": {
             "title": "Type",
             "type": "string"

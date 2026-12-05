@@ -207,7 +207,8 @@ def test_gstin_state_must_match_place_of_supply(client, db, ctx):
     r = issue(client, ctx, d["id"])
     assert r.status_code == 422
     assert r.json()["detail"] == (
-        "Customer GSTIN is for state 29 but this order's place of supply is 27"
+        "Customer GSTIN is for state 29 but this order's place of supply is 27. "
+        "Close the remaining items and create a new order for the new state."
     )
     assert db.get(SalesInvoice, d["id"]).number is None
 
