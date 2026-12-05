@@ -160,3 +160,34 @@ def test_logo_rejects_type_and_size(client, db, seeded, logo_store):  # noqa: F8
     r = client.put(LOGO, headers=h, files={"file": ("e.png", b"", "image/png")})
     assert r.status_code == 422
     assert get_profile(db).logo_file_id is None
+
+
+def test_logo_cannot_point_at_a_non_image_file(client, db, seeded, logo_store):  # noqa: F811
+    """A private upload (e.g. a bill PDF) must never be served as the logo."""
+    from app.auth.models import User
+    from app.company.service import get_profile
+    from app.files.models import StoredFile
+
+    _settings_only(db, "set2@x.com")
+    h = _hdr(client, "set2@x.com")
+    owner = db.query(User).filter_by(email="set2@x.com").one()
+    bill = StoredFile(
+        key="bills/private.pdf",
+        original_name="bill.pdf",
+        content_type="application/pdf",
+        size_bytes=10,
+        sha256="0" * 64,
+        purpose="invoice_upload",
+        uploaded_by_id=owner.id,
+    )
+    db.add(bill)
+    db.commit()
+    r = client.put(
+        URL, headers=h, json={"legal_name": "Acme", "logo_file_id": str(bill.id)}
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"][0]["msg"] == "Logo must be a PNG or JPEG image"
+    # Even if the row is pointed at it directly, GET refuses to serve it.
+    get_profile(db).logo_file_id = bill.id
+    db.commit()
+    assert client.get(LOGO, headers=h).status_code == 404

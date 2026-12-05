@@ -67,8 +67,14 @@ def update_profile(db: Session, actor: User, data: CompanyIn) -> CompanyProfile:
     if code is not None and code not in STATES:
         raise CompanyError("Unknown state code", 422, "state_code")
     logo = fields.get("logo_file_id")
-    if logo is not None and db.get(StoredFile, logo) is None:
-        raise CompanyError("Logo file not found", 422, "logo_file_id")
+    if logo is not None:
+        f = db.get(StoredFile, logo)
+        if f is None:
+            raise CompanyError("Logo file not found", 422, "logo_file_id")
+        if f.content_type not in LOGO_TYPES:
+            # The logo is readable by every user: never let it point at a
+            # private upload such as a purchase bill.
+            raise CompanyError("Logo must be a PNG or JPEG image", 422, "logo_file_id")
     row = get_profile(db)
     before = _snapshot(row)
     for k, v in fields.items():
@@ -142,4 +148,6 @@ def remove_logo(db: Session, actor: User) -> CompanyProfile:
 
 def logo_file(db: Session) -> StoredFile | None:
     fid = get_profile(db).logo_file_id
-    return db.get(StoredFile, fid) if fid else None
+    f = db.get(StoredFile, fid) if fid else None
+    # Defence in depth: only ever serve an image as the logo.
+    return f if f is not None and f.content_type in LOGO_TYPES else None
