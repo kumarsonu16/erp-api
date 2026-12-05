@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block doc_title %}Sales Order{% endblock %}
+{% block title %}Sales Order{% endblock %}
+{% block meta %}
+{% if doc.customer_po_number %}<tr><td class="k">Customer PO</td><td>{{ doc.customer_po_number }}</td></tr>{% endif %}
+{% if dispatch %}<tr><td class="k">Expected dispatch</td><td>{{ dispatch }}</td></tr>{% endif %}
+{% endblock %}
+{% block footer %}This is an order confirmation.{% endblock %}

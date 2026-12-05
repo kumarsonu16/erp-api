@@ -13867,6 +13867,61 @@
         ]
       }
     },
+    "/api/crm/quotations/{quotation_id}/pdf": {
+      "get": {
+        "description": "Customer-facing quotation PDF (never shows cost, margin or bank).",
+        "operationId": "get_pdf_api_crm_quotations__quotation_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Get Pdf",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
     "/api/crm/quotations/{quotation_id}/reject": {
       "post": {
         "operationId": "post_reject_api_crm_quotations__quotation_id__reject_post",
@@ -14904,6 +14959,64 @@
           }
         },
         "summary": "Post Confirm",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/pdf": {
+      "get": {
+        "description": "Order confirmation PDF (never shows cost, margin or bank).",
+        "operationId": "get_pdf_api_crm_sales_orders__order_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Get Pdf",
         "tags": [
           "sales-orders"
         ]

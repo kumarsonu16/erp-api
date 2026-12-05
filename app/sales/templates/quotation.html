@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block doc_title %}Quotation{% endblock %}
+{% block title %}Quotation{% endblock %}
+{% block meta %}<tr><td class="k">Valid until</td><td>{{ valid_until }}</td></tr>{% endblock %}
+{% block extra %}
+{% if terms %}<div class="block"><div class="label">Terms and conditions</div>{{ terms }}</div>{% endif %}
+{% endblock %}
+{% block footer %}This is a quotation, not a tax invoice.{% endblock %}

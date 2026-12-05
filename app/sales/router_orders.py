@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
@@ -10,6 +10,7 @@ from app.db import get_db
 from app.rbac.deps import require, require_any
 from app.rbac.service import user_permissions
 from app.sales import orders as svc
+from app.sales import pdf as pdf_svc
 from app.sales.http import KNOWN_ERRORS, http_error
 from app.sales.schemas import (
     OrderStatus,
@@ -105,6 +106,29 @@ def get_one(
         return _out(db, svc.get_order(db, order_id))
     except svc.OrderError as e:
         raise http_error(e) from e
+
+
+@router.get(
+    "/{order_id}/pdf",
+    responses={**_ERRORS, 200: {"content": {"application/pdf": {}}}},
+    response_class=Response,
+)
+def get_pdf(
+    order_id: uuid.UUID,
+    _: Annotated[User, Depends(require("sales.download"))],
+    db: Db,
+) -> Response:
+    """Order confirmation PDF (never shows cost, margin or bank)."""
+    try:
+        o = svc.get_order(db, order_id)
+    except svc.OrderError as e:
+        raise http_error(e) from e
+    name = pdf_svc.filename(o.number)
+    return Response(
+        pdf_svc.render_order_pdf(db, o),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.put("/{order_id}", response_model=SalesOrderOut, responses=_ERRORS)

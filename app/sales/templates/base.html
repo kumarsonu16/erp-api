@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{% block doc_title %}{% endblock %} {{ doc.number }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<table class="head"><tr>
+  <td>
+    {% if company.logo %}<img class="logo" src="{{ company.logo }}" alt=""><br>{% endif %}
+    <div class="co-name">{{ company.name }}</div>
+    {% if company.trade_name and company.trade_name != company.name %}<div class="muted">{{ company.trade_name }}</div>{% endif %}
+    {% for l in company.address %}<div>{{ l }}</div>{% endfor %}
+    {% if company.gstin %}<div>GSTIN: {{ company.gstin }}</div>{% endif %}
+    {% if company.phone %}<div>Phone: {{ company.phone }}</div>{% endif %}
+    {% if company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+  </td>
+  <td>
+    <h1 class="title">{% block title %}{% endblock %}</h1>
+    <table class="meta">
+      <tr><td class="k">Number</td><td>{{ doc.number }}</td></tr>
+      <tr><td class="k">Date</td><td>{{ date }}</td></tr>
+      {% block meta %}{% endblock %}
+    </table>
+  </td>
+</tr></table>
+
+<table class="parties"><tr>
+  <td>
+    <div class="label">{% block party_label %}Customer{% endblock %}</div>
+    <strong>{{ customer.name }}</strong>
+    {% for l in customer.billing %}<div>{{ l }}</div>{% endfor %}
+    {% if customer.gstin %}<div>GSTIN: {{ customer.gstin }}</div>{% endif %}
+  </td>
+  <td>
+    {% if customer.shipping %}
+    <div class="label">Ship to</div>
+    {% for l in customer.shipping %}<div>{{ l }}</div>{% endfor %}
+    {% endif %}
+    {% if show_gst %}<div class="label" style="margin-top:4px">Place of supply</div>
+    <div>{{ place_of_supply }}</div>{% endif %}
+  </td>
+</tr></table>
+
+<table class="items">
+  <thead><tr>
+    <th>#</th><th>Description</th>
+    {% if show_gst %}<th>HSN</th>{% endif %}
+    <th class="r">Qty</th><th>Unit</th><th class="r">Rate</th><th class="r">Disc %</th>
+    <th class="r">{{ "Taxable value" if show_gst else "Amount" }}</th>
+    {% if show_gst %}<th class="r">GST %</th>{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for ln in lines %}
+  <tr>
+    <td>{{ ln.line_no }}</td><td>{{ ln.description }}</td>
+    {% if show_gst %}<td>{{ ln.hsn_code or "" }}</td>{% endif %}
+    <td class="r">{{ ln.qty | qty }}</td><td>{{ ln.unit }}</td>
+    <td class="r">{{ ln.unit_price | inr }}</td>
+    <td class="r">{{ ln.discount_pct | qty }}</td>
+    <td class="r">{{ ln.taxable_value | inr }}</td>
+    {% if show_gst %}<td class="r">{{ ln.gst_rate | qty }}</td>{% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<table class="totals"><tr>
+  <td>
+    {% if show_gst %}
+    <table class="tax">
+      <thead><tr>
+        <th>GST rate</th><th class="r">Taxable</th>
+        {% if intra %}<th class="r">CGST</th><th class="r">SGST</th>{% else %}<th class="r">IGST</th>{% endif %}
+      </tr></thead>
+      {% for s in summary %}
+      <tr>
+        <td>{{ s.rate | qty }}%</td><td class="r">{{ s.taxable | inr }}</td>
+        {% if intra %}<td class="r">{{ s.cgst | inr }}</td><td class="r">{{ s.sgst | inr }}</td>
+        {% else %}<td class="r">{{ s.igst | inr }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  </td>
+  <td>
+    <table class="sum">
+      <tr><td>{{ "Taxable value" if show_gst else "Sub total" }}</td><td class="r">{{ doc.taxable_total | inr }}</td></tr>
+      {% if show_gst %}
+        {% if intra %}
+        <tr><td>CGST</td><td class="r">{{ doc.cgst_total | inr }}</td></tr>
+        <tr><td>SGST</td><td class="r">{{ doc.sgst_total | inr }}</td></tr>
+        {% else %}
+        <tr><td>IGST</td><td class="r">{{ doc.igst_total | inr }}</td></tr>
+        {% endif %}
+      {% endif %}
+      <tr><td>Round off</td><td class="r">{{ doc.round_off | inr }}</td></tr>
+      <tr class="grand"><td>Grand total (INR)</td><td class="r">{{ total | inr }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<div class="words">{{ words }}</div>
+{% if not show_gst %}<div class="block">Prices exclusive of GST. GST extra as applicable.</div>{% endif %}
+{% if notes %}<div class="block"><div class="label">Notes</div>{{ notes }}</div>{% endif %}
+{% block extra %}{% endblock %}
+<div class="foot">{% block footer %}{% endblock %}</div>
+</body>
+</html>

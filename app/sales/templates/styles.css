@@ -1,0 +1,30 @@
+@page { size: A4; margin: 14mm 12mm 16mm 12mm; }
+body { font-family: Helvetica, Arial, sans-serif; font-size: 9pt; color: #1a1a1a; }
+h1.title { font-size: 15pt; margin: 0; text-align: right; letter-spacing: 1px; }
+.head { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.head td { vertical-align: top; }
+.logo { max-height: 56px; max-width: 160px; margin-bottom: 4px; }
+.co-name { font-size: 12pt; font-weight: bold; }
+.muted { color: #555; }
+.meta { border-collapse: collapse; float: right; margin-top: 4px; }
+.meta td { padding: 1px 0 1px 10px; }
+.meta td.k { color: #555; text-align: right; }
+.parties { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.parties td { width: 50%; vertical-align: top; border: 1px solid #bbb; padding: 6px; }
+.label { font-size: 7.5pt; text-transform: uppercase; color: #666; margin-bottom: 2px; }
+table.items { width: 100%; border-collapse: collapse; }
+table.items th { background: #eee; border: 1px solid #bbb; padding: 4px; font-size: 8pt; text-align: left; }
+table.items td { border: 1px solid #ddd; padding: 4px; vertical-align: top; }
+.r { text-align: right; }
+.totals { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.totals td { vertical-align: top; }
+.sum { border-collapse: collapse; margin-left: auto; min-width: 230px; }
+.sum td { padding: 2px 0 2px 16px; }
+.sum tr.grand td { font-weight: bold; font-size: 11pt; border-top: 1px solid #333; }
+table.tax { border-collapse: collapse; margin-top: 8px; font-size: 8pt; }
+table.tax th, table.tax td { border: 1px solid #ccc; padding: 3px 6px; }
+table.tax th { background: #f3f3f3; }
+.words { margin-top: 8px; font-weight: bold; }
+.block { margin-top: 10px; white-space: pre-wrap; }
+.foot { margin-top: 14px; font-size: 8pt; color: #444; border-top: 1px solid #ccc; padding-top: 6px; }
+tr { page-break-inside: avoid; }

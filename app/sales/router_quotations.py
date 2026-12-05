@@ -2,13 +2,14 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
 from app.rbac.deps import require, require_any
 from app.sales import orders as order_svc
+from app.sales import pdf as pdf_svc
 from app.sales import quotations as svc
 from app.sales.http import KNOWN_ERRORS, http_error
 from app.sales.schemas import (
@@ -102,6 +103,29 @@ def get_one(
         return _out(db, svc.get_quotation(db, quotation_id))
     except svc.QuotationError as e:
         raise http_error(e) from e
+
+
+@router.get(
+    "/{quotation_id}/pdf",
+    responses={**_ERRORS, 200: {"content": {"application/pdf": {}}}},
+    response_class=Response,
+)
+def get_pdf(
+    quotation_id: uuid.UUID,
+    _: Annotated[User, Depends(require("quotations.download"))],
+    db: Db,
+) -> Response:
+    """Customer-facing quotation PDF (never shows cost, margin or bank)."""
+    try:
+        q = svc.get_quotation(db, quotation_id)
+    except svc.QuotationError as e:
+        raise http_error(e) from e
+    name = pdf_svc.filename(q.number)
+    return Response(
+        pdf_svc.render_quotation_pdf(db, q),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.put("/{quotation_id}", response_model=QuotationOut, responses=_ERRORS)
