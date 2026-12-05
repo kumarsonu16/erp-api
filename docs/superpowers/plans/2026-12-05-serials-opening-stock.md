@@ -217,6 +217,25 @@
 
 ---
 
-## Execution notes
+## Execution notes (2026-12-05)
+- Built task by task with a review after each. erp-api `75175f4..1d89458`, erp-crm `25deec5..de4e29c`. Final: API 689 passed / 1 skipped, ruff clean; CRM 371 passed, build OK, lint at the 8-warning baseline.
+- Migrations: 0017 (serial_units, opening stock tables, product tracking/warranty). Its downgrade refuses once opening stock has been posted or serial units exist (movements are append-only); restore a backup instead. 0018 grants Purchase Manager `inventory.create` + `inventory.edit` on existing databases, because the seed only syncs Super Admin grants. 0018's downgrade removes those two grants from that role.
+- Decisions made during the build:
+  - The "existing stock" warning on an opening stock draft only appears when on hand > 0.
+  - Race between switching a product to quantity tracking and adding serials: the product row is locked FOR SHARE when serials are added and FOR UPDATE on the switch.
+  - Fractional invoice/opening lines show "quantity not whole" and take no serials.
+  - Confirmed purchase invoice lines find their line id via `/serials/source-lines` (invoice id + line number).
+  - `GET /api/crm/stock` now includes products with no stock (on hand 0), and a new `GET /api/crm/products?q=` search feeds the opening stock picker. The search also accepts `inventory.create` alone.
+  - Product movement history shows the opening stock number with a link.
+  - `product_in_use` counts opening stock lines and serial units.
+- Manual check on a copy of the dev DB (so the dev DB keeps no throwaway product or used OS number): create a serialized product → draft → confirm (OS/26-27/…) → add 2 serials (a third refused) → lookup with vendor warranty → cancel removes serials and stock. Dev DB is now at 0018.
 
 ## Follow-ups
+- A user with `inventory.approve` but not `inventory.create` sees opening stock drafts read-only with no Confirm button.
+- Expose `line_id` on the invoice view's lines (LineSuggestion), replacing the line-number lookup.
+- Serial batch audit records have `entity_id = None`; record per-unit audit before warranty claims (R1d).
+- Serial lookup shows the first 100 results with no paging; the purchases list cancel dialog does one extra GET for the serial count.
+- Opening stock editor: no unsaved-changes guard; saving refreshes only the list query.
+- The "Serial lookup" link on Inventory is not gated on `inventory.view` (the page itself is).
+- No CRM test for the invoice line's "Could not load serial source" state.
+- The picker shows a remembered earlier pick by name only (no part code) until it reappears in search results.
