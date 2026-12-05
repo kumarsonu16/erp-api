@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tax Invoice {{ number }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<table class="head"><tr>
+  <td>
+    {% if company.logo %}<img class="logo" src="{{ company.logo }}" alt=""><br>{% endif %}
+    <div class="co-name">{{ company.name }}</div>
+    {% if company.trade_name and company.trade_name != company.name %}<div class="muted">{{ company.trade_name }}</div>{% endif %}
+    {% for l in company.address %}<div>{{ l }}</div>{% endfor %}
+    {% if company.gstin %}<div>GSTIN: {{ company.gstin }}</div>{% endif %}
+    {% if company.phone %}<div>Phone: {{ company.phone }}</div>{% endif %}
+    {% if company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+  </td>
+  <td>
+    <h1 class="title">Tax Invoice</h1>
+    <div class="r muted">{{ copy_label }}</div>
+    {% if banner %}<div class="banner">{{ banner }}</div>{% endif %}
+    <table class="meta">
+      <tr><td class="k">Invoice no.</td><td>{{ number }}</td></tr>
+      <tr><td class="k">Date</td><td>{{ date }}</td></tr>
+      {% if order_number %}<tr><td class="k">Order no.</td><td>{{ order_number }}</td></tr>{% endif %}
+      {% if inv.customer_po_number %}<tr><td class="k">Customer PO</td><td>{{ inv.customer_po_number }}</td></tr>{% endif %}
+      <tr><td class="k">Reverse charge</td><td>Reverse charge: No</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<table class="parties"><tr>
+  <td>
+    <div class="label">Bill to</div>
+    <strong>{{ customer.name }}</strong>
+    {% for l in customer.billing %}<div>{{ l }}</div>{% endfor %}
+    {% if customer.gstin %}<div>GSTIN: {{ customer.gstin }}</div>{% endif %}
+  </td>
+  <td>
+    {% if ship_to %}
+    <div class="label">Ship to</div>
+    {% for l in ship_to %}<div>{{ l }}</div>{% endfor %}
+    {% endif %}
+    {% if place_of_supply %}<div class="label" style="margin-top:4px">Place of supply</div>
+    <div>{{ place_of_supply }}</div>{% endif %}
+  </td>
+</tr></table>
+
+{% if inv.irn or inv.eway_bill_number or inv.transporter_name or inv.vehicle_number %}
+<table class="parties"><tr>
+  <td>
+    {% if inv.irn %}<div>IRN: {{ inv.irn }}</div>
+    {% if inv.irn_ack_no %}<div>Ack no.: {{ inv.irn_ack_no }}{% if irn_ack_date %} &nbsp; Ack date: {{ irn_ack_date }}{% endif %}</div>{% endif %}{% endif %}
+  </td>
+  <td>
+    {% if inv.eway_bill_number %}<div>E-way bill no.: {{ inv.eway_bill_number }}{% if eway_bill_date %} &nbsp; Date: {{ eway_bill_date }}{% endif %}</div>{% endif %}
+    {% if inv.transporter_name %}<div>Transporter: {{ inv.transporter_name }}</div>{% endif %}
+    {% if inv.vehicle_number %}<div>Vehicle no.: {{ inv.vehicle_number }}</div>{% endif %}
+  </td>
+</tr></table>
+{% endif %}
+
+<table class="items">
+  <thead><tr>
+    <th>#</th><th>Description</th><th>HSN</th>
+    <th class="r">Qty</th><th>Unit</th><th class="r">Rate</th><th class="r">Disc %</th>
+    <th class="r">Taxable value</th><th class="r">GST %</th><th class="r">Amount</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}{% set ln = r.ln %}
+  <tr>
+    <td>{{ ln.line_no }}</td>
+    <td>{{ ln.description }}{% if r.serials %}<div class="muted">S/N: {{ r.serials | join(", ") }}</div>{% endif %}</td>
+    <td>{{ ln.hsn_code or "" }}</td>
+    <td class="r">{{ ln.qty | qty }}</td><td>{{ ln.unit }}</td>
+    <td class="r">{{ ln.unit_price | inr }}</td>
+    <td class="r">{{ ln.discount_pct | qty }}</td>
+    <td class="r">{{ ln.taxable_value | inr }}</td>
+    <td class="r">{{ ln.gst_rate | qty }}</td>
+    <td class="r">{{ ln.line_total | inr }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<table class="totals"><tr>
+  <td>
+    <table class="tax">
+      <thead><tr>
+        <th>GST rate</th><th class="r">Taxable</th>
+        {% if intra %}<th class="r">CGST</th><th class="r">SGST</th>{% else %}<th class="r">IGST</th>{% endif %}
+      </tr></thead>
+      {% for s in summary %}
+      <tr>
+        <td>{{ s.rate | qty }}%</td><td class="r">{{ s.taxable | inr }}</td>
+        {% if intra %}<td class="r">{{ s.cgst | inr }}</td><td class="r">{{ s.sgst | inr }}</td>
+        {% else %}<td class="r">{{ s.igst | inr }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+  </td>
+  <td>
+    <table class="sum">
+      <tr><td>Taxable value</td><td class="r">{{ inv.taxable_total | inr }}</td></tr>
+      {% if intra %}
+      <tr><td>CGST</td><td class="r">{{ inv.cgst_total | inr }}</td></tr>
+      <tr><td>SGST</td><td class="r">{{ inv.sgst_total | inr }}</td></tr>
+      {% else %}
+      <tr><td>IGST</td><td class="r">{{ inv.igst_total | inr }}</td></tr>
+      {% endif %}
+      <tr><td>Round off</td><td class="r">{{ inv.round_off | inr }}</td></tr>
+      <tr class="grand"><td>Grand total (INR)</td><td class="r">{{ inv.grand_total | inr }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<div class="words">{{ words }}</div>
+
+{% if bank %}
+<div class="block"><div class="label">Bank details</div>
+{% if bank.account_name %}<div>Account name: {{ bank.account_name }}</div>{% endif %}
+{% if bank.bank %}<div>Bank: {{ bank.bank }}</div>{% endif %}
+{% if bank.account_number %}<div>Account no.: {{ bank.account_number }}</div>{% endif %}
+{% if bank.ifsc %}<div>IFSC: {{ bank.ifsc }}</div>{% endif %}
+{% if bank.branch %}<div>Branch: {{ bank.branch }}</div>{% endif %}
+{% if bank.upi %}<div>UPI: {{ bank.upi }}</div>{% endif %}</div>
+{% endif %}
+{% if inv.notes %}<div class="block"><div class="label">Notes</div>{{ inv.notes }}</div>{% endif %}
+{% if terms %}<div class="block"><div class="label">Terms</div>{{ terms }}</div>{% endif %}
+<div class="foot">
+  <div>Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.</div>
+  <div class="r" style="margin-top:30px">For {{ company.name }}<br><br><br>Authorised Signatory</div>
+</div>
+</body>
+</html>

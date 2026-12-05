@@ -16697,6 +16697,89 @@
         ]
       }
     },
+    "/api/crm/sales-invoices/{invoice_id}/pdf": {
+      "get": {
+        "description": "Tax invoice PDF; `copy` picks the recipient/transporter/supplier label.\nNever shows cost or margin.",
+        "operationId": "get_pdf_api_crm_sales_invoices__invoice_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "copy",
+            "required": false,
+            "schema": {
+              "default": "original",
+              "enum": [
+                "original",
+                "duplicate",
+                "triplicate"
+              ],
+              "title": "Copy",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Pdf",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
     "/api/crm/sales-orders": {
       "get": {
         "description": "`shortfall=true`: confirmed orders with a line not fully reserved.",

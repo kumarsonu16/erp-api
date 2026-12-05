@@ -1,12 +1,13 @@
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
+from app.invoices import pdf as pdf_svc
 from app.invoices import service as svc
 from app.invoices.schemas import (
     InvoiceCancelIn,
@@ -23,6 +24,7 @@ from app.rbac.deps import require, require_any
 from app.rbac.service import user_permissions
 from app.sales import orders as osvc
 from app.sales.http import KNOWN_ERRORS, http_error
+from app.sales.pdf import PdfEngineUnavailable
 
 router = APIRouter(prefix="/api/crm", tags=["sales-invoices"])
 
@@ -118,6 +120,41 @@ def get_one(
         return _out(db, svc.get_invoice(db, invoice_id))
     except KNOWN_ERRORS as e:
         raise http_error(e) from e
+
+
+@router.get(
+    "/sales-invoices/{invoice_id}/pdf",
+    responses={
+        200: {"content": {"application/pdf": {}}},
+        401: {"description": "Not signed in"},
+        403: {"description": "Missing permission"},
+        404: {"description": "Invoice not found"},
+        503: {"description": "PDF engine is not available on this server"},
+    },
+    response_class=Response,
+)
+def get_pdf(
+    invoice_id: uuid.UUID,
+    _: Annotated[User, Depends(require("invoices.download"))],
+    db: Db,
+    copy: Literal["original", "duplicate", "triplicate"] = "original",
+) -> Response:
+    """Tax invoice PDF; `copy` picks the recipient/transporter/supplier label.
+    Never shows cost or margin."""
+    try:
+        inv = svc.get_invoice(db, invoice_id)
+    except KNOWN_ERRORS as e:
+        raise http_error(e) from e
+    name = pdf_svc.filename(inv)
+    try:
+        body = pdf_svc.render_invoice_pdf(db, inv, copy)
+    except PdfEngineUnavailable as e:
+        raise HTTPException(503, "PDF engine is not available on this server") from e
+    return Response(
+        body,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.put(
