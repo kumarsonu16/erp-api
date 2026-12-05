@@ -99,8 +99,7 @@ def _auto_rate(db: Session, p: Product, doc_date: date) -> tuple[str | None, Dec
 
 
 def _pct(rate: Decimal) -> str:
-    s = format(rate.normalize(), "f")
-    return s
+    return format(rate.normalize(), "f")
 
 
 def resolve_lines(
@@ -160,11 +159,9 @@ def resolve_lines(
             hsn = matched.hsn_code
             rate = matched.gst_rate
         if matched is None or (not manual and matched.gst_rate_manual):
-            # New line, or a manual rate handed back to automatic.
-            hsn_now, auto = _auto_rate(db, p, doc_date)
-            rate = auto
-            if matched is None:
-                hsn = hsn_now
+            # New line, or a manual rate handed back to automatic: both the
+            # code and the rate come from the product's current HSN.
+            hsn, rate = _auto_rate(db, p, doc_date)
         if manual:
             rate = ln.gst_rate
         out.append(
@@ -185,9 +182,9 @@ def resolve_lines(
 
 
 def margin_pct(unit_price: Decimal, discount_pct: Decimal, cost: Decimal | None):
-    """(net - cost) / net x 100 to 2 dp; None when net is 0 or cost unknown."""
+    """(net - cost) / net x 100 to 2 dp; None when net is 0 or cost unknown/not positive."""
     net = unit_price * (Decimal(100) - discount_pct) / 100
-    if cost is None or net == 0:
+    if cost is None or cost <= 0 or net == 0:
         return None
     return ((net - cost) / net * 100).quantize(Decimal("0.01"), ROUND_HALF_UP)
 
@@ -217,12 +214,14 @@ def _rate_mismatch(
 ) -> dict[str, Any] | None:
     """Warning for a manual rate that differs from the HSN rate on the
     document date (the product's rate when it has no HSN master rate)."""
-    hsn_rate = None
+    hsn_rate, code = None, None
     if p.hsn_code_id is not None:
         hr = rate_on(db, p.hsn_code_id, doc_date)
         hsn_rate = hr.gst_rate if hr is not None else None
-    if hsn_rate is not None and ln.hsn_code is not None:
-        ref, expected = f"HSN {ln.hsn_code} rate", hsn_rate
+        hc = db.get(HsnCode, p.hsn_code_id)
+        code = hc.code if hc is not None else None
+    if hsn_rate is not None and code is not None:
+        ref, expected = f"HSN {code} rate", hsn_rate
     else:
         ref, expected = "product rate", p.gst_rate
     if ln.gst_rate == expected:
@@ -237,8 +236,8 @@ def _rate_mismatch(
 def line_views(
     db: Session,
     lines: Sequence[Any],
+    doc_date: date,
     balances: dict[uuid.UUID, StockBalance] | None = None,
-    doc_date: date | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Detail rows (with cost/margin), no-HSN and rate-mismatch warnings."""
     found, prods = line_extras(db, lines)
@@ -280,7 +279,7 @@ def line_views(
                 }
             )
         if p is not None and ln.gst_rate_manual:
-            warn = _rate_mismatch(db, ln, p, doc_date or today_ist())
+            warn = _rate_mismatch(db, ln, p, doc_date)
             if warn:
                 warnings.append(warn)
     return rows, warnings
@@ -492,6 +491,7 @@ def _audit_state(q: Quotation, lines: Sequence[QuotationLine]) -> dict[str, Any]
                 "unit_price": str(ln.unit_price),
                 "discount_pct": str(ln.discount_pct),
                 "gst_rate": str(ln.gst_rate),
+                "gst_rate_manual": ln.gst_rate_manual,
             }
             for ln in lines
         ],

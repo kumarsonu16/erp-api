@@ -74,6 +74,7 @@ def _audit_state(o: SalesOrder, lines: Sequence[SalesOrderLine]) -> dict[str, An
                 "unit_price": str(ln.unit_price),
                 "discount_pct": str(ln.discount_pct),
                 "gst_rate": str(ln.gst_rate),
+                "gst_rate_manual": ln.gst_rate_manual,
                 "reserved_qty": str(ln.reserved_qty),
             }
             for ln in lines
@@ -373,7 +374,7 @@ def _line_rows(
     db: Session, lines: Sequence[SalesOrderLine], status: str, doc_date: date
 ) -> tuple[list[dict], list[dict], bool]:
     balances: dict[uuid.UUID, StockBalance] = {}
-    rows, warnings = qsvc.line_views(db, lines, balances, doc_date)
+    rows, warnings = qsvc.line_views(db, lines, doc_date, balances)
     short_any = False
     for row, ln in zip(rows, lines, strict=True):
         reserved = ln.reserved_qty if ln.reserved_qty is not None else _ZERO

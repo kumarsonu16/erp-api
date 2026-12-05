@@ -177,3 +177,36 @@ def test_manual_rate_edit_keeps_reservation(client, db, ctx):
     assert D(ln["gst_rate"]) == 5 and ln["gst_rate_manual"] is True
     assert D(ln["reserved_qty"]) == 1
     assert_reservation_invariant(db)
+
+
+def test_reset_takes_current_hsn_code_and_rate(client, db, ctx):
+    c = _customer(db)
+    old = _hsn(db, code="11111111", rate="18")
+    new = _hsn(db, code="22222222", rate="28")
+    p = _product(db, hsn=old)
+    q = _create(client, ctx, c, [_ln(p, gst_rate="12")])
+    lid = q["lines"][0]["id"]
+    assert q["lines"][0]["hsn_code"] == "11111111"
+    p.hsn_code_id = new.id
+    db.commit()
+    got = client.get(f"{QT}/{q['id']}", headers=ctx.hdr).json()
+    assert [w["message"] for w in got["warnings"] if w["code"] == "rate_mismatch"] == [
+        "GST 12% differs from HSN 22222222 rate 28%"
+    ]
+    r = _put(client, ctx, q["id"], c, [_ln(p, id=lid, gst_rate=None)])
+    assert r.status_code == 200, r.text
+    ln = r.json()["lines"][0]
+    assert ln["hsn_code"] == "22222222" and D(ln["gst_rate"]) == 28
+    assert ln["gst_rate_manual"] is False
+
+
+def test_order_view_rate_mismatch_warning(client, db, ctx):
+    p = _product(db, hsn=_hsn(db))
+    r = client.post(
+        SO, headers=ctx.hdr, json=_body(_customer(db), [_ln(p, gst_rate="12")])
+    )
+    assert r.status_code == 201, r.text
+    o = client.get(f"{SO}/{r.json()['id']}", headers=ctx.hdr).json()
+    assert [w["message"] for w in o["warnings"] if w["code"] == "rate_mismatch"] == [
+        "GST 12% differs from HSN 84713010 rate 18%"
+    ]

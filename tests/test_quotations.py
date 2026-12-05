@@ -744,3 +744,11 @@ def test_preview_editable_quote_rereads_customer_like_put(client, db, ctx):
     assert prev["place_of_supply"] == saved["place_of_supply"] == "07"
     assert D(prev["igst_total"]) == D(saved["igst_total"]) > 0
     assert D(prev["grand_total"]) == D(saved["grand_total"])
+
+
+def test_margin_none_when_cost_not_positive():
+    from app.sales.quotations import margin_pct
+
+    assert margin_pct(D("100"), D("0"), D("0")) is None
+    assert margin_pct(D("100"), D("0"), D("-5")) is None
+    assert margin_pct(D("100"), D("0"), D("60")) == D("40.00")
