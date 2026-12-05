@@ -12,6 +12,7 @@ from app.db import get_db
 from app.inventory.models import Product, StockBalance, StockMovement
 from app.inventory.schemas import (
     HsnRef,
+    OpenOrderRow,
     ProductCreate,
     ProductDetail,
     ProductMovementRow,
@@ -30,6 +31,7 @@ from app.masters.models import Brand, Category, HsnCode
 from app.opening_stock.models import OpeningStockEntry
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require, require_any
+from app.sales.models import SalesOrder, SalesOrderLine
 from app.serials.models import SerialUnit
 from app.serials.service import (
     product_serials_pending,
@@ -45,6 +47,8 @@ class StockRow(BaseModel):
     name: str
     part_code: str | None
     on_hand: Decimal
+    reserved: Decimal
+    available: Decimal
     avg_cost: Decimal
     selling_price: Decimal | None
     last_vendor_name: str | None
@@ -65,6 +69,8 @@ def list_stock(
         select(
             StockBalance.product_id,
             func.sum(StockBalance.on_hand).label("on_hand"),
+            func.sum(StockBalance.reserved).label("reserved"),
+            func.sum(StockBalance.damaged).label("damaged"),
             func.coalesce(
                 func.sum(StockBalance.on_hand * StockBalance.avg_cost)
                 / func.nullif(func.sum(StockBalance.on_hand), 0),
@@ -95,6 +101,8 @@ def list_stock(
             Category.name,
             Product.tracking_type,
             Product.selling_price,
+            func.coalesce(totals.c.reserved, 0),
+            func.coalesce(totals.c.damaged, 0),
         )
         .outerjoin(totals, totals.c.product_id == Product.id)
         .outerjoin(Brand, Brand.id == Product.brand_id)
@@ -111,6 +119,8 @@ def list_stock(
             name=r[1],
             part_code=r[2],
             on_hand=r[3],
+            reserved=r[11],
+            available=r[3] - r[11] - r[12],
             avg_cost=Decimal(r[4]).quantize(Decimal("0.0001")),
             last_vendor_name=r[5],
             status=r[6],
@@ -193,9 +203,11 @@ def _hsn_ref(db: Session, hsn_code_id: uuid.UUID | None) -> HsnRef | None:
 
 
 def _detail(db: Session, p: Product) -> ProductDetail:
-    on_hand, avg_cost = db.execute(
+    on_hand, reserved, damaged, avg_cost = db.execute(
         select(
             func.coalesce(func.sum(StockBalance.on_hand), 0),
+            func.coalesce(func.sum(StockBalance.reserved), 0),
+            func.coalesce(func.sum(StockBalance.damaged), 0),
             func.coalesce(
                 func.sum(StockBalance.on_hand * StockBalance.avg_cost)
                 / func.nullif(func.sum(StockBalance.on_hand), 0),
@@ -241,6 +253,8 @@ def _detail(db: Session, p: Product) -> ProductDetail:
         )
         or 0,
         on_hand=Decimal(on_hand),
+        reserved=Decimal(reserved),
+        available=Decimal(on_hand) - Decimal(reserved) - Decimal(damaged),
         avg_cost=Decimal(avg_cost).quantize(Decimal("0.0001")),
         can_delete=not product_in_use(db, p.id),
         movements=[
@@ -257,7 +271,33 @@ def _detail(db: Session, p: Product) -> ProductDetail:
             )
             for m, vendor_name, number, os_number in rows
         ],
+        open_orders=_open_orders(db, p.id),
     )
+
+
+def _open_orders(db: Session, product_id: uuid.UUID) -> list[OpenOrderRow]:
+    """Confirmed orders with lines for the product, oldest first."""
+    rows = db.execute(
+        select(
+            SalesOrder.id,
+            SalesOrder.number,
+            SalesOrder.customer_snapshot["name"].astext,
+            func.sum(SalesOrderLine.qty),
+            func.sum(SalesOrderLine.reserved_qty),
+        )
+        .join(SalesOrderLine, SalesOrderLine.sales_order_id == SalesOrder.id)
+        .where(
+            SalesOrder.status == "confirmed", SalesOrderLine.product_id == product_id
+        )
+        .group_by(SalesOrder.id)
+        .order_by(SalesOrder.order_date, SalesOrder.number)
+    ).all()
+    return [
+        OpenOrderRow(
+            id=r[0], number=r[1], customer_name=r[2] or "", qty=r[3], reserved_qty=r[4]
+        )
+        for r in rows
+    ]
 
 
 def _product_error(e: ProductError) -> HTTPException:

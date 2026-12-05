@@ -1,0 +1,528 @@
+"""Sales orders: create (direct or from a quotation), edit, confirm with stock
+reservation, top up, cancel. Callers lock the order row before confirm /
+reserve / edit / cancel; reservations.py then locks balances in product order.
+Functions flush; routers commit."""
+
+import uuid
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.audit.service import record
+from app.auth.models import User
+from app.common.time import now_utc, today_ist
+from app.company.service import require_profile_ready
+from app.inventory.models import Product, StockBalance
+from app.numbering.service import next_number
+from app.sales import quotations as qsvc
+from app.sales.models import Quotation, SalesOrder, SalesOrderLine
+from app.sales.quotations import Built, QuotationError
+from app.sales.reservations import (
+    _lock_balances,
+    available,
+    release_order,
+    reserve_for_order,
+    set_line_reserved,
+)
+from app.sales.schemas import SalesOrderIn, SalesOrderLineIn
+
+_ZERO = Decimal(0)
+
+
+class OrderError(QuotationError):
+    """Same shape as QuotationError (status code, optional body loc)."""
+
+
+# --- loading ----------------------------------------------------------------
+
+
+def get_order(db: Session, oid: uuid.UUID, *, lock: bool = False) -> SalesOrder:
+    o = db.get(SalesOrder, oid, with_for_update=lock, populate_existing=lock)
+    if o is None:
+        raise OrderError("Sales order not found", 404)
+    return o
+
+
+def get_lines(db: Session, oid: uuid.UUID) -> list[SalesOrderLine]:
+    return list(
+        db.scalars(
+            select(SalesOrderLine)
+            .where(SalesOrderLine.sales_order_id == oid)
+            .order_by(SalesOrderLine.line_no)
+        )
+    )
+
+
+def _audit_state(o: SalesOrder, lines: Sequence[SalesOrderLine]) -> dict[str, Any]:
+    return {
+        "number": o.number,
+        "status": o.status,
+        "customer_id": str(o.customer_id),
+        "order_date": o.order_date.isoformat(),
+        "customer_po_number": o.customer_po_number,
+        "grand_total": str(o.grand_total),
+        "lines": [
+            {
+                "line_no": ln.line_no,
+                "product_id": str(ln.product_id),
+                "qty": str(ln.qty),
+                "unit_price": str(ln.unit_price),
+                "discount_pct": str(ln.discount_pct),
+                "gst_rate": str(ln.gst_rate),
+                "reserved_qty": str(ln.reserved_qty),
+            }
+            for ln in lines
+        ],
+    }
+
+
+def _audit(
+    db: Session,
+    actor: User | None,
+    o: SalesOrder,
+    action: str,
+    before: dict[str, Any] | None = None,
+    after: dict[str, Any] | None = None,
+) -> None:
+    record(
+        db,
+        actor=actor,
+        action=f"sales_order.{action}",
+        entity_type="sales_order",
+        entity_id=o.id,
+        before=before,
+        after=after,
+    )
+
+
+# --- building ---------------------------------------------------------------
+
+
+def _build(
+    db: Session,
+    data: SalesOrderIn,
+    existing: Sequence[SalesOrderLine],
+    order_date: date,
+    cur: SalesOrder | None,
+) -> Built:
+    """Price the document; a confirmed order keeps its customer and GST
+    states (place of supply / seller) snapshot."""
+    confirmed = cur is not None and cur.status == "confirmed"
+    if confirmed and cur is not None and data.customer_id != cur.customer_id:
+        raise OrderError("Customer can't change after the order is confirmed", 409)
+    return qsvc.build(
+        db,
+        data.customer_id,
+        data.lines,
+        existing,
+        order_date,
+        include_gst=True,  # orders always include GST
+        place_of_supply=cur.place_of_supply if confirmed and cur else None,
+        seller_state_code=cur.seller_state_code if confirmed and cur else None,
+    )
+
+
+def _order_date(data: SalesOrderIn, cur: SalesOrder | None) -> date:
+    if data.order_date is not None:
+        return data.order_date
+    return cur.order_date if cur is not None else today_ist()
+
+
+def _apply_header(o: SalesOrder, data: SalesOrderIn, *, partial: bool) -> None:
+    """Optional header fields; on a partial (PUT) update, omitted ones keep
+    their stored value."""
+    fs = data.model_fields_set
+    for f in ("customer_po_number", "expected_dispatch_date", "notes"):
+        if not partial or f in fs:
+            setattr(o, f, getattr(data, f))
+
+
+def _insert(
+    db: Session,
+    actor: User,
+    b: Built,
+    order_date: date,
+    data: SalesOrderIn,
+    *,
+    quotation: Quotation | None = None,
+) -> SalesOrder:
+    try:
+        with db.begin_nested():
+            o = SalesOrder(
+                number=next_number(db, "sales_order", order_date),
+                status="draft",
+                order_date=order_date,
+                quotation_id=quotation.id if quotation else None,
+                created_by=actor.id,
+            )
+            qsvc.set_party(o, b)
+            qsvc.set_totals(o, b.totals)
+            _apply_header(o, data, partial=False)
+            db.add(o)
+            db.flush()
+            lines = qsvc.new_lines(b, SalesOrderLine)
+            for ln in lines:
+                ln.sales_order_id = o.id
+            db.add_all(lines)
+            db.flush()
+    except IntegrityError as e:
+        raise OrderError("Could not save the sales order; please retry", 409) from e
+    extra = (
+        {"quotation_id": str(quotation.id), "quotation_number": quotation.number}
+        if quotation
+        else {}
+    )
+    _audit(db, actor, o, "created", after={**_audit_state(o, lines), **extra})
+    return o
+
+
+# --- commands ---------------------------------------------------------------
+
+
+def create_order(db: Session, actor: User, data: SalesOrderIn) -> SalesOrder:
+    require_profile_ready(db)
+    order_date = _order_date(data, None)
+    b = _build(db, data, [], order_date, None)
+    return _insert(db, actor, b, order_date, data)
+
+
+def update_order(
+    db: Session, actor: User, o: SalesOrder, data: SalesOrderIn
+) -> SalesOrder:
+    """Draft: anything. Confirmed: lines/qty/price/discount and header notes,
+    not the customer. A line cut below its reserved qty releases the excess
+    (`edit`); a removed line releases everything (`release`); raising a qty
+    reserves nothing (use Reserve available)."""
+    if o.status == "cancelled":
+        raise OrderError("Order is cancelled and can't be edited", 409)
+    old = get_lines(db, o.id)
+    before = _audit_state(o, old)
+    order_date = _order_date(data, o)
+    b = _build(db, data, old, order_date, o)
+    if o.status == "confirmed":
+        balances = _lock_balances(
+            db, [ln.product_id for ln in old if ln.reserved_qty > 0]
+        )
+        for r in b.resolved:
+            ex = r.existing
+            if ex is not None and ex.reserved_qty > r.qty:
+                set_line_reserved(db, actor, ex, r.qty, "edit", balances=balances)
+        for ln in qsvc.removed_lines(old, b):
+            if ln.reserved_qty > 0:
+                set_line_reserved(db, actor, ln, _ZERO, "release", balances=balances)
+        db.flush()  # log rows reference the lines before they're deleted
+    else:
+        qsvc.set_party(o, b)
+    o.order_date = order_date
+    _apply_header(o, data, partial=True)
+    qsvc.set_totals(o, b.totals)
+    lines = qsvc.sync_lines(db, SalesOrderLine, {"sales_order_id": o.id}, old, b)
+    _audit(db, actor, o, "updated", before=before, after=_audit_state(o, lines))
+    return o
+
+
+def confirm(db: Session, actor: User | None, o: SalesOrder) -> SalesOrder:
+    if o.status != "draft":
+        raise OrderError(f"Order is {o.status} and can't be confirmed", 409)
+    lines = get_lines(db, o.id)
+    prods = {
+        p.id: p
+        for p in db.scalars(
+            select(Product).where(Product.id.in_({ln.product_id for ln in lines}))
+        )
+    }
+    for ln in lines:
+        p = prods[ln.product_id]
+        if p.status == "inactive":
+            raise OrderError(f"{p.name} is inactive", 422)
+    o.status = "confirmed"
+    o.confirmed_by = actor.id if actor else None
+    o.confirmed_at = now_utc()
+    db.flush()
+    reserve_for_order(db, actor, o, "confirm")
+    _audit(
+        db,
+        actor,
+        o,
+        "confirmed",
+        before={"status": "draft"},
+        after=_audit_state(o, lines),
+    )
+    return o
+
+
+def reserve_available(db: Session, actor: User, o: SalesOrder) -> SalesOrder:
+    """Top up lines with a shortfall from what's available now."""
+    if o.status == "draft":
+        raise OrderError("Order is draft; confirm it first", 409)
+    if o.status != "confirmed":
+        raise OrderError(f"Order is {o.status} and can't reserve stock", 409)
+    lines = get_lines(db, o.id)
+    before = _audit_state(o, lines)
+    if reserve_for_order(db, actor, o, "top_up") > 0:
+        _audit(db, actor, o, "reserved", before=before, after=_audit_state(o, lines))
+    return o
+
+
+def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> SalesOrder:
+    """Release all reservations; a reason is required once confirmed."""
+    if o.status == "cancelled":
+        raise OrderError("Order is already cancelled", 409)
+    reason = (reason or "").strip() or None
+    was = o.status
+    if was == "confirmed":
+        if reason is None:
+            raise OrderError("Give a reason", 422)
+        release_order(db, actor, o)
+    o.status = "cancelled"
+    o.cancelled_by = actor.id
+    o.cancelled_at = now_utc()
+    o.cancel_reason = reason
+    db.flush()
+    _audit(
+        db,
+        actor,
+        o,
+        "cancelled",
+        before={"status": was},
+        after={"status": "cancelled", "number": o.number, "reason": reason},
+    )
+    return o
+
+
+def convert_quotation(db: Session, actor: User, q: Quotation) -> SalesOrder:
+    """Draft order from an accepted quote: lines, prices and GST rates copied
+    as-is, GST always added (even if the quote hid it). Quote -> converted."""
+    if q.status == "converted":
+        so = db.get(SalesOrder, q.sales_order_id) if q.sales_order_id else None
+        ref = so.number if so else "a sales order"
+        raise OrderError(f"Quotation already converted to {ref}", 409)
+    if qsvc.is_expired(q):
+        raise OrderError(
+            f"Quotation expired on {q.valid_until:%d-%m-%Y}; extend Valid until first",
+            422,
+        )
+    if q.status != "accepted":
+        raise OrderError(f"Quotation is {q.status} and can't be converted", 409)
+    qlines = qsvc.get_lines(db, q.id)
+    data = SalesOrderIn(
+        customer_id=q.customer_id,
+        notes=q.notes,
+        lines=[
+            SalesOrderLineIn(
+                product_id=ln.product_id,
+                description=ln.description,
+                qty=ln.qty,
+                unit_price=ln.unit_price,
+                discount_pct=ln.discount_pct,
+            )
+            for ln in qlines
+        ],
+    )
+    order_date = today_ist()
+    b = qsvc.build(
+        db,
+        q.customer_id,
+        data.lines,
+        qlines,  # matched by product: rates and HSN stay as quoted
+        order_date,
+        include_gst=True,
+        place_of_supply=q.place_of_supply,
+        seller_state_code=q.seller_state_code,
+    )
+    o = _insert(db, actor, b, order_date, data, quotation=q)
+    q.status = "converted"
+    q.sales_order_id = o.id
+    db.flush()
+    record(
+        db,
+        actor=actor,
+        action="quotation.converted",
+        entity_type="quotation",
+        entity_id=q.id,
+        before={"status": "accepted"},
+        after={
+            "status": "converted",
+            "number": q.number,
+            "sales_order_id": str(o.id),
+            "sales_order_number": o.number,
+        },
+    )
+    return o
+
+
+# --- views ------------------------------------------------------------------
+
+
+def _line_rows(
+    db: Session, lines: Sequence[SalesOrderLine], status: str
+) -> tuple[list[dict], list[dict], bool]:
+    balances: dict[uuid.UUID, StockBalance] = {}
+    rows, warnings = qsvc.line_views(db, lines, balances)
+    short_any = False
+    for row, ln in zip(rows, lines, strict=True):
+        reserved = ln.reserved_qty if ln.reserved_qty is not None else _ZERO
+        short = ln.qty - reserved if status == "confirmed" else _ZERO
+        short_any = short_any or short > 0
+        bal = balances.get(ln.product_id)
+        row["reserved_qty"] = reserved
+        row["short_qty"] = short
+        row["available_now"] = max(available(bal), _ZERO) if bal else _ZERO
+    return rows, warnings, short_any
+
+
+def _view(
+    db: Session, o: SalesOrder, lines: Sequence[SalesOrderLine], status: str
+) -> dict[str, Any]:
+    rows, warnings, short_any = _line_rows(db, lines, status)
+    snap = o.customer_snapshot or {}
+    return {
+        "order_date": o.order_date,
+        "customer_id": o.customer_id,
+        "customer_name": snap.get("name", ""),
+        "customer_snapshot": o.customer_snapshot,
+        "place_of_supply": o.place_of_supply,
+        "seller_state_code": o.seller_state_code,
+        "customer_po_number": o.customer_po_number,
+        "expected_dispatch_date": o.expected_dispatch_date,
+        "notes": o.notes,
+        "taxable_total": o.taxable_total,
+        "cgst_total": o.cgst_total,
+        "sgst_total": o.sgst_total,
+        "igst_total": o.igst_total,
+        "round_off": o.round_off,
+        "grand_total": o.grand_total,
+        "lines": rows,
+        "warnings": warnings,
+        "has_shortfall": short_any,
+    }
+
+
+def order_view(db: Session, o: SalesOrder) -> dict[str, Any]:
+    quote = None
+    if o.quotation_id is not None:
+        q = db.get(Quotation, o.quotation_id)
+        if q is not None:
+            quote = {"id": q.id, "number": q.number}
+    return {
+        **_view(db, o, get_lines(db, o.id), o.status),
+        "id": o.id,
+        "number": o.number,
+        "status": o.status,
+        "quotation": quote,
+        "created_by": o.created_by,
+        "confirmed_by": o.confirmed_by,
+        "confirmed_at": o.confirmed_at,
+        "cancelled_by": o.cancelled_by,
+        "cancelled_at": o.cancelled_at,
+        "cancel_reason": o.cancel_reason,
+        "created_at": o.created_at,
+        "updated_at": o.updated_at,
+    }
+
+
+def preview(
+    db: Session, data: SalesOrderIn, sales_order_id: uuid.UUID | None = None
+) -> dict[str, Any]:
+    """Priced order without saving or taking a number. With `sales_order_id`
+    the stored lines' rates, GST snapshot and reservations are used exactly as
+    a save would (reserved capped at the new qty)."""
+    require_profile_ready(db)
+    cur = get_order(db, sales_order_id) if sales_order_id else None
+    existing = get_lines(db, cur.id) if cur else []
+    order_date = _order_date(data, cur)
+    b = _build(db, data, existing, order_date, cur)
+    o = SalesOrder(order_date=order_date)
+    if cur is not None:
+        for f in ("customer_po_number", "expected_dispatch_date", "notes"):
+            setattr(o, f, getattr(cur, f))
+    if cur is not None and cur.status == "confirmed":
+        for f in ("customer_id", "customer_snapshot", "place_of_supply"):
+            setattr(o, f, getattr(cur, f))
+        o.seller_state_code = cur.seller_state_code
+    else:
+        qsvc.set_party(o, b)
+    _apply_header(o, data, partial=cur is not None)
+    qsvc.set_totals(o, b.totals)
+    lines = qsvc.new_lines(b, SalesOrderLine)
+    for ln, r in zip(lines, b.resolved, strict=True):
+        held = r.existing.reserved_qty if r.existing is not None else _ZERO
+        ln.reserved_qty = min(held, ln.qty)
+    return _view(db, o, lines, cur.status if cur else "draft")
+
+
+# --- list -------------------------------------------------------------------
+
+
+def _has_shortfall():
+    return and_(
+        SalesOrder.status == "confirmed",
+        exists().where(
+            SalesOrderLine.sales_order_id == SalesOrder.id,
+            SalesOrderLine.reserved_qty < SalesOrderLine.qty,
+        ),
+    )
+
+
+def list_orders(
+    db: Session,
+    *,
+    status: str | None,
+    customer_id: uuid.UUID | None,
+    q: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    shortfall: bool | None,
+    limit: int,
+    offset: int,
+) -> tuple[list[dict[str, Any]], int]:
+    name = SalesOrder.customer_snapshot["name"].astext
+    conds: list[Any] = []
+    if status is not None:
+        conds.append(SalesOrder.status == status)
+    if customer_id is not None:
+        conds.append(SalesOrder.customer_id == customer_id)
+    term = (q or "").strip()
+    if term:
+        pat = f"%{qsvc.escape_like(term)}%"
+        conds.append(
+            or_(
+                SalesOrder.number.ilike(pat, escape="\\"),
+                name.ilike(pat, escape="\\"),
+                SalesOrder.customer_po_number.ilike(pat, escape="\\"),
+            )
+        )
+    if date_from is not None:
+        conds.append(SalesOrder.order_date >= date_from)
+    if date_to is not None:
+        conds.append(SalesOrder.order_date <= date_to)
+    if shortfall is True:
+        conds.append(_has_shortfall())
+    total = db.scalar(select(func.count()).select_from(SalesOrder).where(*conds)) or 0
+    rows = db.execute(
+        select(SalesOrder, _has_shortfall().label("has_shortfall"))
+        .where(*conds)
+        .order_by(SalesOrder.order_date.desc(), SalesOrder.number.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [
+        {
+            "id": r.id,
+            "number": r.number,
+            "order_date": r.order_date,
+            "customer_id": r.customer_id,
+            "customer_name": (r.customer_snapshot or {}).get("name", ""),
+            "customer_po_number": r.customer_po_number,
+            "status": r.status,
+            "grand_total": r.grand_total,
+            "has_shortfall": bool(short),
+            "quotation_id": r.quotation_id,
+        }
+        for r, short in rows
+    ], total

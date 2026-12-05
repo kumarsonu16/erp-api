@@ -4968,6 +4968,41 @@
         "title": "NameMatch",
         "type": "object"
       },
+      "OpenOrderRow": {
+        "description": "A confirmed sales order with lines for the product (totals per order).",
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "reserved_qty": {
+            "title": "Reserved Qty",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "customer_name",
+          "qty",
+          "reserved_qty"
+        ],
+        "title": "OpenOrderRow",
+        "type": "object"
+      },
       "OrderRef": {
         "properties": {
           "id": {
@@ -5142,6 +5177,10 @@
       },
       "ProductDetail": {
         "properties": {
+          "available": {
+            "title": "Available",
+            "type": "string"
+          },
           "avg_cost": {
             "title": "Avg Cost",
             "type": "string"
@@ -5204,6 +5243,13 @@
             "title": "On Hand",
             "type": "string"
           },
+          "open_orders": {
+            "items": {
+              "$ref": "#/components/schemas/OpenOrderRow"
+            },
+            "title": "Open Orders",
+            "type": "array"
+          },
           "part_code": {
             "anyOf": [
               {
@@ -5214,6 +5260,10 @@
               }
             ],
             "title": "Part Code"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "string"
           },
           "selling_price": {
             "anyOf": [
@@ -5285,9 +5335,12 @@
           "serials_pending",
           "serial_count",
           "on_hand",
+          "reserved",
+          "available",
           "avg_cost",
           "can_delete",
-          "movements"
+          "movements",
+          "open_orders"
         ],
         "title": "ProductDetail",
         "type": "object"
@@ -6477,6 +6530,25 @@
         "title": "QuotationPreviewIn",
         "type": "object"
       },
+      "QuotationRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number"
+        ],
+        "title": "QuotationRef",
+        "type": "object"
+      },
       "QuotationRow": {
         "properties": {
           "customer_id": {
@@ -6695,6 +6767,911 @@
           }
         },
         "title": "RoleUpdate",
+        "type": "object"
+      },
+      "SalesOrderCancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "SalesOrderCancelIn",
+        "type": "object"
+      },
+      "SalesOrderIn": {
+        "additionalProperties": false,
+        "description": "POST/PUT body. On PUT, header fields left out keep their stored value\n(null clears the optional ones); lines are replaced.",
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "expected_dispatch_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Dispatch Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SalesOrderLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "order_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Date"
+          }
+        },
+        "required": [
+          "customer_id",
+          "lines"
+        ],
+        "title": "SalesOrderIn",
+        "type": "object"
+      },
+      "SalesOrderLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "discount_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0",
+            "title": "Discount Pct"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "product_id",
+          "qty",
+          "unit_price"
+        ],
+        "title": "SalesOrderLineIn",
+        "type": "object"
+      },
+      "SalesOrderLineOut": {
+        "properties": {
+          "available_now": {
+            "title": "Available Now",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "discount_pct": {
+            "title": "Discount Pct",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "line_total": {
+            "title": "Line Total",
+            "type": "string"
+          },
+          "margin_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Pct"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "reserved_qty": {
+            "title": "Reserved Qty",
+            "type": "string"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "short_qty": {
+            "title": "Short Qty",
+            "type": "string"
+          },
+          "taxable_value": {
+            "title": "Taxable Value",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_no",
+          "product_id",
+          "description",
+          "hsn_code",
+          "qty",
+          "unit",
+          "unit_price",
+          "discount_pct",
+          "taxable_value",
+          "gst_rate",
+          "cgst",
+          "sgst",
+          "igst",
+          "line_total",
+          "cost",
+          "margin_pct",
+          "reserved_qty",
+          "short_qty",
+          "available_now"
+        ],
+        "title": "SalesOrderLineOut",
+        "type": "object"
+      },
+      "SalesOrderOut": {
+        "properties": {
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "cgst_total": {
+            "title": "Cgst Total",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "customer_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Snapshot"
+          },
+          "expected_dispatch_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Dispatch Date"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "has_shortfall": {
+            "title": "Has Shortfall",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst_total": {
+            "title": "Igst Total",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SalesOrderLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "quotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotationRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "seller_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller State Code"
+          },
+          "sgst_total": {
+            "title": "Sgst Total",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DocWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_date",
+          "customer_id",
+          "customer_name",
+          "customer_snapshot",
+          "place_of_supply",
+          "seller_state_code",
+          "customer_po_number",
+          "expected_dispatch_date",
+          "notes",
+          "taxable_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "round_off",
+          "grand_total",
+          "lines",
+          "warnings",
+          "has_shortfall",
+          "id",
+          "number",
+          "status",
+          "quotation",
+          "created_by",
+          "confirmed_by",
+          "confirmed_at",
+          "cancelled_by",
+          "cancelled_at",
+          "cancel_reason",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SalesOrderOut",
+        "type": "object"
+      },
+      "SalesOrderPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SalesOrderRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "SalesOrderPage",
+        "type": "object"
+      },
+      "SalesOrderPreview": {
+        "properties": {
+          "cgst_total": {
+            "title": "Cgst Total",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "customer_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Snapshot"
+          },
+          "expected_dispatch_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Dispatch Date"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "has_shortfall": {
+            "title": "Has Shortfall",
+            "type": "boolean"
+          },
+          "igst_total": {
+            "title": "Igst Total",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SalesOrderLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "seller_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seller State Code"
+          },
+          "sgst_total": {
+            "title": "Sgst Total",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DocWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_date",
+          "customer_id",
+          "customer_name",
+          "customer_snapshot",
+          "place_of_supply",
+          "seller_state_code",
+          "customer_po_number",
+          "expected_dispatch_date",
+          "notes",
+          "taxable_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "round_off",
+          "grand_total",
+          "lines",
+          "warnings",
+          "has_shortfall"
+        ],
+        "title": "SalesOrderPreview",
+        "type": "object"
+      },
+      "SalesOrderPreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "expected_dispatch_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Dispatch Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SalesOrderLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "order_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Date"
+          },
+          "sales_order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Order Id"
+          }
+        },
+        "required": [
+          "customer_id",
+          "lines"
+        ],
+        "title": "SalesOrderPreviewIn",
+        "type": "object"
+      },
+      "SalesOrderRow": {
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "customer_po_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Po Number"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "has_shortfall": {
+            "title": "Has Shortfall",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "quotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quotation Id"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "order_date",
+          "customer_id",
+          "customer_name",
+          "customer_po_number",
+          "status",
+          "grand_total",
+          "has_shortfall",
+          "quotation_id"
+        ],
+        "title": "SalesOrderRow",
         "type": "object"
       },
       "SerialBatchIn": {
@@ -7138,6 +8115,10 @@
       },
       "StockRow": {
         "properties": {
+          "available": {
+            "title": "Available",
+            "type": "string"
+          },
           "avg_cost": {
             "title": "Avg Cost",
             "type": "string"
@@ -7199,6 +8180,10 @@
             "title": "Product Id",
             "type": "string"
           },
+          "reserved": {
+            "title": "Reserved",
+            "type": "string"
+          },
           "selling_price": {
             "anyOf": [
               {
@@ -7228,6 +8213,8 @@
           "name",
           "part_code",
           "on_hand",
+          "reserved",
+          "available",
           "avg_cost",
           "selling_price",
           "last_vendor_name",
@@ -12763,6 +13750,65 @@
         ]
       }
     },
+    "/api/crm/quotations/{quotation_id}/convert": {
+      "post": {
+        "description": "Accepted quote -> draft sales order (needs quotations.edit and\nsales.create). Prices and GST rates are copied; GST is always included.",
+        "operationId": "post_convert_api_crm_quotations__quotation_id__convert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Quotation not found"
+          },
+          "409": {
+            "description": "Quotation status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, expired quotation or company not set up"
+          }
+        },
+        "summary": "Post Convert",
+        "tags": [
+          "quotations"
+        ]
+      }
+    },
     "/api/crm/quotations/{quotation_id}/duplicate": {
       "post": {
         "operationId": "post_duplicate_api_crm_quotations__quotation_id__duplicate_post",
@@ -13289,6 +14335,639 @@
         "summary": "Set Role Permissions",
         "tags": [
           "rbac"
+        ]
+      }
+    },
+    "/api/crm/sales-orders": {
+      "get": {
+        "description": "`shortfall=true`: confirmed orders with a line not fully reserved.",
+        "operationId": "get_orders_api_crm_sales_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "confirmed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shortfall",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shortfall"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Orders",
+        "tags": [
+          "sales-orders"
+        ]
+      },
+      "post": {
+        "operationId": "post_order_api_crm_sales_orders_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Post Order",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/preview": {
+      "post": {
+        "description": "Price an order without saving it or taking a number.",
+        "operationId": "post_preview_api_crm_sales_orders_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesOrderPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Post Preview",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}": {
+      "get": {
+        "operationId": "get_one_api_crm_sales_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "sales-orders"
+        ]
+      },
+      "put": {
+        "description": "Replace lines (draft or confirmed). Confirmed: customer fixed; cutting a\nqty below what's reserved releases the excess.",
+        "operationId": "put_order_api_crm_sales_orders__order_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Put Order",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/cancel": {
+      "post": {
+        "description": "Draft: `sales.edit`. Confirmed: `sales.approve` and a reason. Releases\nall reservations.",
+        "operationId": "post_cancel_api_crm_sales_orders__order_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SalesOrderCancelIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Post Cancel",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/confirm": {
+      "post": {
+        "description": "Confirm and reserve min(qty, available) per line.",
+        "operationId": "post_confirm_api_crm_sales_orders__order_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Post Confirm",
+        "tags": [
+          "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/reserve": {
+      "post": {
+        "description": "Reserve available: top up lines with a shortfall.",
+        "operationId": "post_reserve_api_crm_sales_orders__order_id__reserve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Sales order not found"
+          },
+          "409": {
+            "description": "Order status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, inactive product or company not set up"
+          }
+        },
+        "summary": "Post Reserve",
+        "tags": [
+          "sales-orders"
         ]
       }
     },

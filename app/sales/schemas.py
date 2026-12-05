@@ -134,3 +134,107 @@ class QuotationRow(BaseModel):
 class QuotationPage(BaseModel):
     items: list[QuotationRow]
     total: int
+
+
+# --- sales orders -----------------------------------------------------------
+
+OrderStatus = Literal["draft", "confirmed", "cancelled"]
+
+
+class SalesOrderLineIn(QuotationLineIn):
+    pass
+
+
+class SalesOrderIn(BaseModel):
+    """POST/PUT body. On PUT, header fields left out keep their stored value
+    (null clears the optional ones); lines are replaced."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: uuid.UUID
+    order_date: date | None = None
+    customer_po_number: Annotated[str | None, Field(max_length=100)] = None
+    expected_dispatch_date: date | None = None
+    notes: Annotated[str | None, Field(max_length=5000)] = None
+    lines: Annotated[list[SalesOrderLineIn], Field(min_length=1, max_length=500)]
+
+    @field_validator("customer_po_number", "notes")
+    @classmethod
+    def _blank(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
+
+class SalesOrderPreviewIn(SalesOrderIn):
+    sales_order_id: uuid.UUID | None = None
+
+
+class SalesOrderCancelIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Annotated[str | None, Field(max_length=1000)] = None
+
+
+class SalesOrderLineOut(QuotationLineOut):
+    reserved_qty: Decimal
+    short_qty: Decimal
+    available_now: Decimal
+
+
+class QuotationRef(BaseModel):
+    id: uuid.UUID
+    number: str
+
+
+class SalesOrderPreview(BaseModel):
+    order_date: date
+    customer_id: uuid.UUID
+    customer_name: str
+    customer_snapshot: dict[str, Any] | None
+    place_of_supply: str | None
+    seller_state_code: str | None
+    customer_po_number: str | None
+    expected_dispatch_date: date | None
+    notes: str | None
+    taxable_total: Decimal
+    cgst_total: Decimal
+    sgst_total: Decimal
+    igst_total: Decimal
+    round_off: Decimal
+    grand_total: Decimal
+    lines: list[SalesOrderLineOut]
+    warnings: list[DocWarning]
+    has_shortfall: bool
+
+
+class SalesOrderOut(SalesOrderPreview):
+    id: uuid.UUID
+    number: str
+    status: OrderStatus
+    quotation: QuotationRef | None
+    created_by: uuid.UUID | None
+    confirmed_by: uuid.UUID | None
+    confirmed_at: datetime | None
+    cancelled_by: uuid.UUID | None
+    cancelled_at: datetime | None
+    cancel_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SalesOrderRow(BaseModel):
+    id: uuid.UUID
+    number: str
+    order_date: date
+    customer_id: uuid.UUID
+    customer_name: str
+    customer_po_number: str | None
+    status: OrderStatus
+    grand_total: Decimal
+    has_shortfall: bool
+    quotation_id: uuid.UUID | None
+
+
+class SalesOrderPage(BaseModel):
+    items: list[SalesOrderRow]
+    total: int

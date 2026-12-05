@@ -158,6 +158,28 @@ class InsufficientStock(Exception):
         self.product_name = product_name
 
 
+def fmt_qty(q: Decimal) -> str:
+    """Quantity without trailing zeros: 5.000 -> "5", 2.500 -> "2.5"."""
+    if q == q.to_integral_value():
+        return str(q.quantize(Decimal(1)))
+    return format(q.normalize(), "f")
+
+
+class ReservedStockConflict(Exception):
+    """Removing the quantity would eat into stock reserved for sales orders.
+
+    Distinct from InsufficientStock (not a subclass) so callers can map it to
+    its own message."""
+
+    def __init__(self, product_name: str, reserved: Decimal) -> None:
+        super().__init__(
+            f"{fmt_qty(reserved)} units of {product_name} are reserved for "
+            "sales orders — release them first"
+        )
+        self.product_name = product_name
+        self.reserved = reserved
+
+
 def remove_stock(
     db: Session,
     *,
@@ -175,7 +197,8 @@ def remove_stock(
 
     The balance is locked FOR UPDATE; the weighted average is reversed
     (`(on_hand·avg − qty·cost)/(on_hand − qty)`, quantised like receive_stock)
-    and is 0 once nothing is left. Raises InsufficientStock if on_hand < qty.
+    and is 0 once nothing is left. Raises InsufficientStock if on_hand < qty,
+    and ReservedStockConflict if what remains would be below what's reserved.
     """
     if qty <= 0:
         raise ValueError("Removed quantity must be positive")
@@ -192,6 +215,8 @@ def remove_stock(
     )
     if bal is None or bal.on_hand < qty:
         raise InsufficientStock(product.name)
+    if bal.on_hand - qty < bal.reserved:
+        raise ReservedStockConflict(product.name, bal.reserved)
     cost = unit_cost.quantize(_COST_Q)
     new_total = bal.on_hand - qty
     if new_total == 0:

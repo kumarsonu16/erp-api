@@ -21,7 +21,7 @@ from app.masters.hsn import rate_on
 from app.masters.models import HsnCode
 from app.numbering.service import next_number
 from app.sales import tax
-from app.sales.models import Quotation, QuotationLine, SalesOrder
+from app.sales.models import Quotation, QuotationLine, SalesOrder, SalesOrderLine
 from app.sales.schemas import QuotationIn, QuotationLineIn
 
 Action = Literal["send", "accept", "reject", "cancel"]
@@ -152,14 +152,14 @@ def margin_pct(unit_price: Decimal, discount_pct: Decimal, cost: Decimal | None)
 
 def line_extras(
     db: Session, lines: Sequence[Any]
-) -> tuple[dict[uuid.UUID, Decimal], dict[uuid.UUID, Product]]:
-    """Average cost (MAIN warehouse) and product rows for lines' products."""
+) -> tuple[dict[uuid.UUID, StockBalance], dict[uuid.UUID, Product]]:
+    """MAIN warehouse balances and product rows for lines' products."""
     ids = {ln.product_id for ln in lines}
     if not ids:
         return {}, {}
     wh = main_warehouse(db)
-    costs = {
-        r.product_id: r.avg_cost
+    balances = {
+        r.product_id: r
         for r in db.scalars(
             select(StockBalance).where(
                 StockBalance.warehouse_id == wh.id, StockBalance.product_id.in_(ids)
@@ -167,15 +167,22 @@ def line_extras(
         )
     }
     prods = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(ids)))}
-    return costs, prods
+    return balances, prods
 
 
-def line_views(db: Session, lines: Sequence[Any]) -> tuple[list[dict], list[dict]]:
+def line_views(
+    db: Session,
+    lines: Sequence[Any],
+    balances: dict[uuid.UUID, StockBalance] | None = None,
+) -> tuple[list[dict], list[dict]]:
     """Detail rows (with cost/margin) and no-HSN warnings for stored lines."""
-    costs, prods = line_extras(db, lines)
+    found, prods = line_extras(db, lines)
+    if balances is not None:
+        balances.update(found)
     rows, warnings = [], []
     for ln in lines:
-        cost = costs.get(ln.product_id)
+        bal = found.get(ln.product_id)
+        cost = bal.avg_cost if bal is not None else None
         rows.append(
             {
                 "id": ln.id,
@@ -213,30 +220,57 @@ def line_views(db: Session, lines: Sequence[Any]) -> tuple[list[dict], list[dict
 
 
 @dataclass
-class _Built:
+class Built:
     customer: Customer
     place_of_supply: str
     seller: CompanyProfile
+    seller_state_code: str
     resolved: list[ResolvedLine]
     taxes: list[tax.LineTax]
     totals: tax.Totals
 
 
-def _build(
-    db: Session, data: QuotationIn, existing: Sequence[Any], doc_date: date
-) -> _Built:
+def build(
+    db: Session,
+    customer_id: uuid.UUID,
+    data_lines: Sequence[Any],
+    existing: Sequence[Any],
+    doc_date: date,
+    *,
+    include_gst: bool,
+    place_of_supply: str | None = None,
+    seller_state_code: str | None = None,
+) -> Built:
+    """Resolve and price a quote or order. `place_of_supply` and
+    `seller_state_code` pin stored snapshots (a confirmed order); otherwise
+    they come from the customer and the company profile."""
     seller = require_profile_ready(db)
-    customer = db.get(Customer, data.customer_id)
+    customer = db.get(Customer, customer_id)
     if customer is None:
         raise QuotationError("Customer not found", 422, ["body", "customer_id"])
-    pos = tax.place_of_supply_for(customer)
-    resolved = resolve_lines(db, data.lines, existing, doc_date)
+    pos = place_of_supply or tax.place_of_supply_for(customer)
+    seller_state = seller_state_code or seller.state_code
+    assert seller_state is not None  # require_profile_ready
+    resolved = resolve_lines(db, data_lines, existing, doc_date)
     taxes, totals = tax.compute(
         [tax.LineIn(r.qty, r.unit_price, r.discount_pct, r.gst_rate) for r in resolved],
-        intra_state=pos == seller.state_code,
+        intra_state=pos == seller_state,
+        include_gst=include_gst,
+    )
+    return Built(customer, pos, seller, seller_state, resolved, taxes, totals)
+
+
+def _build(
+    db: Session, data: QuotationIn, existing: Sequence[Any], doc_date: date
+) -> Built:
+    return build(
+        db,
+        data.customer_id,
+        data.lines,
+        existing,
+        doc_date,
         include_gst=data.include_gst,
     )
-    return _Built(customer, pos, seller, resolved, taxes, totals)
 
 
 def _dates(
@@ -255,9 +289,9 @@ def _dates(
     return quote_date, valid_until
 
 
-def _fill(
-    ln: QuotationLine, line_no: int, r: ResolvedLine, t: tax.LineTax
-) -> QuotationLine:
+def fill_line[L: (QuotationLine, SalesOrderLine)](
+    ln: L, line_no: int, r: ResolvedLine, t: tax.LineTax
+) -> L:
     ln.line_no = line_no
     ln.product_id = r.product.id
     ln.description = r.description
@@ -272,50 +306,71 @@ def _fill(
     return ln
 
 
-def _new_lines(b: _Built) -> list[QuotationLine]:
+def new_lines[L: (QuotationLine, SalesOrderLine)](b: Built, model: type[L]) -> list[L]:
     return [
-        _fill(QuotationLine(), i, r, t)
+        fill_line(model(), i, r, t)
         for i, (r, t) in enumerate(zip(b.resolved, b.taxes, strict=True), start=1)
     ]
 
 
-def _sync_lines(
-    db: Session, q: Quotation, old: list[QuotationLine], b: _Built
-) -> list[QuotationLine]:
-    """Update matched lines in place (ids stay), delete the rest, add new."""
+def removed_lines[L: (QuotationLine, SalesOrderLine)](
+    old: Sequence[L], b: Built
+) -> list[L]:
+    """Stored lines no incoming line matched (they'll be deleted on sync)."""
     keep = {id(r.existing) for r in b.resolved if r.existing is not None}
-    gone = [ln.id for ln in old if id(ln) not in keep]
+    return [ln for ln in old if id(ln) not in keep]
+
+
+def sync_lines[L: (QuotationLine, SalesOrderLine)](
+    db: Session, model: type[L], parent: dict[str, Any], old: list[L], b: Built
+) -> list[L]:
+    """Update matched lines in place (ids stay), delete the rest, add new.
+    `parent` is the foreign key for new lines, e.g. {"quotation_id": q.id}."""
+    gone = removed_lines(old, b)
     if gone:
-        db.execute(delete(QuotationLine).where(QuotationLine.id.in_(gone)))
-    for i, ln in enumerate(x for x in old if id(x) in keep):
+        db.execute(delete(model).where(model.id.in_([ln.id for ln in gone])))  # type: ignore[attr-defined]
+    gone_ids = {id(ln) for ln in gone}
+    for i, ln in enumerate(x for x in old if id(x) not in gone_ids):
         ln.line_no = 10_000 + i  # step aside so reordering can't clash
     db.flush()
-    out: list[QuotationLine] = []
+    out: list[L] = []
     for i, (r, t) in enumerate(zip(b.resolved, b.taxes, strict=True), start=1):
         if r.existing is not None:
-            out.append(_fill(r.existing, i, r, t))
+            out.append(fill_line(r.existing, i, r, t))
         else:
-            ln = _fill(QuotationLine(quotation_id=q.id), i, r, t)
+            ln = fill_line(model(**parent), i, r, t)
             db.add(ln)
             out.append(ln)
     db.flush()
     return out
 
 
-def _set_header(q: Quotation, data: QuotationIn, b: _Built) -> None:
-    q.customer_id = b.customer.id
-    q.customer_snapshot = customer_snapshot(b.customer, b.place_of_supply)
-    q.place_of_supply = b.place_of_supply
-    q.seller_state_code = b.seller.state_code
-    q.include_gst = data.include_gst
-    q.notes = data.notes or None
-    t = b.totals
-    q.taxable_total, q.cgst_total, q.sgst_total = (
+def set_totals(doc: Any, t: tax.Totals) -> None:
+    doc.taxable_total, doc.cgst_total, doc.sgst_total = (
         t.taxable_total,
         t.cgst_total,
         t.sgst_total,
     )
-    q.igst_total, q.round_off, q.grand_total = t.igst_total, t.round_off, t.grand_total
+    doc.igst_total, doc.round_off, doc.grand_total = (
+        t.igst_total,
+        t.round_off,
+        t.grand_total,
+    )
+
+
+def set_party(doc: Any, b: Built) -> None:
+    """Customer, its snapshot and the GST states on a quote or order."""
+    doc.customer_id = b.customer.id
+    doc.customer_snapshot = customer_snapshot(b.customer, b.place_of_supply)
+    doc.place_of_supply = b.place_of_supply
+    doc.seller_state_code = b.seller_state_code
+
+
+def _set_header(q: Quotation, data: QuotationIn, b: Built) -> None:
+    set_party(q, b)
+    q.include_gst = data.include_gst
+    q.notes = data.notes or None
+    set_totals(q, b.totals)
 
 
 def _audit_state(q: Quotation, lines: Sequence[QuotationLine]) -> dict[str, Any]:
@@ -342,7 +397,7 @@ def _audit_state(q: Quotation, lines: Sequence[QuotationLine]) -> dict[str, Any]
 
 
 def get_quotation(db: Session, qid: uuid.UUID, *, lock: bool = False) -> Quotation:
-    q = db.get(Quotation, qid, with_for_update=lock)
+    q = db.get(Quotation, qid, with_for_update=lock, populate_existing=lock)
     if q is None:
         raise QuotationError("Quotation not found", 404)
     return q
@@ -387,7 +442,7 @@ def _create(
             _set_header(q, data, b)
             db.add(q)
             db.flush()
-            lines = _new_lines(b)
+            lines = new_lines(b, QuotationLine)
             for ln in lines:
                 ln.quotation_id = q.id
             db.add_all(lines)
@@ -426,7 +481,7 @@ def update_quotation(
     _set_header(q, data, b)
     if data.notes is None:  # omitted keeps the stored value; "" clears it
         q.notes = old_notes
-    lines = _sync_lines(db, q, old_lines, b)
+    lines = sync_lines(db, QuotationLine, {"quotation_id": q.id}, old_lines, b)
     record(
         db,
         actor=actor,
@@ -558,14 +613,14 @@ def preview(
     _set_header(q, data, b)
     if cur is not None and data.notes is None:
         q.notes = cur.notes
-    lines = _new_lines(b)
+    lines = new_lines(b, QuotationLine)
     return _view(db, q, lines)
 
 
 # --- list -------------------------------------------------------------------
 
 
-def _escape_like(term: str) -> str:
+def escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
@@ -593,7 +648,7 @@ def list_quotations(
         conds.append(Quotation.customer_id == customer_id)
     term = (q or "").strip()
     if term:
-        pat = f"%{_escape_like(term)}%"
+        pat = f"%{escape_like(term)}%"
         conds.append(
             or_(
                 Quotation.number.ilike(pat, escape="\\"),

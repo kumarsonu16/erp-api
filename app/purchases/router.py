@@ -27,6 +27,7 @@ from app.files.errors import (
 from app.files.models import StoredFile
 from app.files.service import FileError
 from app.files.storage import Storage, StorageError, get_storage
+from app.inventory.service import ReservedStockConflict
 from app.invoice_ai.provider import InvoiceExtractionProvider, get_provider
 from app.purchases.models import PurchaseInvoice
 from app.purchases.schemas import (
@@ -235,7 +236,7 @@ def cancel_purchase_invoice(
         inv = cancel_invoice(db, invoice_id, user, body.reason if body else None)
     except DraftError as e:
         raise HTTPException(e.status_code, str(e)) from e
-    except CancelBlocked as e:
+    except (CancelBlocked, ReservedStockConflict) as e:
         raise HTTPException(409, str(e)) from e
     return build_draft_out(db, inv)
 
@@ -265,7 +266,7 @@ def cancel_and_correct_invoice(
         )
     except DraftError as e:
         raise HTTPException(e.status_code, str(e)) from e
-    except CancelBlocked as e:
+    except (CancelBlocked, ReservedStockConflict) as e:
         raise HTTPException(409, str(e)) from e
     except StorageError as e:
         raise storage_http_error(e) from e

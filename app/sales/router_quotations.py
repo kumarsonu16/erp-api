@@ -9,6 +9,7 @@ from app.auth.models import User
 from app.company.service import CompanyError
 from app.db import get_db
 from app.rbac.deps import require, require_any
+from app.sales import orders as order_svc
 from app.sales import quotations as svc
 from app.sales.schemas import (
     QuotationFilter,
@@ -17,6 +18,7 @@ from app.sales.schemas import (
     QuotationPage,
     QuotationPreview,
     QuotationPreviewIn,
+    SalesOrderOut,
 )
 from app.sales.tax import TaxError
 
@@ -179,3 +181,27 @@ def post_duplicate(
         db.rollback()
         raise _http(e) from e
     return _out(db, q)
+
+
+@router.post(
+    "/{quotation_id}/convert",
+    response_model=SalesOrderOut,
+    status_code=201,
+    responses=_ERRORS,
+)
+def post_convert(
+    quotation_id: uuid.UUID,
+    user: Annotated[User, Depends(require("quotations.edit"))],
+    _: Annotated[User, Depends(require("sales.create"))],
+    db: Db,
+) -> SalesOrderOut:
+    """Accepted quote -> draft sales order (needs quotations.edit and
+    sales.create). Prices and GST rates are copied; GST is always included."""
+    try:
+        q = svc.get_quotation(db, quotation_id, lock=True)
+        o = order_svc.convert_quotation(db, user, q)
+        db.commit()
+    except _Known as e:
+        db.rollback()
+        raise _http(e) from e
+    return SalesOrderOut.model_validate(order_svc.order_view(db, o))

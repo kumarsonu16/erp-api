@@ -34,6 +34,16 @@ class HsnRef(BaseModel):
     current_rate: Decimal | None
 
 
+class OpenOrderRow(BaseModel):
+    """A confirmed sales order with lines for the product (totals per order)."""
+
+    id: uuid.UUID
+    number: str
+    customer_name: str
+    qty: Decimal
+    reserved_qty: Decimal
+
+
 class ProductDetail(BaseModel):
     id: uuid.UUID
     name: str
@@ -51,9 +61,12 @@ class ProductDetail(BaseModel):
     serials_pending: int
     serial_count: int
     on_hand: Decimal
+    reserved: Decimal
+    available: Decimal
     avg_cost: Decimal
     can_delete: bool
     movements: list[ProductMovementRow]
+    open_orders: list[OpenOrderRow]
 
 
 class ProductUpdate(BaseModel):

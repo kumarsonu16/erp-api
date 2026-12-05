@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
+from app.inventory.service import ReservedStockConflict
 from app.opening_stock.schemas import CancelIn, EntryIn, EntryOut, EntryPage
 from app.opening_stock.service import (
     OpeningError,
@@ -148,6 +149,6 @@ def cancel(
         entry = cancel_entry(db, user, entry_id, body.reason if body else None)
     except OpeningError as e:
         raise _http(e) from e
-    except CancelBlocked as e:
+    except (CancelBlocked, ReservedStockConflict) as e:
         raise HTTPException(409, str(e)) from e
     return entry_out(db, entry)
