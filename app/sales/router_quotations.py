@@ -2,15 +2,15 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
-from app.company.service import CompanyError
 from app.db import get_db
 from app.rbac.deps import require, require_any
 from app.sales import orders as order_svc
 from app.sales import quotations as svc
+from app.sales.http import KNOWN_ERRORS, http_error
 from app.sales.schemas import (
     QuotationFilter,
     QuotationIn,
@@ -20,7 +20,6 @@ from app.sales.schemas import (
     QuotationPreviewIn,
     SalesOrderOut,
 )
-from app.sales.tax import TaxError
 
 router = APIRouter(prefix="/api/crm/quotations", tags=["quotations"])
 
@@ -30,16 +29,6 @@ _ERRORS = {
     422: {"description": "Invalid lines, expired quotation or company not set up"},
 }
 
-
-def _http(e: Exception) -> HTTPException:
-    if isinstance(e, svc.QuotationError) and e.loc is not None:
-        detail = [{"type": "value_error", "loc": e.loc, "msg": str(e)}]
-        return HTTPException(e.status_code, detail)
-    code = getattr(e, "status_code", 422)
-    return HTTPException(code, str(e))
-
-
-_Known = (svc.QuotationError, TaxError, CompanyError)
 
 Db = Annotated[Session, Depends(get_db)]
 
@@ -82,9 +71,9 @@ def post_preview(
     """Price a document without saving it or taking a number."""
     try:
         view = svc.preview(db, body, body.quotation_id)
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return QuotationPreview.model_validate(view)
 
 
@@ -97,9 +86,9 @@ def post_quotation(
     try:
         q = svc.create_quotation(db, user, body)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, q)
 
 
@@ -112,7 +101,7 @@ def get_one(
     try:
         return _out(db, svc.get_quotation(db, quotation_id))
     except svc.QuotationError as e:
-        raise _http(e) from e
+        raise http_error(e) from e
 
 
 @router.put("/{quotation_id}", response_model=QuotationOut, responses=_ERRORS)
@@ -127,9 +116,9 @@ def put_quotation(
         q = svc.get_quotation(db, quotation_id, lock=True)
         svc.update_quotation(db, user, q, body)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, q)
 
 
@@ -143,9 +132,9 @@ def _action(name: svc.Action):
             q = svc.get_quotation(db, quotation_id, lock=True)
             svc.transition(db, user, q, name)
             db.commit()
-        except _Known as e:
+        except KNOWN_ERRORS as e:
             db.rollback()
-            raise _http(e) from e
+            raise http_error(e) from e
         return _out(db, q)
 
     endpoint.__name__ = f"post_{name}"
@@ -177,9 +166,9 @@ def post_duplicate(
         src = svc.get_quotation(db, quotation_id)
         q = svc.duplicate(db, user, src)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, q)
 
 
@@ -201,7 +190,7 @@ def post_convert(
         q = svc.get_quotation(db, quotation_id, lock=True)
         o = order_svc.convert_quotation(db, user, q)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return SalesOrderOut.model_validate(order_svc.order_view(db, o))

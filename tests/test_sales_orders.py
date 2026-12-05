@@ -133,12 +133,30 @@ def test_preview_no_number_consumed(client, db, ctx):
     assert D(v["lines"][0]["reserved_qty"]) == 0
     assert db.scalar(select(DocumentSequence)) is None
     o = _order(client, ctx, c, [_ln(p)])
+    seq_before = [
+        (x.doc_type, x.next_value) for x in db.scalars(select(DocumentSequence))
+    ]
+    stored = client.get(f"{SO}/{o['id']}", headers=ctx.hdr).json()
     r = client.post(
         f"{SO}/preview",
         headers=ctx.hdr,
         json={**_body(c, [_ln(p, qty="3")]), "sales_order_id": o["id"]},
     )
     assert r.status_code == 200 and D(r.json()["taxable_total"]) == D("3000")
+    db.expire_all()
+    assert [
+        (x.doc_type, x.next_value) for x in db.scalars(select(DocumentSequence))
+    ] == seq_before
+    assert client.get(f"{SO}/{o['id']}", headers=ctx.hdr).json() == stored
+    # a cancelled order can't be previewed as an edit
+    _act(client, ctx.hdr, o["id"], "cancel")
+    r = client.post(
+        f"{SO}/preview",
+        headers=ctx.hdr,
+        json={**_body(c, [_ln(p)]), "sales_order_id": o["id"]},
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Order is cancelled and can't be edited"
 
 
 def test_draft_edit_anything_and_line_ids_kept(client, db, ctx):
@@ -313,6 +331,9 @@ def test_convert_no_gst_quote_adds_gst_on_order(client, db, ctx):
     assert D(o["taxable_total"]) == D("2000")
     assert D(o["grand_total"]) == D("2360")
     assert D(o["lines"][0]["unit_price"]) == D("1000")
+    qv = client.get(f"{QT}/{q['id']}", headers=ctx.hdr).json()
+    assert qv["include_gst"] is False
+    assert D(qv["grand_total"]) == D("2000") and D(qv["taxable_total"]) == D("2000")
 
 
 def test_list_filters(client, db, ctx):

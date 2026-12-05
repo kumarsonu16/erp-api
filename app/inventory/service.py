@@ -215,7 +215,8 @@ def remove_stock(
     )
     if bal is None or bal.on_hand < qty:
         raise InsufficientStock(product.name)
-    if bal.on_hand - qty < bal.reserved:
+    # damaged stock can't cover reservations: keep available >= 0
+    if bal.on_hand - qty - bal.damaged < bal.reserved:
         raise ReservedStockConflict(product.name, bal.reserved)
     cost = unit_cost.quantize(_COST_Q)
     new_total = bal.on_hand - qty

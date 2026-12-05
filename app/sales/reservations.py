@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.common.time import now_utc
-from app.inventory.models import StockBalance
+from app.inventory.models import Product, StockBalance
 from app.inventory.service import main_warehouse
 from app.sales.models import SalesOrder, SalesOrderLine, StockReservation
 
@@ -31,7 +31,7 @@ def available(bal: StockBalance) -> Decimal:
     return bal.on_hand - bal.reserved - bal.damaged
 
 
-def _lock_balances(
+def lock_balances(
     db: Session, product_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, StockBalance]:
     """MAIN balances for `product_ids`, locked FOR UPDATE in product-id order.
@@ -88,11 +88,11 @@ def set_line_reserved(
     balances: dict[uuid.UUID, StockBalance] | None = None,
 ) -> Decimal:
     """Move `line.reserved_qty` to `new_reserved`, adjusting the balance and
-    logging the delta. Pass `balances` from `_lock_balances` when changing
+    logging the delta. Pass `balances` from `lock_balances` when changing
     several lines; otherwise the line's balance is locked here. Returns the
     delta (0 means nothing changed)."""
     if balances is None:
-        balances = _lock_balances(db, [line.product_id])
+        balances = lock_balances(db, [line.product_id])
     bal = balances[line.product_id]
     delta = new_reserved - line.reserved_qty
     if delta == 0:
@@ -124,10 +124,19 @@ def reserve_for_order(
     reason: Literal["confirm", "top_up"],
 ) -> Decimal:
     """Reserve min(shortfall, available) for each line, in line order (a later
-    line of the same product sees what earlier ones took). Returns the total
-    quantity newly reserved."""
+    line of the same product sees what earlier ones took). Lines whose product
+    is inactive are skipped. Returns the total quantity newly reserved."""
     lines = _order_lines(db, order)
-    balances = _lock_balances(db, [ln.product_id for ln in lines])
+    inactive = set(
+        db.scalars(
+            select(Product.id).where(
+                Product.id.in_({ln.product_id for ln in lines}),
+                Product.status == "inactive",
+            )
+        )
+    )
+    lines = [ln for ln in lines if ln.product_id not in inactive]
+    balances = lock_balances(db, [ln.product_id for ln in lines])
     total = _ZERO
     for ln in lines:
         short = ln.qty - ln.reserved_qty
@@ -143,7 +152,7 @@ def reserve_for_order(
 def release_order(db: Session, actor: User | None, order: SalesOrder) -> None:
     """Release everything the order holds (cancel)."""
     held = [ln for ln in _order_lines(db, order) if ln.reserved_qty > 0]
-    balances = _lock_balances(db, [ln.product_id for ln in held])
+    balances = lock_balances(db, [ln.product_id for ln in held])
     for ln in held:
         set_line_reserved(db, actor, ln, _ZERO, "release", balances=balances)
     db.flush()

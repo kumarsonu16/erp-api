@@ -10,7 +10,7 @@ from app.db import get_db
 from app.rbac.deps import require, require_any
 from app.rbac.service import user_permissions
 from app.sales import orders as svc
-from app.sales.router_quotations import _http, _Known
+from app.sales.http import KNOWN_ERRORS, http_error
 from app.sales.schemas import (
     OrderStatus,
     SalesOrderCancelIn,
@@ -74,9 +74,9 @@ def post_preview(
     """Price an order without saving it or taking a number."""
     try:
         view = svc.preview(db, body, body.sales_order_id)
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return SalesOrderPreview.model_validate(view)
 
 
@@ -89,9 +89,9 @@ def post_order(
     try:
         o = svc.create_order(db, user, body)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, o)
 
 
@@ -104,7 +104,7 @@ def get_one(
     try:
         return _out(db, svc.get_order(db, order_id))
     except svc.OrderError as e:
-        raise _http(e) from e
+        raise http_error(e) from e
 
 
 @router.put("/{order_id}", response_model=SalesOrderOut, responses=_ERRORS)
@@ -120,9 +120,9 @@ def put_order(
         o = svc.get_order(db, order_id, lock=True)
         svc.update_order(db, user, o, body)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, o)
 
 
@@ -137,9 +137,9 @@ def post_confirm(
         o = svc.get_order(db, order_id, lock=True)
         svc.confirm(db, user, o)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, o)
 
 
@@ -154,9 +154,9 @@ def post_reserve(
         o = svc.get_order(db, order_id, lock=True)
         svc.reserve_available(db, user, o)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, o)
 
 
@@ -177,7 +177,7 @@ def post_cancel(
             raise HTTPException(403, f"Missing permission: {need}")
         svc.cancel(db, user, o, body.reason if body else None)
         db.commit()
-    except _Known as e:
+    except KNOWN_ERRORS as e:
         db.rollback()
-        raise _http(e) from e
+        raise http_error(e) from e
     return _out(db, o)

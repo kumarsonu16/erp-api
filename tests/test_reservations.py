@@ -215,6 +215,42 @@ def test_cancel_releases_and_requires_reason(client, db, ctx):
     assert_reservation_invariant(db)
 
 
+def test_inactive_product_as_new_line_on_confirmed_422(client, db, ctx):
+    c, p, old = _customer(db), _product(db), _product(db, "Old Model")
+    stock_in(db, p, 5)
+    o = _confirmed(client, ctx, c, [_ln(p, qty="2")])
+    old.status = "inactive"
+    db.commit()
+    r = client.put(
+        f"{SO}/{o['id']}",
+        headers=ctx.hdr,
+        json=_body(c, [_ln(p, qty="2"), _ln(old, qty="1")]),
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Old Model is inactive"
+    # an existing line whose product went inactive can still be edited
+    p.status = "inactive"
+    db.commit()
+    v = _put(client, ctx, o["id"], c, [_ln(p, qty="1")])
+    assert D(v["lines"][0]["reserved_qty"]) == 1
+    assert_reservation_invariant(db)
+
+
+def test_reserve_available_skips_inactive(client, db, ctx):
+    c, p, p2 = _customer(db), _product(db), _product(db, "RAM 16GB")
+    o = _confirmed(client, ctx, c, [_ln(p, qty="2"), _ln(p2, qty="2")])
+    stock_in(db, p, 5)
+    stock_in(db, p2, 5)
+    p.status = "inactive"
+    db.commit()
+    r = _act(client, ctx, o["id"], "reserve")
+    assert r.status_code == 200, r.text
+    a, b = r.json()["lines"]
+    assert D(a["reserved_qty"]) == 0 and D(b["reserved_qty"]) == 2
+    assert balance(db, p.id).reserved == 0
+    assert_reservation_invariant(db)
+
+
 def test_reservations_never_write_movements(client, db, ctx):
     c, p = _customer(db), _product(db)
     stock_in(db, p, 3, cost="700")
@@ -259,6 +295,33 @@ def test_remove_stock_guard(db, ctx, client):
     )
     with pytest.raises(InsufficientStock):
         rm(9)
+    db.rollback()
+
+
+def test_remove_stock_guard_counts_damaged(db, ctx, client):
+    c, p = _customer(db), _product(db)
+    stock_in(db, p, 5)
+    _confirmed(client, ctx, c, [_ln(p, qty="3")])
+    bal = balance(db, p.id)
+    bal.damaged = D(1)
+    db.commit()
+
+    def rm():
+        remove_stock(
+            db,
+            actor=None,
+            product=p,
+            warehouse=main_warehouse(db),
+            qty=D(1),
+            unit_cost=D(500),
+            vendor_id=None,
+            purchase_invoice_id=None,
+            movement_type="manual_adjustment",
+        )
+
+    rm()  # 4 on hand - 1 damaged = 3 available to cover 3 reserved
+    with pytest.raises(ReservedStockConflict):
+        rm()  # would leave 3 - 1 damaged = 2 < 3 reserved
     db.rollback()
 
 
@@ -387,7 +450,7 @@ def test_concurrent_confirm_never_over_reserves(engine, monkeypatch):
     b_done = threading.Event()
     b_pid: list[int] = []
     errors: list[BaseException] = []
-    real_lock = reservations._lock_balances
+    real_lock = reservations.lock_balances
 
     def b_blocked_or_done() -> bool:
         if b_done.is_set():
@@ -409,7 +472,7 @@ def test_concurrent_confirm_never_over_reserves(engine, monkeypatch):
                 b_done.wait(0.01)  # poll the condition, not a timed handoff
         return out
 
-    monkeypatch.setattr(reservations, "_lock_balances", lock_then_hold)
+    monkeypatch.setattr(reservations, "lock_balances", lock_then_hold)
 
     def worker(oid):
         me = threading.current_thread().name
@@ -450,17 +513,43 @@ def test_concurrent_confirm_never_over_reserves(engine, monkeypatch):
             assert bal.reserved == 3 and bal.on_hand == 3
             assert_reservation_invariant(s)
     finally:
+        # FK order with triggers on (cascades/constraints enforced).
         with Session(engine) as s:
             s.execute(
                 delete(StockReservation).where(
                     StockReservation.sales_order_id.in_(oids)
                 )
             )
-            # audit_logs is append-only; bypass its trigger for test cleanup
-            s.execute(text("SET LOCAL session_replication_role = replica"))
-            s.execute(delete(AuditLog).where(AuditLog.entity_id.in_(oids)))
+            s.execute(
+                delete(SalesOrderLine).where(SalesOrderLine.sales_order_id.in_(oids))
+            )
             s.execute(delete(SalesOrder).where(SalesOrder.id.in_(oids)))
+            s.execute(delete(StockMovement).where(StockMovement.product_id == pid))
             s.execute(delete(StockBalance).where(StockBalance.product_id == pid))
             s.execute(delete(Product).where(Product.id == pid))
             s.execute(delete(Customer).where(Customer.id == cid))
             s.commit()
+        # audit_logs is append-only: only this delete bypasses triggers, alone
+        # in its own transaction.
+        with Session(engine) as s:
+            s.execute(text("SET LOCAL session_replication_role = replica"))
+            s.execute(delete(AuditLog).where(AuditLog.entity_id.in_(oids)))
+            s.commit()
+        with Session(engine) as s:
+            left = s.scalar(
+                select(func.count())
+                .select_from(SalesOrderLine)
+                .where(
+                    (SalesOrderLine.sales_order_id.in_(oids))
+                    | (SalesOrderLine.product_id == pid)
+                )
+            )
+            left += s.scalar(
+                select(func.count())
+                .select_from(StockReservation)
+                .where(
+                    (StockReservation.sales_order_id.in_(oids))
+                    | (StockReservation.product_id == pid)
+                )
+            )
+            assert left == 0

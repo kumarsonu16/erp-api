@@ -23,8 +23,8 @@ from app.sales import quotations as qsvc
 from app.sales.models import Quotation, SalesOrder, SalesOrderLine
 from app.sales.quotations import Built, QuotationError
 from app.sales.reservations import (
-    _lock_balances,
     available,
+    lock_balances,
     release_order,
     reserve_for_order,
     set_line_reserved,
@@ -110,12 +110,15 @@ def _build(
     order_date: date,
     cur: SalesOrder | None,
 ) -> Built:
-    """Price the document; a confirmed order keeps its customer and GST
-    states (place of supply / seller) snapshot."""
+    """Price the document (save and preview share this); a confirmed order
+    keeps its customer and GST states (place of supply / seller) snapshot and
+    takes no new line for an inactive product."""
+    if cur is not None and cur.status == "cancelled":
+        raise OrderError("Order is cancelled and can't be edited", 409)
     confirmed = cur is not None and cur.status == "confirmed"
     if confirmed and cur is not None and data.customer_id != cur.customer_id:
         raise OrderError("Customer can't change after the order is confirmed", 409)
-    return qsvc.build(
+    b = qsvc.build(
         db,
         data.customer_id,
         data.lines,
@@ -125,6 +128,11 @@ def _build(
         place_of_supply=cur.place_of_supply if confirmed and cur else None,
         seller_state_code=cur.seller_state_code if confirmed and cur else None,
     )
+    if confirmed:
+        for r in b.resolved:
+            if r.existing is None and r.product.status == "inactive":
+                raise OrderError(f"{r.product.name} is inactive", 422)
+    return b
 
 
 def _order_date(data: SalesOrderIn, cur: SalesOrder | None) -> date:
@@ -198,14 +206,12 @@ def update_order(
     not the customer. A line cut below its reserved qty releases the excess
     (`edit`); a removed line releases everything (`release`); raising a qty
     reserves nothing (use Reserve available)."""
-    if o.status == "cancelled":
-        raise OrderError("Order is cancelled and can't be edited", 409)
     old = get_lines(db, o.id)
     before = _audit_state(o, old)
     order_date = _order_date(data, o)
     b = _build(db, data, old, order_date, o)
     if o.status == "confirmed":
-        balances = _lock_balances(
+        balances = lock_balances(
             db, [ln.product_id for ln in old if ln.reserved_qty > 0]
         )
         for r in b.resolved:
@@ -217,6 +223,9 @@ def update_order(
                 set_line_reserved(db, actor, ln, _ZERO, "release", balances=balances)
         db.flush()  # log rows reference the lines before they're deleted
     else:
+        # A draft re-reads the customer's place of supply on every save
+        # (customer data wins until confirm), so a converted draft can differ
+        # from its quote if the customer changed since.
         qsvc.set_party(o, b)
     o.order_date = order_date
     _apply_header(o, data, partial=True)
