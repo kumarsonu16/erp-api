@@ -1,12 +1,14 @@
 """GST tax invoice PDF: Jinja2 HTML -> WeasyPrint, sharing the sales styles."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader
 from markupsafe import Markup
 from sqlalchemy.orm import Session
 
+from app.company.models import CompanyProfile
 from app.company.service import get_profile
 from app.invoices import service as svc
 from app.invoices.models import SalesInvoice
@@ -42,24 +44,32 @@ def invoice_banner(status: str) -> str | None:
     return status.upper() if status in ("draft", "cancelled") else None
 
 
-def _bank(profile: Any) -> dict[str, str | None] | None:
+def _bank(seller: Any) -> dict[str, str | None] | None:
     fields = {
-        "account_name": profile.bank_account_name,
-        "bank": profile.bank_name,
-        "account_number": profile.bank_account_number,
-        "ifsc": profile.bank_ifsc,
-        "branch": profile.bank_branch,
-        "upi": profile.upi_id,
+        "account_name": seller.bank_account_name,
+        "bank": seller.bank_name,
+        "account_number": seller.bank_account_number,
+        "ifsc": seller.bank_ifsc,
+        "branch": seller.bank_branch,
+        "upi": seller.upi_id,
     }
     return fields if any(fields.values()) else None
 
 
-def render_invoice_pdf(
-    db: Session, inv: SalesInvoice, copy: Copy = "original"
-) -> bytes:
+def _seller(inv: SalesInvoice, profile: CompanyProfile) -> Any:
+    """Issued / cancelled: the company details frozen at issue; a draft: the
+    live profile. (The logo always comes from the live profile.)"""
+    snap = inv.seller_snapshot
+    if inv.status != "draft" and snap:
+        return SimpleNamespace(**{f: snap.get(f) for f in svc.SELLER_FIELDS})
+    return profile
+
+
+def invoice_html(db: Session, inv: SalesInvoice, copy: Copy = "original") -> str:
     profile = get_profile(db)
+    seller = _seller(inv, profile)
     lines = svc.get_lines(db, inv.id)
-    serials = svc._serials_by_line(db, [ln.id for ln in lines])
+    serials = svc.serials_by_line(db, [ln.id for ln in lines])
     rows = [
         {"ln": ln, "serials": [u.serial for u in serials.get(ln.id, [])]}
         for ln in lines
@@ -69,7 +79,7 @@ def render_invoice_pdf(
     ship = base._address_lines(inv.ship_to)
     bill = base._address_lines(snap.get("billing_address"))
     ctx: dict[str, Any] = {
-        "company": base._company(profile, base._logo_uri(db, profile)),
+        "company": base._company(seller, base._logo_uri(db, profile)),
         "customer": {
             "name": snap.get("name"),
             "gstin": snap.get("gstin"),
@@ -82,16 +92,23 @@ def render_invoice_pdf(
         "summary": base._tax_summary(lines, True),
         "inv": inv,
         "number": inv.number or "DRAFT",
-        "date": base.fmt_date(inv.invoice_date),
+        # an undated draft takes its date at issue
+        "date": base.fmt_date(inv.invoice_date) or "Not set",
         "order_number": order.number if order else None,
         "copy_label": COPY_LABELS[copy],
         "banner": invoice_banner(inv.status),
         "words": amount_in_words(inv.grand_total),
-        "bank": _bank(profile),
+        "bank": _bank(seller),
         "irn_ack_date": base.fmt_date(inv.irn_ack_date),
         "eway_bill_date": base.fmt_date(inv.eway_bill_date),
         "terms": inv.terms,
     }
     css = Markup((base._TEMPLATES / "styles.css").read_text())
-    html = _env.get_template("tax_invoice.html").render(css=css, **ctx)
+    return _env.get_template("tax_invoice.html").render(css=css, **ctx)
+
+
+def render_invoice_pdf(
+    db: Session, inv: SalesInvoice, copy: Copy = "original"
+) -> bytes:
+    html = invoice_html(db, inv, copy)
     return base._html_cls()(string=html, base_url=None).write_pdf()

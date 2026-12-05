@@ -232,7 +232,7 @@ class OrderInvoiceRef(BaseModel):
     id: uuid.UUID
     number: str | None
     status: Literal["draft", "issued", "cancelled"]
-    invoice_date: date
+    invoice_date: date | None
     grand_total: Decimal
 
 

@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
+from app.company.models import CompanyProfile
 from app.company.service import get_profile, require_profile_ready
+from app.customers.models import Customer
 from app.inventory.models import Product
 from app.inventory.service import (
     InsufficientStock,
@@ -45,11 +47,18 @@ from app.serials.models import SerialUnit
 
 _ZERO = Decimal(0)
 DRAFT_EXISTS = "Finish or delete the draft invoice first"
+ONE_DRAFT_INDEX = "uq_sales_invoices_one_draft"
 _HEADER = ("transporter_name", "vehicle_number", "notes", "terms")
 
 
 class InvoiceError(QuotationError):
     """Same shape as QuotationError (status code, optional body loc)."""
+
+
+def _constraint(e: IntegrityError) -> str | None:
+    """Name of the constraint / unique index a psycopg error tripped."""
+    diag = getattr(e.orig, "diag", None)
+    return getattr(diag, "constraint_name", None)
 
 
 # --- loading ----------------------------------------------------------------
@@ -72,9 +81,10 @@ def get_lines(db: Session, iid: uuid.UUID) -> list[SalesInvoiceLine]:
     )
 
 
-def _serials_by_line(
+def serials_by_line(
     db: Session, line_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, list[SerialUnit]]:
+    """Serial units picked on each invoice line, by serial."""
     out: dict[uuid.UUID, list[SerialUnit]] = {}
     if not line_ids:
         return out
@@ -96,7 +106,7 @@ def _audit_state(
         "number": inv.number,
         "status": inv.status,
         "sales_order_id": str(inv.sales_order_id),
-        "invoice_date": inv.invoice_date.isoformat(),
+        "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
         "grand_total": str(inv.grand_total),
         "lines": [
             {
@@ -165,6 +175,7 @@ def _build(
         else {}
     )
     seen: set[uuid.UUID] = set()
+    seen_serials: set[uuid.UUID] = set()  # across lines of this invoice
     lines: list[SalesInvoiceLine] = []
     serials: list[list[SerialUnit]] = []
     for i, ln in enumerate(data.lines):
@@ -208,6 +219,13 @@ def _build(
                 raise InvoiceError(
                     f"Serial doesn't belong to {p.name}", 422, [*loc, "serial_unit_ids"]
                 )
+            if sid in seen_serials:
+                raise InvoiceError(
+                    f"Serial {u.serial} is on another line",
+                    422,
+                    [*loc, "serial_unit_ids"],
+                )
+            seen_serials.add(sid)
             picked.append(u)
         lines.append(
             SalesInvoiceLine(
@@ -265,6 +283,68 @@ def _apply_header(inv: SalesInvoice, data: InvoiceIn, *, partial: bool) -> None:
             setattr(inv, f, getattr(data, f))
 
 
+def _refresh_party(db: Session, inv: SalesInvoice, o: SalesOrder) -> Customer:
+    """Customer name, GSTIN and addresses from the customer master (same
+    snapshot shape as orders); place of supply and seller state stay the
+    order's (they fixed the tax split at confirm)."""
+    c = db.get(Customer, o.customer_id)
+    if c is None:  # FK; only a broken database gets here
+        raise InvoiceError("Customer not found", 409)
+    snap = qsvc.customer_snapshot(c, o.place_of_supply or "")
+    inv.customer_id = c.id
+    inv.customer_snapshot = snap
+    inv.ship_to = snap.get("shipping_address") or snap.get("billing_address")
+    inv.place_of_supply = o.place_of_supply
+    inv.seller_state_code = o.seller_state_code
+    return c
+
+
+def _check_gstin_state(c: Customer, pos: str | None) -> None:
+    state = (c.gstin or "")[:2]
+    if state and state != pos:
+        raise InvoiceError(
+            f"Customer GSTIN is for state {state} but this order's place of "
+            f"supply is {pos}",
+            422,
+        )
+
+
+FY_BOUND = "Invoice date must be in this or the previous financial year"
+
+
+def _check_fy_bound(d: date, loc: list[str | int] | None = None) -> None:
+    """Back-dating stops at the start of the previous fiscal year."""
+    this_start, _ = _fy_bounds(today_ist())
+    if d < date(this_start.year - 1, 4, 1):
+        raise InvoiceError(FY_BOUND, 422, loc)
+
+
+SELLER_FIELDS = (
+    "legal_name",
+    "trade_name",
+    "gstin",
+    "state_code",
+    "address_line1",
+    "address_line2",
+    "city",
+    "pin",
+    "state",
+    "phone",
+    "email",
+    "bank_account_name",
+    "bank_name",
+    "bank_account_number",
+    "bank_ifsc",
+    "bank_branch",
+    "upi_id",
+)
+
+
+def seller_snapshot(profile: CompanyProfile) -> dict[str, Any]:
+    """Company details as printed on the invoice, frozen at issue."""
+    return {f: getattr(profile, f) for f in SELLER_FIELDS}
+
+
 def _save_lines(
     db: Session,
     inv: SalesInvoice,
@@ -292,23 +372,20 @@ def create_draft(
     _require_open(o)
     if osvc.open_draft_invoice_id(db, o.id) is not None:
         raise InvoiceError(DRAFT_EXISTS, 409)
+    if data.invoice_date is not None:
+        _check_fy_bound(data.invoice_date, ["body", "invoice_date"])
     lines, serials, totals = _build(db, o, data)
-    snap = o.customer_snapshot or {}
     try:
         with db.begin_nested():
             inv = SalesInvoice(
                 status="draft",
                 sales_order_id=o.id,
-                customer_id=o.customer_id,
-                customer_snapshot=o.customer_snapshot,
-                ship_to=snap.get("shipping_address") or snap.get("billing_address"),
-                place_of_supply=o.place_of_supply,
-                seller_state_code=o.seller_state_code,
-                invoice_date=data.invoice_date or today_ist(),
+                invoice_date=data.invoice_date,  # only a date the user chose
                 customer_po_number=o.customer_po_number,
                 created_by=actor.id,
                 updated_by=actor.id,
             )
+            _refresh_party(db, inv, o)
             _apply_header(inv, data, partial=False)
             if "terms" not in data.model_fields_set:
                 inv.terms = get_profile(db).invoice_terms
@@ -317,6 +394,9 @@ def create_draft(
             db.flush()
             _save_lines(db, inv, lines, serials)
     except IntegrityError as e:
+        # a concurrent draft for the same order; anything else is a bug
+        if _constraint(e) != ONE_DRAFT_INDEX:
+            raise
         raise InvoiceError(DRAFT_EXISTS, 409) from e
     _audit(db, actor, inv, "created", after=_audit_state(inv, lines))
     return inv
@@ -327,19 +407,31 @@ def _require_draft(inv: SalesInvoice, verb: str) -> None:
         raise InvoiceError(f"Invoice is {inv.status}; only a draft can be {verb}", 409)
 
 
+def _drop_lines(db: Session, old: Sequence[SalesInvoiceLine]) -> None:
+    """Delete a draft's lines through the session (only those rows leave the
+    identity map, instead of expiring everything); their serial picks go by
+    ON DELETE CASCADE and aren't loaded on the draft paths. Flushed so the
+    replacement lines can reuse the line numbers."""
+    for ln in old:
+        db.delete(ln)
+    db.flush()
+
+
 def update_draft(
     db: Session, actor: User, o: SalesOrder, inv: SalesInvoice, data: InvoiceIn
 ) -> SalesInvoice:
     _require_draft(inv, "edited")
     _require_open(o)
+    fs = data.model_fields_set
+    if "invoice_date" in fs and data.invoice_date is not None:
+        _check_fy_bound(data.invoice_date, ["body", "invoice_date"])
     old = get_lines(db, inv.id)
     before = _audit_state(inv, old)
     lines, serials, totals = _build(db, o, data)
-    db.execute(delete(SalesInvoiceLine).where(SalesInvoiceLine.invoice_id == inv.id))
-    db.expire_all()
-    inv = get_invoice(db, inv.id)
-    if data.invoice_date is not None:
+    _drop_lines(db, old)
+    if "invoice_date" in fs:  # null clears it; omitted keeps it
         inv.invoice_date = data.invoice_date
+    _refresh_party(db, inv, o)
     _apply_header(inv, data, partial=True)
     _set_totals(inv, totals)
     inv.updated_by = actor.id
@@ -451,6 +543,9 @@ def issue(
     d = invoice_date or inv.invoice_date or today_ist()
     if d > today_ist():
         raise InvoiceError("Invoice date can't be in the future", 422)
+    _check_fy_bound(d)
+    customer = _refresh_party(db, inv, o)
+    _check_gstin_state(customer, inv.place_of_supply)
     lines = get_lines(db, inv.id)
     olines = _order_lines(db, o)
     prods = _products(db, {ln.product_id for ln in lines})
@@ -531,6 +626,7 @@ def issue(
     inv.number = number
     inv.status = "issued"
     inv.invoice_date = d
+    inv.seller_snapshot = seller_snapshot(get_profile(db))
     inv.issued_at = sold_at
     inv.issued_by = actor.id if actor else None
     inv.updated_by = actor.id if actor else None
@@ -674,6 +770,47 @@ def _jsonable(v: Any) -> Any:
 # --- views ------------------------------------------------------------------
 
 
+def _draft_warnings(
+    db: Session,
+    o: SalesOrder,
+    lines: Sequence[SalesInvoiceLine],
+    serials: dict[int, list[SerialUnit]],
+    balances: dict[uuid.UUID, Any],
+) -> list[dict[str, Any]]:
+    """What would stop issue now (besides no HSN, which line_views flags):
+    more than can be invoiced, or a picked serial that left the shelf."""
+    olines = {ln.id: ln for ln in osvc.get_lines(db, o.id)}
+    out: list[dict[str, Any]] = []
+    for ln in lines:
+        ol = olines.get(ln.sales_order_line_id)
+        if ol is not None:
+            can = can_invoice_now(
+                ol,
+                balances.get(ln.product_id),
+                order_open=o.status in OPEN_ORDER_STATUSES,
+            )
+            if ln.qty > can:
+                out.append(
+                    {
+                        "code": "short",
+                        "line_no": ln.line_no,
+                        "message": f"Line {ln.line_no}: only {fmt_qty(can)} "
+                        "can be invoiced now",
+                    }
+                )
+        for u in serials.get(id(ln), []):
+            if u.status != "in_stock":
+                out.append(
+                    {
+                        "code": "serial_unavailable",
+                        "line_no": ln.line_no,
+                        "message": f"Line {ln.line_no}: serial {u.serial} "
+                        "is not in stock",
+                    }
+                )
+    return out
+
+
 def _view(
     db: Session,
     inv: SalesInvoice,
@@ -681,7 +818,10 @@ def _view(
     lines: Sequence[SalesInvoiceLine],
     serials: dict[int, list[SerialUnit]],
 ) -> dict[str, Any]:
-    rows, warnings = qsvc.line_views(db, lines, inv.invoice_date)
+    balances: dict[uuid.UUID, Any] = {}
+    rows, warnings = qsvc.line_views(
+        db, lines, inv.invoice_date or today_ist(), balances
+    )
     for row, ln in zip(rows, lines, strict=True):
         if ln.unit_cost is not None:  # issued: the cost the stock left at
             row["cost"] = ln.unit_cost
@@ -690,9 +830,11 @@ def _view(
             )
         row["sales_order_line_id"] = ln.sales_order_line_id
         row["serials"] = [
-            {"id": u.id, "serial": u.serial, "imei": u.imei}
+            {"id": u.id, "serial": u.serial, "imei": u.imei, "status": u.status}
             for u in serials.get(id(ln), [])
         ]
+    if inv.status in (None, "draft"):  # preview rows have no status yet
+        warnings += _draft_warnings(db, o, lines, serials, balances)
     snap = inv.customer_snapshot or {}
     return {
         "sales_order": {"id": o.id, "number": o.number},
@@ -722,7 +864,7 @@ def _view(
 def invoice_view(db: Session, inv: SalesInvoice) -> dict[str, Any]:
     o = osvc.get_order(db, inv.sales_order_id)
     lines = get_lines(db, inv.id)
-    by_line = _serials_by_line(db, [ln.id for ln in lines])
+    by_line = serials_by_line(db, [ln.id for ln in lines])
     return {
         **_view(db, inv, o, lines, {id(ln): by_line.get(ln.id, []) for ln in lines}),
         "id": inv.id,
@@ -749,16 +891,10 @@ def preview(db: Session, order_id: uuid.UUID, data: InvoiceIn) -> dict[str, Any]
     o = osvc.get_order(db, order_id)
     _require_open(o)
     lines, serials, totals = _build(db, o, data)
-    snap = o.customer_snapshot or {}
     inv = SalesInvoice(
-        customer_id=o.customer_id,
-        customer_snapshot=o.customer_snapshot,
-        ship_to=snap.get("shipping_address") or snap.get("billing_address"),
-        place_of_supply=o.place_of_supply,
-        seller_state_code=o.seller_state_code,
-        invoice_date=data.invoice_date or today_ist(),
-        customer_po_number=o.customer_po_number,
+        invoice_date=data.invoice_date, customer_po_number=o.customer_po_number
     )
+    _refresh_party(db, inv, o)
     _apply_header(inv, data, partial=False)
     if "terms" not in data.model_fields_set:
         inv.terms = get_profile(db).invoice_terms
@@ -782,6 +918,9 @@ def list_invoices(
     limit: int,
     offset: int,
 ) -> tuple[list[dict[str, Any]], int]:
+    """Date filters compare `invoice_date`, so drafts saved without a date
+    drop out when either bound is set; descending date order puts them first
+    (NULLS FIRST)."""
     name = SalesInvoice.customer_snapshot["name"].astext
     conds: list[Any] = []
     if status is not None:

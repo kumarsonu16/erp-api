@@ -21,7 +21,9 @@ class InvoiceLineIn(BaseModel):
 class InvoiceIn(BaseModel):
     """POST/PUT body for a draft. Lines are replaced; header fields left out
     keep their stored value on PUT (`terms` takes the company default on
-    create); null or blank clears them."""
+    create); null or blank clears them. A draft keeps only an `invoice_date`
+    the client sent (null = decide at issue: body date, else today); it must
+    fall in this or the previous financial year."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -88,6 +90,7 @@ class SerialRef(BaseModel):
     id: uuid.UUID
     serial: str
     imei: str | None
+    status: str
 
 
 class InvoiceLineOut(QuotationLineOut):
@@ -108,7 +111,9 @@ class InvoicePreview(BaseModel):
     ship_to: dict[str, Any] | None
     place_of_supply: str | None
     seller_state_code: str | None
-    invoice_date: date
+    invoice_date: date | None = Field(
+        description="Null on a draft saved without a date (issue uses today)"
+    )
     customer_po_number: str | None
     transporter_name: str | None
     vehicle_number: str | None
@@ -147,7 +152,7 @@ class InvoiceRow(BaseModel):
     id: uuid.UUID
     number: str | None
     status: InvoiceStatus
-    invoice_date: date
+    invoice_date: date | None
     customer_id: uuid.UUID
     customer_name: str
     sales_order_id: uuid.UUID

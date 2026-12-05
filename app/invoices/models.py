@@ -31,6 +31,10 @@ class SalesInvoice(UUIDPk, Timestamps, _Totals, Base):
         CheckConstraint(
             _in("status", INVOICE_STATUSES), name="ck_sales_invoices_status"
         ),
+        CheckConstraint(
+            "status = 'draft' OR invoice_date IS NOT NULL",
+            name="ck_sales_invoices_date",
+        ),
         Index(
             "uq_sales_invoices_one_draft",
             "sales_order_id",
@@ -49,7 +53,10 @@ class SalesInvoice(UUIDPk, Timestamps, _Totals, Base):
     ship_to: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     place_of_supply: Mapped[str | None] = mapped_column(String(2))
     seller_state_code: Mapped[str | None] = mapped_column(String(2))
-    invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # company details frozen at issue (the PDF of an issued invoice uses them)
+    seller_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # a draft keeps only a date the user chose; issue always sets one
+    invoice_date: Mapped[date | None] = mapped_column(Date)
     customer_po_number: Mapped[str | None] = mapped_column(String(100))
     irn: Mapped[str | None] = mapped_column(String(64))
     irn_ack_no: Mapped[str | None] = mapped_column(String(30))

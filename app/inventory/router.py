@@ -276,13 +276,15 @@ def _detail(db: Session, p: Product) -> ProductDetail:
 
 
 def _open_orders(db: Session, product_id: uuid.UUID) -> list[OpenOrderRow]:
-    """Confirmed orders with lines for the product, oldest first."""
+    """Open orders (confirmed / partly invoiced) with lines for the product,
+    oldest first; `qty` is what's still to invoice (qty - invoiced)."""
+    remaining = func.sum(SalesOrderLine.qty - SalesOrderLine.invoiced_qty)
     rows = db.execute(
         select(
             SalesOrder.id,
             SalesOrder.number,
             SalesOrder.customer_snapshot["name"].astext,
-            func.sum(SalesOrderLine.qty),
+            remaining,
             func.sum(SalesOrderLine.reserved_qty),
         )
         .join(SalesOrderLine, SalesOrderLine.sales_order_id == SalesOrder.id)
@@ -291,6 +293,7 @@ def _open_orders(db: Session, product_id: uuid.UUID) -> list[OpenOrderRow]:
             SalesOrderLine.product_id == product_id,
         )
         .group_by(SalesOrder.id)
+        .having(remaining > 0)
         .order_by(SalesOrder.order_date, SalesOrder.number)
     ).all()
     return [

@@ -592,6 +592,14 @@ def update_unit(
     sent = body.model_fields_set
     product = db.get(Product, u.product_id)
     assert product is not None
+    if ("serial" in sent and body.serial != u.serial) or (
+        "imei" in sent and body.imei != u.imei
+    ):
+        number = _issued_invoice_number(db, u.id)
+        if number is not None:
+            raise SerialError(
+                f"Serial {u.serial} is on invoice {number} and can't be changed", 409
+            )
     changes: dict[str, object] = {}
     if "status" in sent and body.status is not None and body.status != u.status:
         if u.status not in HELD:
@@ -650,6 +658,31 @@ def update_unit(
         after={k: after[k] for k in changes},
     )
     return u
+
+
+def _issued_invoice_number(db: Session, unit_id: uuid.UUID) -> str | None:
+    """Number of an issued sales invoice the unit is on (its serial / IMEI
+    are printed there), or None."""
+    from app.invoices.models import (
+        SalesInvoice,
+        SalesInvoiceLine,
+        SalesInvoiceLineSerial,
+    )
+
+    return db.scalar(
+        select(SalesInvoice.number)
+        .join(SalesInvoiceLine, SalesInvoiceLine.invoice_id == SalesInvoice.id)
+        .join(
+            SalesInvoiceLineSerial,
+            SalesInvoiceLineSerial.line_id == SalesInvoiceLine.id,
+        )
+        .where(
+            SalesInvoiceLineSerial.serial_unit_id == unit_id,
+            SalesInvoice.status == "issued",
+        )
+        .order_by(SalesInvoice.number)
+        .limit(1)
+    )
 
 
 def _deletable(u: SerialUnit) -> bool:

@@ -2,6 +2,7 @@
 
 import io
 import os
+import re
 from decimal import Decimal
 
 import pytest
@@ -95,13 +96,22 @@ def test_issued_pdf_content_and_headers(client, db, ctx):
         "50100012345678",
         "HDFC0001234",
         "UPI: acme@hdfc",
-        "IRN: " + "a" * 64,
+        "IRN:",
         "331000123456",
         "Authorised Signatory",
     ):
         assert s in t, s
-    for s in ("DRAFT", "CANCELLED", "margin", "Margin", "Cost", "cost"):
+    # the IRN may wrap inside its box (pypdf then adds a space)
+    assert "IRN:" + "a" * 64 in t.replace(" ", "")
+    assert t.count("Reverse charge") == 1
+    for s in ("DRAFT", "CANCELLED"):
         assert s not in t, s
+    # never cost or margin: no such word, and not the stored unit cost
+    assert re.search(r"\b(cost|margin)\b", t, re.IGNORECASE) is None
+    from app.invoices.service import get_lines
+
+    unit_cost = get_lines(db, inv.id)[0].unit_cost
+    assert unit_cost == D("500.0000") and f"{unit_cost:f}" not in t
 
 
 def test_copy_labels(client, db, ctx):
@@ -174,27 +184,88 @@ def test_permission_and_404(client, db, ctx):
     assert _pdf(client, ctx, missing).status_code == 404
 
 
-def test_write_sample(client, db, ctx):
-    """Render the reviewer sample when SAMPLE_PDF names an output path."""
-    out = os.environ.get("SAMPLE_PDF")
-    if not out:
-        pytest.skip("SAMPLE_PDF not set")
+def _irn_cell(html: str) -> str:
+    m = re.search(r'<td class="irn[^"]*"[^>]*>', html)
+    assert m, "no IRN cell"
+    return m.group(0)
+
+
+def test_irn_box_and_bank_block_html(client, db, ctx):
+    from app.invoices import pdf as pdf_svc
     from app.invoices.models import SalesInvoice
 
+    ctx.prof.bank_name = "HDFC Bank"
+    db.commit()
+    inv = db.get(SalesInvoice, _issued(client, db, ctx))
+    inv.irn = "c" * 64
+    db.commit()
+    html = pdf_svc.invoice_html(db, inv)
+    # alone: one full-width box, label and value together, wrappable
+    cell = _irn_cell(html)
+    assert "full" in cell and 'colspan="2"' in cell
+    assert "<div>IRN:&nbsp;" + "c" * 64 + "</div>" in html
+    assert re.search(r"\.irn \{[^}]*overflow-wrap: anywhere", html)
+    # bank details don't inherit pre-wrap (no blank lines between rows)
+    assert 'class="block bank"' in html
+    assert re.search(r"\.bank \{ white-space: normal; \}", html)
+    assert html.count("Reverse charge") == 1
+    inv.eway_bill_number = "331000123456"
+    db.commit()
+    html = pdf_svc.invoice_html(db, inv)
+    assert "full" not in _irn_cell(html)
+
+
+def test_draft_pdf_without_date(client, db, ctx):
+    e = confirmed(client, db, ctx)
+    d = draft(client, ctx, e, "2")
+    assert d["invoice_date"] is None
+    t = _flat(_pdf(client, ctx, d["id"]))
+    assert "DRAFT" in t and "Not set" in t
+
+
+def _sample_profile(db, ctx):
     ctx.prof.bank_account_name = "Acme Traders"
     ctx.prof.bank_name = "HDFC Bank"
     ctx.prof.bank_account_number = "50100012345678"
     ctx.prof.bank_ifsc = "HDFC0001234"
     ctx.prof.bank_branch = "Pune Main"
     ctx.prof.upi_id = "acme@hdfc"
+    db.commit()
+
+
+def test_write_sample(client, db, ctx):
+    """Render the reviewer samples when SAMPLE_PDF (issued) and / or
+    SAMPLE_DRAFT_PDF name output paths."""
+    out, out_draft = os.environ.get("SAMPLE_PDF"), os.environ.get("SAMPLE_DRAFT_PDF")
+    if not out and not out_draft:
+        pytest.skip("SAMPLE_PDF / SAMPLE_DRAFT_PDF not set")
+    from app.invoices.models import SalesInvoice
+
+    _sample_profile(db, ctx)
     p = serialized_product(db)
-    units = serial_units(client, db, ctx, p, ["SN-ONE", "SN-TWO"])
-    e = confirmed(client, db, ctx, qty="2", stock=None, p=p)
+    units = serial_units(client, db, ctx, p, ["SN-ONE", "SN-TWO", "SN-THREE"])
+    e = confirmed(client, db, ctx, qty="3", stock=None, p=p)
+    e.c.shipping_address = {
+        "line1": "Dock 9 Warehouse",
+        "line2": "MIDC Bhosari",
+        "city": "Pune",
+        "pincode": "411026",
+        "state_code": "27",
+    }
+    db.commit()
     d = draft(client, ctx, e, "2", serials=[units["SN-ONE"].id, units["SN-TWO"].id])
     assert issue(client, ctx, d["id"]).status_code == 200
     inv = db.get(SalesInvoice, d["id"])
     inv.irn = "b" * 64
     inv.irn_ack_no = "112233445566"
+    inv.eway_bill_number = "331000123456"
+    inv.transporter_name = "VRL Logistics"
+    inv.vehicle_number = "MH12AB1234"
     db.commit()
-    with open(out, "wb") as f:
-        f.write(_pdf(client, ctx, d["id"]).content)
+    if out:
+        with open(out, "wb") as f:
+            f.write(_pdf(client, ctx, d["id"]).content)
+    if out_draft:
+        d2 = draft(client, ctx, e, "1", serials=[units["SN-THREE"].id])
+        with open(out_draft, "wb") as f:
+            f.write(_pdf(client, ctx, d2["id"]).content)

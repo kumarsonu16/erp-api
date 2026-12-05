@@ -4286,7 +4286,7 @@
       },
       "InvoiceIn": {
         "additionalProperties": false,
-        "description": "POST/PUT body for a draft. Lines are replaced; header fields left out\nkeep their stored value on PUT (`terms` takes the company default on\ncreate); null or blank clears them.",
+        "description": "POST/PUT body for a draft. Lines are replaced; header fields left out\nkeep their stored value on PUT (`terms` takes the company default on\ncreate); null or blank clears them. A draft keeps only an `invoice_date`\nthe client sent (null = decide at issue: body date, else today); it must\nfall in this or the previous financial year.",
         "properties": {
           "invoice_date": {
             "anyOf": [
@@ -5089,9 +5089,17 @@
             "type": "string"
           },
           "invoice_date": {
-            "format": "date",
-            "title": "Invoice Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a draft saved without a date (issue uses today)",
+            "title": "Invoice Date"
           },
           "irn": {
             "anyOf": [
@@ -5394,9 +5402,17 @@
             "type": "string"
           },
           "invoice_date": {
-            "format": "date",
-            "title": "Invoice Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a draft saved without a date (issue uses today)",
+            "title": "Invoice Date"
           },
           "lines": {
             "items": {
@@ -5742,9 +5758,16 @@
             "type": "string"
           },
           "invoice_date": {
-            "format": "date",
-            "title": "Invoice Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
           },
           "number": {
             "anyOf": [
@@ -6276,7 +6299,7 @@
         "type": "object"
       },
       "OpenOrderRow": {
-        "description": "A confirmed sales order with lines for the product (totals per order).",
+        "description": "An open sales order with lines for the product (totals per order).",
         "properties": {
           "customer_name": {
             "title": "Customer Name",
@@ -6292,6 +6315,7 @@
             "type": "string"
           },
           "qty": {
+            "description": "Still to invoice (ordered - invoiced)",
             "title": "Qty",
             "type": "string"
           },
@@ -6322,9 +6346,16 @@
             "type": "string"
           },
           "invoice_date": {
-            "format": "date",
-            "title": "Invoice Date",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
           },
           "number": {
             "anyOf": [
@@ -9418,12 +9449,17 @@
           "serial": {
             "title": "Serial",
             "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "serial",
-          "imei"
+          "imei",
+          "status"
         ],
         "title": "SerialRef",
         "type": "object"
@@ -16126,7 +16162,7 @@
     },
     "/api/crm/sales-invoices": {
       "get": {
-        "description": "`q` matches invoice number, customer name and order number.",
+        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set.",
         "operationId": "get_invoices_api_crm_sales_invoices_get",
         "parameters": [
           {
@@ -16461,8 +16497,8 @@
         ]
       },
       "put": {
-        "description": "Draft (`invoices.create`): replace lines and header. Issued\n(`invoices.edit`): reference fields only (IRN, ack, e-way bill,\ntransporter, vehicle, notes); fields left out keep their value.",
-        "operationId": "put_invoice_api_crm_sales_invoices__invoice_id__put",
+        "description": "Drafts only: replace lines and header (an issued or cancelled invoice\n-> 409; use `/references` after issue).",
+        "operationId": "put_draft_api_crm_sales_invoices__invoice_id__put",
         "parameters": [
           {
             "in": "path",
@@ -16495,15 +16531,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/InvoiceIn"
-                  },
-                  {
-                    "$ref": "#/components/schemas/InvoiceReferencesIn"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/InvoiceIn"
               }
             }
           },
@@ -16533,7 +16561,7 @@
             "description": "Invalid lines, quantities or serials"
           }
         },
-        "summary": "Put Invoice",
+        "summary": "Put Draft",
         "tags": [
           "sales-invoices"
         ]
@@ -16775,6 +16803,78 @@
           }
         },
         "summary": "Get Pdf",
+        "tags": [
+          "sales-invoices"
+        ]
+      }
+    },
+    "/api/crm/sales-invoices/{invoice_id}/references": {
+      "put": {
+        "description": "Issued invoices only: IRN, ack, e-way bill, transporter, vehicle,\nnotes; fields left out keep their value (a draft or cancelled invoice\n-> 409).",
+        "operationId": "put_references_api_crm_sales_invoices__invoice_id__references_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceReferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice or order not found"
+          },
+          "409": {
+            "description": "Order or invoice status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid lines, quantities or serials"
+          }
+        },
+        "summary": "Put References",
         "tags": [
           "sales-invoices"
         ]

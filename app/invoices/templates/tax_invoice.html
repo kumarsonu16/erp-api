@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <title>Tax Invoice {{ number }}</title>
 <style>{{ css }}</style>
+<style>
+.bank { white-space: normal; }
+.irn { overflow-wrap: anywhere; word-break: break-all; }
+.refs td.full { width: 100%; }
+</style>
 </head>
 <body>
 <table class="head"><tr>
@@ -25,7 +30,7 @@
       <tr><td class="k">Date</td><td>{{ date }}</td></tr>
       {% if order_number %}<tr><td class="k">Order no.</td><td>{{ order_number }}</td></tr>{% endif %}
       {% if inv.customer_po_number %}<tr><td class="k">Customer PO</td><td>{{ inv.customer_po_number }}</td></tr>{% endif %}
-      <tr><td class="k">Reverse charge</td><td>Reverse charge: No</td></tr>
+      <tr><td class="k" colspan="2">Reverse charge: No</td></tr>
     </table>
   </td>
 </tr></table>
@@ -47,17 +52,22 @@
   </td>
 </tr></table>
 
-{% if inv.irn or inv.eway_bill_number or inv.transporter_name or inv.vehicle_number %}
-<table class="parties"><tr>
-  <td>
-    {% if inv.irn %}<div>IRN: {{ inv.irn }}</div>
-    {% if inv.irn_ack_no %}<div>Ack no.: {{ inv.irn_ack_no }}{% if irn_ack_date %} &nbsp; Ack date: {{ irn_ack_date }}{% endif %}</div>{% endif %}{% endif %}
+{% set transport = inv.eway_bill_number or inv.transporter_name or inv.vehicle_number %}
+{% if inv.irn or transport %}
+<table class="parties refs"><tr>
+  {% if inv.irn %}
+  <td class="irn{% if not transport %} full{% endif %}"{% if not transport %} colspan="2"{% endif %}>
+    <div>IRN:&nbsp;{{ inv.irn }}</div>
+    {% if inv.irn_ack_no %}<div>Ack no.: {{ inv.irn_ack_no }}{% if irn_ack_date %} &nbsp; Ack date: {{ irn_ack_date }}{% endif %}</div>{% endif %}
   </td>
-  <td>
+  {% endif %}
+  {% if transport %}
+  <td{% if not inv.irn %} class="full" colspan="2"{% endif %}>
     {% if inv.eway_bill_number %}<div>E-way bill no.: {{ inv.eway_bill_number }}{% if eway_bill_date %} &nbsp; Date: {{ eway_bill_date }}{% endif %}</div>{% endif %}
     {% if inv.transporter_name %}<div>Transporter: {{ inv.transporter_name }}</div>{% endif %}
     {% if inv.vehicle_number %}<div>Vehicle no.: {{ inv.vehicle_number }}</div>{% endif %}
   </td>
+  {% endif %}
 </tr></table>
 {% endif %}
 
@@ -118,7 +128,7 @@
 <div class="words">{{ words }}</div>
 
 {% if bank %}
-<div class="block"><div class="label">Bank details</div>
+<div class="block bank"><div class="label">Bank details</div>
 {% if bank.account_name %}<div>Account name: {{ bank.account_name }}</div>{% endif %}
 {% if bank.bank %}<div>Bank: {{ bank.bank }}</div>{% endif %}
 {% if bank.account_number %}<div>Account no.: {{ bank.account_number }}</div>{% endif %}

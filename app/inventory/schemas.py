@@ -35,12 +35,12 @@ class HsnRef(BaseModel):
 
 
 class OpenOrderRow(BaseModel):
-    """A confirmed sales order with lines for the product (totals per order)."""
+    """An open sales order with lines for the product (totals per order)."""
 
     id: uuid.UUID
     number: str
     customer_name: str
-    qty: Decimal
+    qty: Decimal = Field(description="Still to invoice (ordered - invoiced)")
     reserved_qty: Decimal
 
 

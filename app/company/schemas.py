@@ -43,6 +43,13 @@ class CompanyIn(BaseModel):
             return normalise_gstin(v)
         return v
 
+    @field_validator(
+        "bank_account_name", "bank_name", "bank_account_number", "bank_branch"
+    )
+    @classmethod
+    def _bank_blank(cls, v: str | None) -> str | None:
+        return v or None  # whitespace already stripped
+
     @field_validator("bank_ifsc", mode="before")
     @classmethod
     def _ifsc_norm(cls, v: object) -> object:

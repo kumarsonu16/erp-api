@@ -20,8 +20,7 @@ from app.invoices.schemas import (
     InvoiceReferencesIn,
     InvoiceStatus,
 )
-from app.rbac.deps import require, require_any
-from app.rbac.service import user_permissions
+from app.rbac.deps import require
 from app.sales import orders as osvc
 from app.sales.http import KNOWN_ERRORS, http_error
 from app.sales.pdf import PdfEngineUnavailable
@@ -77,7 +76,9 @@ def get_invoices(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> InvoicePage:
-    """`q` matches invoice number, customer name and order number."""
+    """`q` matches invoice number, customer name and order number. Newest
+    first; undated drafts sort on top and are left out once `date_from` or
+    `date_to` is set."""
     items, total = svc.list_invoices(
         db,
         status=status,
@@ -160,33 +161,43 @@ def get_pdf(
 @router.put(
     "/sales-invoices/{invoice_id}", response_model=InvoiceOut, responses=_ERRORS
 )
-def put_invoice(
+def put_draft(
     invoice_id: uuid.UUID,
-    body: InvoiceIn | InvoiceReferencesIn,
-    user: Annotated[User, Depends(require_any("invoices.create", "invoices.edit"))],
+    body: InvoiceIn,
+    user: Annotated[User, Depends(require("invoices.create"))],
     db: Db,
 ) -> InvoiceOut:
-    """Draft (`invoices.create`): replace lines and header. Issued
-    (`invoices.edit`): reference fields only (IRN, ack, e-way bill,
-    transporter, vehicle, notes); fields left out keep their value."""
+    """Drafts only: replace lines and header (an issued or cancelled invoice
+    -> 409; use `/references` after issue)."""
     try:
         inv = svc.get_invoice(db, invoice_id)
         o = osvc.get_order(db, inv.sales_order_id, lock=True)  # order, then invoice
         inv = svc.get_invoice(db, invoice_id, lock=True)
-        need = "invoices.create" if inv.status == "draft" else "invoices.edit"
-        if need not in user_permissions(db, user):
-            db.rollback()
-            raise HTTPException(403, f"Missing permission: {need}")
-        if inv.status == "draft":
-            if not isinstance(body, InvoiceIn):
-                raise svc.InvoiceError("Field required", 422, ["body", "lines"])
-            inv = svc.update_draft(db, user, o, inv, body)
-        else:
-            if not isinstance(body, InvoiceReferencesIn):
-                raise svc.InvoiceError(
-                    "Only the reference fields can be changed after issue", 422
-                )
-            inv = svc.update_references(db, user, inv, body)
+        inv = svc.update_draft(db, user, o, inv, body)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return _out(db, inv)
+
+
+@router.put(
+    "/sales-invoices/{invoice_id}/references",
+    response_model=InvoiceOut,
+    responses=_ERRORS,
+)
+def put_references(
+    invoice_id: uuid.UUID,
+    body: InvoiceReferencesIn,
+    user: Annotated[User, Depends(require("invoices.edit"))],
+    db: Db,
+) -> InvoiceOut:
+    """Issued invoices only: IRN, ack, e-way bill, transporter, vehicle,
+    notes; fields left out keep their value (a draft or cancelled invoice
+    -> 409)."""
+    try:
+        inv = svc.get_invoice(db, invoice_id, lock=True)
+        inv = svc.update_references(db, user, inv, body)
         db.commit()
     except KNOWN_ERRORS as e:
         db.rollback()

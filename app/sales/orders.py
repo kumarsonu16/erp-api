@@ -18,7 +18,7 @@ from app.auth.models import User
 from app.common.time import now_utc, today_ist
 from app.company.service import require_profile_ready
 from app.inventory.models import Product, StockBalance
-from app.invoices.models import SalesInvoice
+from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.numbering.service import next_number
 from app.sales import quotations as qsvc
 from app.sales.models import (
@@ -131,14 +131,36 @@ def open_draft_invoice_id(db: Session, oid: uuid.UUID) -> uuid.UUID | None:
     )
 
 
-def _check_invoiced_locks(old: Sequence[SalesOrderLine], b: Built) -> None:
+def check_invoice_refs(db: Session, gone: Sequence[SalesOrderLine]) -> None:
+    """A line any invoice line points at (a cancelled invoice included: it
+    keeps its lines) can't be deleted."""
+    if not gone:
+        return
+    by_id = {ln.id: ln for ln in gone}
+    rows = db.execute(
+        select(SalesInvoiceLine.sales_order_line_id, SalesInvoice.number)
+        .join(SalesInvoice, SalesInvoice.id == SalesInvoiceLine.invoice_id)
+        .where(SalesInvoiceLine.sales_order_line_id.in_(by_id))
+    ).all()
+    if not rows:
+        return
+    lid, number = min(rows, key=lambda r: (by_id[r[0]].line_no, r[1] is None))
+    on = f"invoice {number}" if number else "a draft invoice"
+    raise OrderError(f"Line {by_id[lid].line_no} is on {on} and can't be removed", 422)
+
+
+def _check_invoiced_locks(db: Session, old: Sequence[SalesOrderLine], b: Built) -> None:
     """A line with invoiced_qty > 0: not removable, qty not below what's
-    invoiced, price / discount / GST % fixed."""
-    for ln in qsvc.removed_lines(old, b):
+    invoiced, price / discount / GST % fixed. A line on any invoice (a
+    cancelled one too) isn't removable either. Lines without an id are
+    matched to stored lines first, so this sees the id-less path too."""
+    gone = qsvc.removed_lines(old, b)
+    for ln in gone:
         if ln.invoiced_qty > 0:
             raise OrderError(
                 f"Line {ln.line_no} has been invoiced and can't be removed", 422
             )
+    check_invoice_refs(db, gone)
     for i, r in enumerate(b.resolved):
         ex = r.existing
         if ex is None or ex.invoiced_qty <= 0:
@@ -190,7 +212,7 @@ def _build(
         for r in b.resolved:
             if r.existing is None and r.product.status == "inactive":
                 raise OrderError(f"{r.product.name} is inactive", 422)
-        _check_invoiced_locks(existing, b)
+        _check_invoiced_locks(db, existing, b)
     return b
 
 
@@ -294,6 +316,10 @@ def update_order(
     _apply_header(o, data, partial=True)
     qsvc.set_totals(o, b.totals)
     lines = qsvc.sync_lines(db, SalesOrderLine, {"sales_order_id": o.id}, old, b)
+    if o.status in OPEN_ORDER_STATUSES:
+        # e.g. a partly invoiced order cut down to what's invoiced -> invoiced
+        recompute_status(o, lines)
+        db.flush()
     _audit(db, actor, o, "updated", before=before, after=_audit_state(o, lines))
     return o
 
@@ -347,7 +373,9 @@ def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> Sales
         raise OrderError("Order is already cancelled", 409)
     if open_draft_invoice_id(db, o.id) is not None:
         raise OrderError("Finish or delete the draft invoice first", 409)
-    if o.status in ("partly_invoiced", "invoiced", "closed"):
+    if o.status == "closed":
+        raise OrderError("Order is closed and can't be cancelled", 409)
+    if o.status in ("partly_invoiced", "invoiced"):
         raise OrderError("Order has invoices; use Close remaining", 409)
     reason = (reason or "").strip() or None
     was = o.status

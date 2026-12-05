@@ -115,6 +115,75 @@ def test_new_order_statuses_accepted(db):
         _order_row(db, s)
 
 
+_INVOICE_TABLES = (
+    "sales_invoices",
+    "sales_invoice_lines",
+    "sales_invoice_line_serials",
+)
+
+
+def test_0022_index_names_match_models(engine):
+    """The migrated schema (conftest runs alembic) carries the index names the
+    models would generate, so autogenerate sees no drift."""
+    from app.models_base import Base
+
+    insp = inspect(engine)
+    for t in _INVOICE_TABLES:
+        model = {i.name for i in Base.metadata.tables[t].indexes}
+        db_names = {i["name"] for i in insp.get_indexes(t)}
+        assert model <= db_names, (t, model - db_names)
+    names = {c["name"] for c in insp.get_check_constraints("sales_invoices")}
+    assert {"ck_sales_invoices_status", "ck_sales_invoices_date"} <= names
+
+
+def test_0022_check_constraints_reject_bad_rows(db):
+    """Raw SQL against the migrated schema: each 0022 check refuses a bad row."""
+    from sqlalchemy import text
+
+    from app.company.service import get_profile
+
+    get_profile(db)  # make sure the singleton row exists
+    db.flush()
+    o, ol = _order_row(db)
+    iid = uuid.uuid4()
+    ins = (
+        "INSERT INTO sales_invoices (id, status, sales_order_id, customer_id, "
+        "invoice_date) VALUES (:i, :s, :o, :c, :d)"
+    )
+    args = {"o": o.id, "c": o.customer_id}
+
+    def bad(sql: str, params: dict) -> None:
+        with pytest.raises(IntegrityError), db.begin_nested():
+            db.execute(text(sql), params)
+
+    bad(ins, {**args, "i": uuid.uuid4(), "s": "bogus", "d": date.today()})
+    bad(ins, {**args, "i": uuid.uuid4(), "s": "issued", "d": None})
+    bad(ins, {**args, "i": uuid.uuid4(), "s": "cancelled", "d": None})
+    db.execute(text(ins), {**args, "i": iid, "s": "draft", "d": None})  # ok
+    line = (
+        "INSERT INTO sales_invoice_lines (id, invoice_id, sales_order_line_id, "
+        "line_no, product_id, description, qty, unit, unit_price, discount_pct) "
+        "VALUES (:id, :inv, :ol, 1, :p, 'x', :q, 'nos', :price, :disc)"
+    )
+    largs = {"inv": iid, "ol": ol.id, "p": ol.product_id}
+    bad(line, {**largs, "id": uuid.uuid4(), "q": 0, "price": 1, "disc": 0})
+    bad(line, {**largs, "id": uuid.uuid4(), "q": 1, "price": -1, "disc": 0})
+    bad(line, {**largs, "id": uuid.uuid4(), "q": 1, "price": 1, "disc": 101})
+    bad(
+        "UPDATE company_profile SET bank_ifsc = 'ABCD1234567'",
+        {},
+    )
+    bad("UPDATE sales_orders SET status = 'bogus' WHERE id = :o", {"o": o.id})
+    bad(
+        "UPDATE sales_order_lines SET invoiced_qty = qty + 1 WHERE id = :l",
+        {"l": ol.id},
+    )
+    bad(
+        "UPDATE sales_order_lines SET invoiced_qty = 3, reserved_qty = 3 WHERE id = :l",
+        {"l": ol.id},
+    )
+
+
 def test_migration_0022_up_down_up_and_refusal():
     with PostgresContainer("postgres:16", driver="psycopg") as pg:
         url = pg.get_connection_url()

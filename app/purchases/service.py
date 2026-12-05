@@ -1342,6 +1342,11 @@ def _apply_cancel(
     """Reverse a confirmed invoice's stock and mark it cancelled; flushed, not
     committed. Raises CancelBlocked when a balance would go below zero or a
     serial unit on the invoice has left the shelf."""
+    # Lock order note: this locks serial units *before* balances, the reverse
+    # of sales-invoice issue/cancel (balances -> serial units). That's safe
+    # only because delete_units_for_invoice runs _invoice_block first and
+    # aborts (CancelBlocked) when any unit is on a sales invoice, so a unit
+    # a sales invoice could lock never reaches the balance locks below.
     serials_removed = delete_units_for_invoice(db, actor, inv.id, SERIALS_CANCEL_REASON)
     receipts = db.scalars(
         select(StockMovement)

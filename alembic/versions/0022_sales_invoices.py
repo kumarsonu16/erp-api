@@ -115,7 +115,8 @@ def upgrade() -> None:
         sa.Column("ship_to", postgresql.JSONB()),
         sa.Column("place_of_supply", sa.String(2)),
         sa.Column("seller_state_code", sa.String(2)),
-        sa.Column("invoice_date", sa.Date(), nullable=False),
+        sa.Column("seller_snapshot", postgresql.JSONB()),
+        sa.Column("invoice_date", sa.Date()),
         _money("taxable_total"),
         _money("cgst_total"),
         _money("sgst_total"),
@@ -153,6 +154,10 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "status IN ('draft','issued','cancelled')", name="ck_sales_invoices_status"
+        ),
+        sa.CheckConstraint(
+            "status = 'draft' OR invoice_date IS NOT NULL",
+            name="ck_sales_invoices_date",
         ),
     )
     op.create_index(
@@ -211,7 +216,7 @@ def upgrade() -> None:
         "ix_sales_invoice_lines_invoice_id", "sales_invoice_lines", ["invoice_id"]
     )
     op.create_index(
-        "ix_sales_invoice_lines_order_line_id",
+        "ix_sales_invoice_lines_sales_order_line_id",
         "sales_invoice_lines",
         ["sales_order_line_id"],
     )
@@ -241,7 +246,7 @@ def upgrade() -> None:
         ["line_id"],
     )
     op.create_index(
-        "ix_sales_invoice_line_serials_unit_id",
+        "ix_sales_invoice_line_serials_serial_unit_id",
         "sales_invoice_line_serials",
         ["serial_unit_id"],
     )

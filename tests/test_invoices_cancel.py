@@ -211,7 +211,7 @@ def test_references_editable_after_issue(client, db, ctx):
         "vehicle_number": "MH12AB1234",
         "notes": "Deliver to gate 2",
     }
-    r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json=body)
+    r = client.put(f"{INV}/{inv['id']}/references", headers=ctx.hdr, json=body)
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["irn"] == "a" * 64 and j["irn_ack_no"] == "112010036563310"
@@ -221,11 +221,13 @@ def test_references_editable_after_issue(client, db, ctx):
     assert j["grand_total"] == inv["grand_total"] and j["number"] == inv["number"]
     # an empty body changes nothing and writes no audit row
     n = len(db.scalars(select(AuditLog)).all())
-    r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json={})
+    r = client.put(f"{INV}/{inv['id']}/references", headers=ctx.hdr, json={})
     assert r.status_code == 200 and r.json()["irn"] == "a" * 64
     assert len(db.scalars(select(AuditLog)).all()) == n
     # a partial body keeps the rest
-    r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json={"notes": None})
+    r = client.put(
+        f"{INV}/{inv['id']}/references", headers=ctx.hdr, json={"notes": None}
+    )
     assert r.status_code == 200
     assert r.json()["notes"] is None and r.json()["irn"] == "a" * 64
     acts = [a.action for a in db.scalars(select(AuditLog))]
@@ -236,10 +238,12 @@ def test_references_reject_lines_and_need_edit(client, db, ctx):
     e = confirmed(client, db, ctx, qty="5")
     inv = issued(client, db, ctx, e, "2")
     lines = {"lines": [{"sales_order_line_id": e.line["id"], "qty": "1"}]}
-    r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json=lines)
+    r = client.put(f"{INV}/{inv['id']}/references", headers=ctx.hdr, json=lines)
     assert r.status_code == 422
     r = client.put(
-        f"{INV}/{inv['id']}", headers=ctx.hdr, json={"notes": "x", "qty": "1"}
+        f"{INV}/{inv['id']}/references",
+        headers=ctx.hdr,
+        json={"notes": "x", "qty": "1"},
     )
     assert r.status_code == 422
     # a role with invoices.create but not invoices.edit
@@ -256,7 +260,7 @@ def test_references_reject_lines_and_need_edit(client, db, ctx):
     db.commit()
     _make(db, "biller@x.com", ["Biller"])
     bh = _hdr(client, "biller@x.com")
-    r = client.put(f"{INV}/{inv['id']}", headers=bh, json={"notes": "x"})
+    r = client.put(f"{INV}/{inv['id']}/references", headers=bh, json={"notes": "x"})
     assert r.status_code == 403
     # ...who can still edit a draft
     d = draft(client, ctx, e, "1")
@@ -267,6 +271,8 @@ def test_references_reject_lines_and_need_edit(client, db, ctx):
     assert r.status_code == 422
     # cancelled invoices are frozen
     assert cancel(client, ctx, inv["id"]).status_code == 200
-    r = client.put(f"{INV}/{inv['id']}", headers=ctx.hdr, json={"notes": "x"})
+    r = client.put(
+        f"{INV}/{inv['id']}/references", headers=ctx.hdr, json={"notes": "x"}
+    )
     assert r.status_code == 409
     assert SO  # imported for symmetry with other modules

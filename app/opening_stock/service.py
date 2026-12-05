@@ -314,6 +314,9 @@ def cancel_entry(
     try:
         if entry.status != "confirmed":
             raise OpeningError("Only a confirmed entry can be cancelled", 409)
+        # Serial units are locked before balances here (sales invoices lock
+        # balances first). Safe only because _invoice_block inside aborts
+        # when any unit is on a sales invoice, before a balance is locked.
         serials_removed = delete_units_for_opening_entry(
             db, actor, entry.id, CANCEL_SERIALS_REASON
         )
