@@ -79,3 +79,84 @@ def test_require_profile_ready_422_copy(client, db, seeded):  # noqa: F811
 
 def test_in_use_modules_include_sales():
     assert {"settings", "quotations", "sales"} <= IN_USE_MODULES
+
+
+# --- logo upload (settings.edit only; no files.* needed) ----------------------
+
+LOGO = f"{URL}/logo"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+@pytest.fixture
+def logo_store(client, tmp_path):
+    from app.files.storage import LocalStorage, get_storage
+
+    store = LocalStorage(tmp_path)
+    client.app.dependency_overrides[get_storage] = lambda: store
+    yield store
+    client.app.dependency_overrides.pop(get_storage, None)
+
+
+def _settings_only(db, email):
+    from sqlalchemy import select
+
+    from app.rbac.models import Permission, Role
+
+    perms = list(
+        db.scalars(select(Permission).where(Permission.code == "settings.edit"))
+    )
+    db.add(Role(name="Settings Only", permissions=perms))
+    db.commit()
+    return _make(db, email, ["Settings Only"])
+
+
+def test_logo_put_needs_only_settings_edit(client, db, seeded, logo_store):  # noqa: F811
+    from app.audit.models import AuditLog
+
+    _settings_only(db, "set@x.com")
+    h = _hdr(client, "set@x.com")
+    r = client.put(LOGO, headers=h, files={"file": ("logo.png", PNG, "image/png")})
+    assert r.status_code == 200, r.text
+    fid = r.json()["logo_file_id"]
+    assert fid is not None
+    got = client.get(LOGO, headers=h)
+    assert got.status_code == 200
+    assert got.content == PNG and got.headers["content-type"] == "image/png"
+    assert db.query(AuditLog).filter_by(action="company_profile.logo_updated").count()
+    # replace with a jpeg, then remove
+    r = client.put(LOGO, headers=h, files={"file": ("l.jpg", JPG, "image/jpeg")})
+    assert r.status_code == 200 and r.json()["logo_file_id"] != fid
+    assert client.get(LOGO, headers=h).headers["content-type"] == "image/jpeg"
+    # saving the profile without logo_file_id keeps the logo
+    r = client.put(URL, headers=h, json={"legal_name": "Acme"})
+    assert r.status_code == 200 and r.json()["logo_file_id"] is not None
+    r = client.delete(LOGO, headers=h)
+    assert r.status_code == 200 and r.json()["logo_file_id"] is None
+    assert client.get(LOGO, headers=h).status_code == 404
+
+
+def test_logo_permissions(client, db, seeded, logo_store):  # noqa: F811
+    _make(db, "se@x.com", ["Sales Executive"])
+    h = _hdr(client, "se@x.com")
+    files = {"file": ("logo.png", PNG, "image/png")}
+    assert client.put(LOGO, headers=h, files=files).status_code == 403
+    assert client.delete(LOGO, headers=h).status_code == 403
+    assert client.get(LOGO, headers=h).status_code == 404  # any user; none set
+    assert client.get(LOGO).status_code == 401
+
+
+def test_logo_rejects_type_and_size(client, db, seeded, logo_store):  # noqa: F811
+    _make(db, "a@x.com", ["Admin"])
+    h = _hdr(client, "a@x.com")
+    pdf = b"%PDF-1.4" + b"\x00" * 32
+    r = client.put(LOGO, headers=h, files={"file": ("x.png", pdf, "image/png")})
+    assert r.status_code == 422
+    assert "PNG or JPEG" in r.text
+    big = PNG + b"\x00" * (1024 * 1024)
+    r = client.put(LOGO, headers=h, files={"file": ("b.png", big, "image/png")})
+    assert r.status_code == 422
+    assert "1 MB" in r.text
+    r = client.put(LOGO, headers=h, files={"file": ("e.png", b"", "image/png")})
+    assert r.status_code == 422
+    assert get_profile(db).logo_file_id is None

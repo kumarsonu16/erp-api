@@ -259,6 +259,20 @@
         "title": "Body_attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post",
         "type": "object"
       },
+      "Body_put_logo_api_crm_company_logo_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_put_logo_api_crm_company_logo_put",
+        "type": "object"
+      },
       "Body_upload_api_crm_files_post": {
         "properties": {
           "file": {
@@ -5802,7 +5816,7 @@
       },
       "QuotationIn": {
         "additionalProperties": false,
-        "description": "POST/PUT body (PUT replaces the whole document).",
+        "description": "POST/PUT body. Lines are replaced. `notes` / `terms` left out keep\ntheir stored value on PUT (`terms` takes the company default on create);\nnull or blank clears them.",
         "properties": {
           "customer_id": {
             "format": "uuid",
@@ -5907,6 +5921,18 @@
             ],
             "default": "0",
             "title": "Discount Pct"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "product_id": {
             "format": "uuid",
@@ -6569,6 +6595,10 @@
             "title": "Id",
             "type": "string"
           },
+          "include_gst": {
+            "title": "Include Gst",
+            "type": "boolean"
+          },
           "is_expired": {
             "title": "Is Expired",
             "type": "boolean"
@@ -6609,6 +6639,7 @@
           "customer_name",
           "status",
           "is_expired",
+          "include_gst",
           "grand_total"
         ],
         "title": "QuotationRow",
@@ -6890,6 +6921,18 @@
             ],
             "default": "0",
             "title": "Discount Pct"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "product_id": {
             "format": "uuid",
@@ -10180,6 +10223,164 @@
           }
         },
         "summary": "Put Company",
+        "tags": [
+          "company"
+        ]
+      }
+    },
+    "/api/crm/company/logo": {
+      "delete": {
+        "operationId": "delete_logo_api_crm_company_logo_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Logo",
+        "tags": [
+          "company"
+        ]
+      },
+      "get": {
+        "operationId": "get_logo_api_crm_company_logo_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No logo set"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Couldn't load the bill from Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
+          }
+        },
+        "summary": "Get Logo",
+        "tags": [
+          "company"
+        ]
+      },
+      "put": {
+        "operationId": "put_logo_api_crm_company_logo_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_put_logo_api_crm_company_logo_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Not a PNG/JPEG image, or larger than 1 MB"
+          },
+          "502": {
+            "description": "Couldn't save the bill to Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
+          }
+        },
+        "summary": "Put Logo",
         "tags": [
           "company"
         ]

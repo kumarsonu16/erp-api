@@ -16,6 +16,9 @@ QuotationFilter = Literal[
 class QuotationLineIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # A stored line of this document (kept in place, with its rate and any
+    # reservation); omitted for new lines.
+    id: uuid.UUID | None = None
     product_id: uuid.UUID
     description: Annotated[str | None, Field(max_length=500)] = None
     qty: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=3)]
@@ -32,7 +35,9 @@ class QuotationLineIn(BaseModel):
 
 
 class QuotationIn(BaseModel):
-    """POST/PUT body (PUT replaces the whole document)."""
+    """POST/PUT body. Lines are replaced. `notes` / `terms` left out keep
+    their stored value on PUT (`terms` takes the company default on create);
+    null or blank clears them."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -47,9 +52,8 @@ class QuotationIn(BaseModel):
     @field_validator("notes", "terms")
     @classmethod
     def _blank(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        return v.strip()
+        v = (v or "").strip()
+        return v or None
 
 
 class DocWarning(BaseModel):
@@ -128,7 +132,8 @@ class QuotationRow(BaseModel):
     customer_name: str
     status: QuotationStatus
     is_expired: bool
-    grand_total: Decimal
+    include_gst: bool
+    grand_total: Decimal  # excludes GST when include_gst is false
 
 
 class QuotationPage(BaseModel):

@@ -192,9 +192,23 @@ def _render(template: str, ctx: dict[str, Any]) -> bytes:
     return _html_cls()(string=html, base_url=None).write_pdf()
 
 
+def quotation_banner(status: str, is_expired: bool) -> str | None:
+    """Status stamp by the title; sent/accepted/converted quotes have none."""
+    if status in ("draft", "cancelled", "rejected"):
+        return status.upper()
+    return "EXPIRED" if is_expired else None
+
+
+def order_banner(status: str) -> str | None:
+    return status.upper() if status in ("draft", "cancelled") else None
+
+
 def render_quotation_pdf(db: Session, q: Quotation) -> bytes:
     ctx = _context(db, q, quotations.get_lines(db, q.id), show_gst=q.include_gst)
+    expired = quotations.is_expired(q)
     ctx.update(terms=q.terms, valid_until=fmt_date(q.valid_until))
+    ctx.update(status=q.status, is_expired=expired)
+    ctx["banner"] = quotation_banner(q.status, expired)
     ctx["date"] = fmt_date(q.quote_date)
     return _render("quotation.html", ctx)
 
@@ -204,5 +218,7 @@ def render_order_pdf(db: Session, o: SalesOrder) -> bytes:
     ctx.update(
         date=fmt_date(o.order_date),
         dispatch=fmt_date(o.expected_dispatch_date),
+        status=o.status,
+        banner=order_banner(o.status),
     )
     return _render("sales_order.html", ctx)

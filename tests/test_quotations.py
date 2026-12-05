@@ -638,3 +638,94 @@ def test_put_omitted_notes_keeps_value(client, db, ctx):
     q = _create(client, ctx, c, [_ln(p)], notes="keep me")
     assert _put(client, ctx, q["id"], c, [_ln(p)]).json()["notes"] == "keep me"
     assert _put(client, ctx, q["id"], c, [_ln(p)], notes="").json()["notes"] is None
+
+
+def test_create_terms_omitted_default_null_or_blank_clears(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    assert _create(client, ctx, c, [_ln(p)])["terms"] == "Payment within 15 days"
+    assert _create(client, ctx, c, [_ln(p)], terms=None)["terms"] is None
+    assert _create(client, ctx, c, [_ln(p)], terms="  ")["terms"] is None
+    prev = client.post(
+        f"{URL}/preview", headers=ctx.hdr, json=_body(c, [_ln(p)], terms=None)
+    )
+    assert prev.json()["terms"] is None
+
+
+def test_put_null_clears_notes_and_terms(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    q = _create(client, ctx, c, [_ln(p)], notes="keep me")
+    r = _put(client, ctx, q["id"], c, [_ln(p)], notes=None, terms=None).json()
+    assert r["notes"] is None and r["terms"] is None
+    got = client.get(f"{URL}/{q['id']}", headers=ctx.hdr).json()
+    assert got["notes"] is None and got["terms"] is None
+    r = _put(client, ctx, q["id"], c, [_ln(p)], notes="n", terms="t").json()
+    r = _put(client, ctx, q["id"], c, [_ln(p)]).json()  # omitted keeps
+    assert r["notes"] == "n" and r["terms"] == "t"
+    prev = client.post(
+        f"{URL}/preview",
+        headers=ctx.hdr,
+        json={**_body(c, [_ln(p)], notes=None), "quotation_id": q["id"]},
+    ).json()
+    assert prev["notes"] is None and prev["terms"] == "t"
+
+
+def test_line_id_reorder_keeps_each_lines_rate(client, db, ctx):
+    c = _customer(db)
+    h = _hsn(db, rate="18")
+    p = _product(db, hsn=h)
+    q = _create(client, ctx, c, [_ln(p)])
+    first = q["lines"][0]["id"]
+    _bump_hsn_rate(db, h)
+    r = _put(client, ctx, q["id"], c, [_ln(p, id=first), _ln(p, qty="5")])
+    assert r.status_code == 200, r.text
+    lines = r.json()["lines"]
+    assert [D(x["gst_rate"]) for x in lines] == [D("18"), D("28")]
+    second = lines[1]["id"]
+    r = _put(client, ctx, q["id"], c, [_ln(p, qty="5", id=second), _ln(p, id=first)])
+    lines = r.json()["lines"]
+    assert [x["id"] for x in lines] == [second, first]
+    assert [D(x["gst_rate"]) for x in lines] == [D("28"), D("18")]
+
+
+def test_line_id_from_other_document_422(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    a = _create(client, ctx, c, [_ln(p)])
+    b = _create(client, ctx, c, [_ln(p)])
+    r = _put(client, ctx, a["id"], c, [_ln(p, id=b["lines"][0]["id"])])
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["msg"] == "Line not found on this document"
+    assert r.json()["detail"][0]["loc"] == ["body", "lines", 0, "id"]
+    # a new quote can't claim stored lines either
+    r = client.post(
+        URL, headers=ctx.hdr, json=_body(c, [_ln(p, id=a["lines"][0]["id"])])
+    )
+    assert r.status_code == 422
+
+
+def test_preview_with_quotation_id_pins_stored_states(client, db, ctx):
+    c, p = _customer(db), _product(db, rate="18")
+    q = _create(client, ctx, c, [_ln(p)], include_gst=False)
+    for a in ("send", "accept"):
+        assert _act(client, ctx, q["id"], a).status_code == 200
+    c.place_of_supply = "07"  # customer moved after the quote
+    db.commit()
+    prev = client.post(
+        f"{URL}/preview",
+        headers=ctx.hdr,
+        json={**_body(c, [_ln(p)], include_gst=True), "quotation_id": q["id"]},
+    ).json()
+    assert prev["place_of_supply"] == "27" and prev["seller_state_code"] == "27"
+    conv = client.post(f"{URL}/{q['id']}/convert", headers=ctx.hdr)
+    assert conv.status_code in (200, 201), conv.text
+    assert D(prev["grand_total"]) == D(conv.json()["grand_total"])
+    assert D(prev["cgst_total"]) == D(conv.json()["cgst_total"])
+
+
+def test_list_rows_carry_include_gst(client, db, ctx):
+    c, p = _customer(db), _product(db, rate="18")
+    _create(client, ctx, c, [_ln(p)], include_gst=False)
+    _create(client, ctx, c, [_ln(p)])
+    rows = client.get(URL, headers=ctx.hdr).json()["items"]
+    by = {r["include_gst"]: r for r in rows}
+    assert D(by[False]["grand_total"]) == D("2000")  # excl. GST
+    assert D(by[True]["grand_total"]) == D("2360")

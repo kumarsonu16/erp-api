@@ -553,3 +553,37 @@ def test_concurrent_confirm_never_over_reserves(engine, monkeypatch):
                 )
             )
             assert left == 0
+
+
+def test_delete_line_by_id_releases_that_lines_reservation(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    stock_in(db, p, 3)
+    o = _confirmed(client, ctx, c, [_ln(p, qty="2"), _ln(p, qty="2")])
+    first, second = o["lines"]
+    assert D(first["reserved_qty"]) == 2 and D(second["reserved_qty"]) == 1
+    r = client.put(
+        f"{SO}/{o['id']}",
+        headers=ctx.hdr,
+        json=_body(c, [_ln(p, qty="2", id=second["id"])]),
+    )
+    assert r.status_code == 200, r.text
+    (kept,) = r.json()["lines"]
+    assert kept["id"] == second["id"] and D(kept["reserved_qty"]) == 1
+    assert balance(db, p.id).reserved == 1
+    rel = [x for x in _log(db, o["id"]) if x.reason == "release"]
+    assert [x.qty_delta for x in rel] == [D(-2)]
+    assert rel[0].order_line_id is None  # deleted line: SET NULL
+    assert_reservation_invariant(db)
+
+
+def test_order_line_id_not_on_order_422(client, db, ctx):
+    c, p = _customer(db), _product(db)
+    a = _order(client, ctx, c, [_ln(p)])
+    b = _order(client, ctx, c, [_ln(p)])
+    r = client.put(
+        f"{SO}/{a['id']}",
+        headers=ctx.hdr,
+        json=_body(c, [_ln(p, id=b["lines"][0]["id"])]),
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["msg"] == "Line not found on this document"

@@ -449,7 +449,10 @@ def create_product_from_form(db: Session, actor: User, data: ProductCreate) -> P
 
 
 def product_in_use(db: Session, product_id: uuid.UUID) -> bool:
-    """Whether any movement, invoice/opening line or serial unit references it."""
+    """Whether any movement, invoice/opening/quotation/sales order line or
+    serial unit references it."""
+    from app.sales.models import QuotationLine, SalesOrderLine  # avoid a cycle
+
     mv = db.scalar(
         select(StockMovement.id).where(StockMovement.product_id == product_id).limit(1)
     )
@@ -466,7 +469,11 @@ def product_in_use(db: Session, product_id: uuid.UUID) -> bool:
     su = db.scalar(
         select(SerialUnit.id).where(SerialUnit.product_id == product_id).limit(1)
     )
-    return any(x is not None for x in (mv, ln, os_ln, su))
+    sales = [
+        db.scalar(select(m.id).where(m.product_id == product_id).limit(1))
+        for m in (QuotationLine, SalesOrderLine)
+    ]
+    return any(x is not None for x in (mv, ln, os_ln, su, *sales))
 
 
 def delete_or_deactivate_product(

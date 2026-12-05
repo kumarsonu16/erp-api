@@ -398,3 +398,14 @@ def test_permissions_matrix(client, db, ctx):
     assert client.post(f"{QT}/{q['id']}/convert", headers=emp).status_code == 403
     assert client.post(f"{QT}/{q['id']}/convert", headers=se).status_code == 201
     assert client.get(SO).status_code == 401
+
+
+def test_product_in_quote_or_order_is_in_use(client, db, ctx):
+    from app.inventory.service import product_in_use
+
+    c = _customer(db)
+    pq, po, free = _product(db, "Q"), _product(db, "O"), _product(db, "F")
+    _quote(client, ctx, c, [_ln(pq)])
+    _order(client, ctx, c, [_ln(po)])
+    assert product_in_use(db, pq.id) and product_in_use(db, po.id)
+    assert not product_in_use(db, free.id)

@@ -194,7 +194,7 @@ class StockReservation(UUIDPk, Base):
     sales_order_id: Mapped[uuid.UUID] = _fk("sales_orders.id", index=True)
     # SET NULL: a line removed from a confirmed order keeps its trail rows.
     order_line_id: Mapped[uuid.UUID | None] = _fk(
-        "sales_order_lines.id", ondelete="SET NULL"
+        "sales_order_lines.id", index=True, ondelete="SET NULL"
     )
     product_id: Mapped[uuid.UUID] = _fk("products.id", index=True)
     qty_delta: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)

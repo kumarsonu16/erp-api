@@ -18,6 +18,7 @@
   </td>
   <td>
     <h1 class="title">{% block title %}{% endblock %}</h1>
+    {% if banner %}<div class="banner">{{ banner }}</div>{% endif %}
     <table class="meta">
       <tr><td class="k">Number</td><td>{{ doc.number }}</td></tr>
       <tr><td class="k">Date</td><td>{{ date }}</td></tr>

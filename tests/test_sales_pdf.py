@@ -307,3 +307,62 @@ def test_pdf_permissions(client, db, ctx):
     assert client.get(f"{QT}/{q['id']}/pdf", headers=h).status_code == 403
     assert client.get(f"{SO}/{o['id']}/pdf", headers=h).status_code == 403
     assert client.get(f"{QT}/{q['id']}/pdf").status_code == 401
+
+
+def _quote_text(client, ctx, qid):
+    return _flat(client.get(f"{QT}/{qid}/pdf", headers=ctx.hdr))
+
+
+def test_quote_pdf_status_banners(client, db, ctx):
+    from tests.test_quotations import _expire
+
+    c = _customer(db)
+    p = _product(db, price="100000", rate="20")
+
+    def new():
+        return _quote(client, ctx, c, [_ln(p, qty="1", price="100000")])
+
+    q = new()
+    assert "DRAFT" in _quote_text(client, ctx, q["id"])
+    assert client.post(f"{QT}/{q['id']}/send", headers=ctx.hdr).status_code == 200
+    t = _quote_text(client, ctx, q["id"])
+    for s in ("DRAFT", "CANCELLED", "REJECTED", "EXPIRED"):
+        assert s not in t, s
+    _expire(db, q["id"])
+    assert "EXPIRED" in _quote_text(client, ctx, q["id"])
+    r = client.post(f"{QT}/{q['id']}/reject", headers=ctx.hdr)
+    assert r.status_code == 200, r.text
+    assert "REJECTED" in _quote_text(client, ctx, q["id"])
+    q2 = new()
+    assert client.post(f"{QT}/{q2['id']}/cancel", headers=ctx.hdr).status_code == 200
+    assert "CANCELLED" in _quote_text(client, ctx, q2["id"])
+    q3 = new()
+    for a in ("send", "accept"):
+        assert client.post(f"{QT}/{q3['id']}/{a}", headers=ctx.hdr).status_code == 200
+    t = _quote_text(client, ctx, q3["id"])
+    for s in ("DRAFT", "CANCELLED", "REJECTED", "EXPIRED"):
+        assert s not in t, s
+
+
+def test_order_pdf_status_banners(client, db, ctx):
+    c = _customer(db)
+    p = _product(db, price="1000", rate="18")
+    o = client.post(SO, headers=ctx.hdr, json=_body(c, [_ln(p, qty="1")])).json()
+
+    def text():
+        return _flat(client.get(f"{SO}/{o['id']}/pdf", headers=ctx.hdr))
+
+    assert "DRAFT" in text()
+    assert client.post(f"{SO}/{o['id']}/confirm", headers=ctx.hdr).status_code == 200
+    t = text()
+    assert "DRAFT" not in t and "CANCELLED" not in t
+    r = client.post(f"{SO}/{o['id']}/cancel", headers=ctx.hdr, json={"reason": "x"})
+    assert r.status_code == 200, r.text
+    assert "CANCELLED" in text()
+
+
+def test_quote_pdf_cleared_terms_stay_empty(client, db, ctx):
+    q = _setup(client, db, ctx, terms=None)
+    t = _quote_text(client, ctx, q["id"])
+    assert "Payment within 15 days" not in t
+    assert "Terms and conditions" not in t
