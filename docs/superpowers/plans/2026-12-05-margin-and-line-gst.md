@@ -103,6 +103,13 @@ Rate rule in `resolve_lines` (per incoming line):
 - [ ] **Step 4: Run** `pnpm test && pnpm build && pnpm lint` — pass, lint 8.
 - [ ] **Step 5: Commit** `feat(crm): selling price and margin linked in inventory`.
 
-## Execution notes
+## Execution notes (2026-12-05)
+- Built task by task with a review after each, then a whole-branch review (ready to merge) and one fix wave. erp-api `f9fc0d8..a68f0c5`, erp-crm `ab9edca..7f7c374`. Final: API 807 passed / 1 skipped, ruff clean; CRM 456 passed, build OK, lint at the 8-warning baseline. Dev DB migrated to 0021 after a rehearsal on a copy.
+- Owner decisions: margin on selling price; selling prices set per product (no cost fallback); GST % per line defaults from HSN and is editable. Claude's call: price is stored, margin is calculated, so a cost change moves the margin, not the price.
+- Decisions during the build: sending `gst_rate` makes a line manual; null on a manual line resets to the HSN rate (and current HSN code) on the document date, so the CRM resends manual rates on every save/preview; convert and duplicate carry manual rates; changing a line's product clears its manual rate; with GST off a manual rate stays visible with a reset; `margin_pct` is empty when cost ≤ 0 (matches the product page); the GST input shows the HSN rate as a placeholder.
+- Dev data fix (owner): SO/26-27/00001's line moved from a duplicate "CIRCLE CABINET…" product (created by a cancelled bill) to the real one, now reserving its unit; the duplicate set inactive.
 
 ## Follow-ups
+- Product page: typing a margin that reproduces the saved price can reformat the Margin % box mid-typing (e.g. "20" → "20.00"); reset on form submit/reset instead of the dirty flag.
+- Product page margin uses the all-warehouse average cost; quote lines use the MAIN warehouse. Same today (one warehouse); revisit when a second warehouse is added.
+- `_rate_mismatch` does one HSN rate lookup per manual line (fine at quote size).
