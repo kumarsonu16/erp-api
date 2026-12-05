@@ -8,7 +8,7 @@ The business can buy and stock goods but cannot sell yet. The owner wants order 
 Success for this round: a salesperson prices a quote for a customer, downloads a PDF to send by email/WhatsApp, marks it accepted, converts it to a sales order, and the order holds the stock that is available (showing any shortfall). Nobody else can sell the units that order holds.
 
 ## Goals
-1. **Company profile** (single legal entity): legal name, trade name, GSTIN, state code, address, phone, email, bank details, logo, default quotation terms. Needed for GST split and PDFs; reused by round 2 invoices.
+1. **Company profile** (single legal entity): legal name, trade name, GSTIN, state code, address, phone, email, logo, default quotation terms. Bank details are not part of this round (owner: they belong on the proforma / tax invoice, added in that round). Needed for GST split and PDFs; reused by round 2 invoices.
 2. **Product selling price**: optional default selling price on products; fills quote/order lines; editable per line.
 3. **Quotations**: create, edit (draft and sent), duplicate, PDF, statuses, expiry, convert to sales order.
 4. **Sales orders**: from an accepted quote or created directly; confirm reserves available stock and shows shortfall; "Reserve available" tops up later; cancel releases; statuses.
@@ -44,7 +44,7 @@ Success for this round: a salesperson prices a quote for a customer, downloads a
 ## Design
 
 ### Company profile (`settings`)
-- Single row table `company_profile` (created empty by migration). Fields: legal_name, trade_name, gstin, state_code (2-digit, derived from GSTIN when given, editable), address (line1, line2, city, pin, state), phone, email, bank (account name, account number, IFSC, bank name, branch), upi_id (optional), logo (file id via existing files storage), quotation_terms (text), quotation_validity_days (default 15).
+- Single row table `company_profile` (created empty by migration). Fields: legal_name, trade_name, gstin, state_code (2-digit, derived from GSTIN when given, editable), address (line1, line2, city, pin, state), phone, email, logo (file id via existing files storage), quotation_terms (text), quotation_validity_days (default 15).
 - API: `GET /api/crm/company` (any logged-in user), `PUT /api/crm/company` (`settings.edit`). GSTIN validated with the existing customer GST helpers.
 - CRM: Settings → Company profile screen.
 - Creating a quote is refused (422 "Set up the company profile first (legal name, GSTIN/state)") until legal_name and state_code exist.
@@ -54,13 +54,17 @@ Success for this round: a salesperson prices a quote for a customer, downloads a
 
 ### Quotations
 - `quotations`: number (assigned on first save, gapless; drafts get a number too — Claude's call, see below), quote_date, valid_until (default date + validity days), customer_id, customer snapshot (name, GSTIN, billing/shipping address, place of supply state) taken at save, seller_state_code snapshot, status, notes, terms, totals (taxable, cgst, sgst, igst, round_off, grand_total), sales_order_id (set on conversion), created_by, timestamps.
+- **GST is optional per quotation (owner):** the quote editor asks "Include GST?" (`include_gst` boolean, default on, changeable while editable).
+  - On: lines and PDF show HSN, GST %, CGST/SGST or IGST, tax summary and GST-inclusive grand total.
+  - Off: prices are shown exclusive of GST; tax columns and summary are hidden on screen and PDF; grand total = taxable value + round-off; the PDF prints "Prices exclusive of GST. GST extra as applicable." GST is still computed and stored internally (so conversion and margin need no recalculation), just not shown.
+  - Sales orders always show GST (they lead to the tax invoice). Converting a no-GST quote keeps the same exclusive prices and adds GST on top in the order; the convert dialog states the new GST-inclusive total before confirming.
 - `quotation_lines`: line_no, product_id, description (defaults to product name, editable), hsn_code snapshot, qty, unit, unit_price, discount_pct (0–100), taxable_value, gst_rate, cgst, sgst, igst, line_total.
 - Statuses (stored): `draft → sent → accepted → converted`; `sent → rejected`; `draft/sent/accepted → cancelled`. **Expired is computed, never stored**: a draft/sent quote whose valid_until < today (IST) shows as Expired; it cannot be sent, accepted or converted until valid_until is moved forward by editing. Lists can filter Expired.
 - Editable while draft or sent (editing a sent quote keeps it sent; audit records the change). Accepted/rejected/converted/cancelled are read-only.
 - No delete for quotes or orders: numbers are assigned when a draft is first saved (gapless), so unwanted drafts are cancelled instead.
 - Duplicate: new draft with today's date, same customer and lines, prices refreshed? **No** — copied as-is (Claude's call); the user edits.
 - Convert: only from `accepted`; creates a sales order in draft with copied lines and the quote's prices/GST; quote becomes `converted` and links to the order. One quote → at most one order.
-- PDF: `GET /api/crm/quotations/{id}/pdf` (`quotations.download`) — company header and logo, customer block with GSTIN and place of supply, lines (description, HSN, qty, unit, rate, discount, taxable, GST %), tax summary by rate (CGST/SGST or IGST), round off, grand total in figures and words (Indian numbering), validity, terms, bank details, "This is a quotation, not a tax invoice". Filename `QT-26-27-00001.pdf`.
+- PDF: `GET /api/crm/quotations/{id}/pdf` (`quotations.download`) — company header and logo, customer block with GSTIN and place of supply, lines (description, HSN, qty, unit, rate, discount, taxable, GST %), tax summary by rate (CGST/SGST or IGST), round off, grand total in figures and words (Indian numbering), validity, terms, "This is a quotation, not a tax invoice". No bank details. Filename `QT-26-27-00001.pdf`.
 - API (`/api/crm/quotations`): list (status, customer, q on number/customer, date range), get, create, update (PUT whole document), status actions (`/send`, `/accept`, `/reject`, `/cancel`), `/duplicate`, `/convert`, `/pdf`. Permissions: view `quotations.view`; create/duplicate `quotations.create`; edit and status actions `quotations.edit`; convert `quotations.edit` + `sales.create`; PDF `quotations.download`.
 - CRM: Sales → Quotations list (filters like purchases), editor (customer picker with search, product search picker reusing `/products?q`, live preview totals from a server `POST /quotations/preview` call so GST stays server-side), detail with actions and Download PDF. Cost (product avg cost) and margin % per line are shown in the quote/order editors and detail to anyone with `quotations.view` (quotes) or `sales.view` (orders) — owner: permissions decide who sees what, no extra rule. Never on PDFs.
 
@@ -92,6 +96,7 @@ Indian numbering (lakh/crore), "Rupees … and … Paise Only".
 - Quote numbers are assigned when a draft is first saved (gapless), like purchases' approach of numbering documents early; a cancelled quote keeps its number.
 - Duplicate copies prices as-is; it doesn't refresh to current selling prices.
 - Confirmed orders stay editable (qty/price/lines), with reservations adjusted; the customer is locked.
+- GST is optional per quote (owner); orders always include GST, added on top of a no-GST quote's prices at conversion.
 - Quotes and orders are numbered on first save and never deleted; unwanted drafts are cancelled. Cancelling a confirmed order needs `sales.approve`.
 - Expired is computed, not stored; an expired quote must have its validity extended before it can be sent/accepted/converted.
 - GST rate frozen per line once set; re-resolved only for new/changed-product lines.
