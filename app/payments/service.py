@@ -1005,3 +1005,42 @@ def _applied(
             {"target": a.target, "number": onum or inum, "amount": a.amount}
         )
     return out
+
+
+def payments_summary(db: Session) -> dict[str, Decimal]:
+    """Dashboard figures: Σ due over issued invoices, unapplied credit, and
+    active receipts dated this month."""
+    paid = (
+        select(
+            PaymentAllocation.sales_invoice_id.label("iid"),
+            func.sum(PaymentAllocation.amount).label("paid"),
+        )
+        .where(PaymentAllocation.target == "invoice")
+        .group_by(PaymentAllocation.sales_invoice_id)
+        .subquery()
+    )
+    outstanding = db.scalar(
+        select(func.sum(SalesInvoice.grand_total - func.coalesce(paid.c.paid, 0)))
+        .select_from(SalesInvoice)
+        .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .where(SalesInvoice.status == "issued")
+    )
+    credit = db.scalar(
+        select(func.sum(PaymentAllocation.amount)).where(
+            PaymentAllocation.target == "credit"
+        )
+    )
+    first = today_ist().replace(day=1)
+    month = db.scalar(
+        select(func.sum(CustomerPayment.amount)).where(
+            CustomerPayment.kind == "receipt",
+            CustomerPayment.status == "active",
+            CustomerPayment.payment_date >= first,
+            CustomerPayment.payment_date <= today_ist(),
+        )
+    )
+    return {
+        "outstanding_receivables": Decimal(outstanding or 0).quantize(ZERO),
+        "credit_total": Decimal(credit or 0).quantize(ZERO),
+        "receipts_this_month": Decimal(month or 0).quantize(ZERO),
+    }

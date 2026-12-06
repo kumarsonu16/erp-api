@@ -9,6 +9,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ from app.db import get_db
 from app.files.errors import STORAGE_ERROR_RESPONSES, storage_http_error
 from app.files.service import FileError
 from app.files.storage import Storage, StorageError, get_storage
+from app.payments import pdf as pdf_svc
 from app.payments import service as svc
 from app.payments.schemas import (
     ApplyCreditIn,
@@ -29,6 +31,7 @@ from app.payments.schemas import (
     PaymentMode,
     PaymentOut,
     PaymentPage,
+    PaymentsSummary,
     PaymentStatusName,
     ReallocateIn,
     ReceiptIn,
@@ -36,6 +39,7 @@ from app.payments.schemas import (
 )
 from app.rbac.deps import require
 from app.sales.http import KNOWN_ERRORS, http_error
+from app.sales.pdf import PdfEngineUnavailable
 
 router = APIRouter(prefix="/api/crm/customer-payments", tags=["customer-payments"])
 # apply credit on invoices / orders, refunds, the customer summary
@@ -103,6 +107,70 @@ def get_payments(
         offset=offset,
     )
     return PaymentPage.model_validate({"items": items, "total": total})
+
+
+@router.get("/summary", response_model=PaymentsSummary)
+def get_summary(
+    _: Annotated[User, Depends(require("payments.view"))], db: Db
+) -> PaymentsSummary:
+    """Dashboard figures: outstanding receivables (Σ due on issued invoices),
+    total customer credit, and receipts recorded this month."""
+    return PaymentsSummary.model_validate(svc.payments_summary(db))
+
+
+_PDF = {
+    200: {"content": {"application/pdf": {}}},
+    401: {"description": "Not signed in"},
+    403: {"description": "Missing permission"},
+    503: {"description": "PDF engine is not available on this server"},
+}
+
+
+def _pdf(db: Session, payment_id: uuid.UUID, kind: str) -> Response:
+    try:
+        p = pdf_svc.get_of_kind(db, payment_id, kind)
+    except KNOWN_ERRORS as e:
+        raise http_error(e) from e
+    name = pdf_svc.filename(p)
+    try:
+        body = pdf_svc.render_payment_pdf(db, p)
+    except PdfEngineUnavailable as e:
+        raise HTTPException(503, "PDF engine is not available on this server") from e
+    return Response(
+        body,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get(
+    "/{payment_id}/pdf",
+    responses={**_PDF, 404: {"description": "Receipt not found"}},
+    response_class=Response,
+)
+def get_receipt_pdf(
+    payment_id: uuid.UUID,
+    _: Annotated[User, Depends(require("payments.download"))],
+    db: Db,
+) -> Response:
+    """Payment Receipt PDF (a cancelled one carries a CANCELLED banner and
+    where its money sat before). A refund id -> 404."""
+    return _pdf(db, payment_id, "receipt")
+
+
+@crm_router.get(
+    "/customer-refunds/{refund_id}/pdf",
+    responses={**_PDF, 404: {"description": "Refund not found"}},
+    response_class=Response,
+)
+def get_refund_pdf(
+    refund_id: uuid.UUID,
+    _: Annotated[User, Depends(require("payments.download"))],
+    db: Db,
+) -> Response:
+    """Refund Voucher PDF with the receipts it was paid out of. A receipt
+    id -> 404."""
+    return _pdf(db, refund_id, "refund")
 
 
 @router.get("/{payment_id}", response_model=PaymentOut, responses=_ERRORS)

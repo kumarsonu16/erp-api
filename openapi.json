@@ -7400,6 +7400,30 @@
         "title": "PaymentRow",
         "type": "object"
       },
+      "PaymentsSummary": {
+        "description": "Dashboard: \u03a3 due over issued invoices, \u03a3 unapplied customer credit,\nactive receipts dated this month.",
+        "properties": {
+          "credit_total": {
+            "title": "Credit Total",
+            "type": "string"
+          },
+          "outstanding_receivables": {
+            "title": "Outstanding Receivables",
+            "type": "string"
+          },
+          "receipts_this_month": {
+            "title": "Receipts This Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outstanding_receivables",
+          "credit_total",
+          "receipts_this_month"
+        ],
+        "title": "PaymentsSummary",
+        "type": "object"
+      },
       "PermissionCatalog": {
         "properties": {
           "actions": {
@@ -13586,6 +13610,56 @@
         ]
       }
     },
+    "/api/crm/customer-payments/summary": {
+      "get": {
+        "description": "Dashboard figures: outstanding receivables (\u03a3 due on issued invoices),\ntotal customer credit, and receipts recorded this month.",
+        "operationId": "get_summary_api_crm_customer_payments_summary_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentsSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Summary",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
     "/api/crm/customer-payments/{payment_id}": {
       "get": {
         "operationId": "get_one_api_crm_customer_payments__payment_id__get",
@@ -13714,6 +13788,74 @@
           }
         },
         "summary": "Post Cancel",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
+    "/api/crm/customer-payments/{payment_id}/pdf": {
+      "get": {
+        "description": "Payment Receipt PDF (a cancelled one carries a CANCELLED banner and\nwhere its money sat before). A refund id -> 404.",
+        "operationId": "get_receipt_pdf_api_crm_customer_payments__payment_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Receipt not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Receipt Pdf",
         "tags": [
           "customer-payments"
         ]
@@ -14058,6 +14200,74 @@
           }
         },
         "summary": "Post Cancel Refund",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
+    "/api/crm/customer-refunds/{refund_id}/pdf": {
+      "get": {
+        "description": "Refund Voucher PDF with the receipts it was paid out of. A receipt\nid -> 404.",
+        "operationId": "get_refund_pdf_api_crm_customer_refunds__refund_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Refund not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Refund Pdf",
         "tags": [
           "customer-payments"
         ]

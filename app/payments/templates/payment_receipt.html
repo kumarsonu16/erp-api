@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ number }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<table class="head"><tr>
+  <td>
+    {% if company.logo %}<img class="logo" src="{{ company.logo }}" alt=""><br>{% endif %}
+    <div class="co-name">{{ company.name }}</div>
+    {% if company.trade_name and company.trade_name != company.name %}<div class="muted">{{ company.trade_name }}</div>{% endif %}
+    {% for l in company.address %}<div>{{ l }}</div>{% endfor %}
+    {% if company.gstin %}<div>GSTIN: {{ company.gstin }}</div>{% endif %}
+    {% if company.phone %}<div>Phone: {{ company.phone }}</div>{% endif %}
+    {% if company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+  </td>
+  <td>
+    <h1 class="title">{{ title }}</h1>
+    {% if banner %}<div class="banner">{{ banner }}</div>{% endif %}
+    <table class="meta">
+      <tr><td class="k">{{ "Voucher no." if is_refund else "Receipt no." }}</td><td>{{ number }}</td></tr>
+      <tr><td class="k">Date</td><td>{{ date }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<table class="parties"><tr>
+  <td>
+    <div class="label">{{ "Refunded to" if is_refund else "Received from" }}</div>
+    <strong>{{ customer.name }}</strong>
+    {% for l in customer.billing %}<div>{{ l }}</div>{% endfor %}
+    {% if customer.gstin %}<div>GSTIN: {{ customer.gstin }}</div>{% endif %}
+  </td>
+  <td>
+    <div class="label">Payment</div>
+    <div>Mode: {{ mode }}</div>
+    {% if p.reference %}<div>Reference: {{ p.reference }}</div>{% endif %}
+    {% if cheque_date %}<div>Cheque date: {{ cheque_date }}</div>{% endif %}
+    {% if p.bank_name %}<div>Bank: {{ p.bank_name }}</div>{% endif %}
+  </td>
+</tr></table>
+
+<table class="totals"><tr>
+  <td></td>
+  <td>
+    <table class="sum">
+      <tr class="grand"><td>Amount (INR)</td><td class="r">{{ p.amount | inr }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+<div class="words">{{ words }}</div>
+
+{% if rows %}
+<div class="block"><div class="label">{{ applied_title }}</div></div>
+<table class="items">
+  <thead><tr><th>Document</th><th class="r">Amount</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td>{{ r.label }}</td><td class="r">{{ r.amount | inr }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if p.notes %}<div class="block"><div class="label">Notes</div>{{ p.notes }}</div>{% endif %}
+{% if p.cancel_reason %}<div class="block"><div class="label">Cancelled</div>Reason: {{ p.cancel_reason }}</div>{% endif %}
+<div class="foot">
+  {% if not is_refund and not banner %}<div><strong>Received with thanks</strong></div>{% endif %}
+  <div class="r" style="margin-top:30px">For {{ company.name }}<br><br><br>Authorised Signatory</div>
+</div>
+</body>
+</html>

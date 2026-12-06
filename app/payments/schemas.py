@@ -267,3 +267,12 @@ class CustomerPaymentSummary(BaseModel):
     credit: Decimal
     open_invoices: list[OpenInvoiceOut]
     history: list[HistoryOut]
+
+
+class PaymentsSummary(BaseModel):
+    """Dashboard: Σ due over issued invoices, Σ unapplied customer credit,
+    active receipts dated this month."""
+
+    outstanding_receivables: Decimal
+    credit_total: Decimal
+    receipts_this_month: Decimal
