@@ -182,7 +182,7 @@ def test_payment_status_and_received_through_invoices(client, db, ctx):
     assert alloc.invoice_due(db, invoice) == D(0)
     order = db.get(SalesOrder, uuid.UUID(e.o["id"]))
     assert alloc.order_received(db, order) == D(2000)
-    assert alloc.order_balance(db, order) == D(3000)
+    assert alloc.order_open_for_advance(db, order) == D(3000)
     assert alloc.customer_outstanding(db, c.id) == D(0)
 
 
@@ -196,7 +196,8 @@ def test_invoice_allocation_over_due_422(client, db, ctx):
     assert r.status_code == 201, r.text
     assert r.json()["number"] == "RCPT/26-27/00001"  # failed one took no number
     r = post(client, ctx, body(c, "1", [("invoice", inv["id"], "1")]))
-    assert loc(r) == ["body", "allocations", 0, "amount"]
+    assert loc(r) == ["body", "allocations", 0, "id"]
+    assert r.json()["detail"][0]["msg"] == "Invoice is already paid"
 
 
 def test_order_allocation_over_balance_422(client, db, ctx):
@@ -208,26 +209,47 @@ def test_order_allocation_over_balance_422(client, db, ctx):
     assert loc(r) == ["body", "allocations", 0, "amount"]
     assert post(client, ctx, body(c, "2000", [("order", o.o["id"], "2000")])).is_success
 
-    # money on the order's invoices counts against its balance, including
-    # invoice allocations in the same request (listed after the order)
+    # issued invoices are paid as invoice targets: advance only covers the
+    # part of the order not yet invoiced
     e = opened(client, db, ctx, c)
-    inv = issued(client, ctx, e, qty="2")
-    r = post(
-        client,
-        ctx,
-        body(
-            c,
-            "6000",
-            [("order", e.o["id"], "3000.01"), ("invoice", inv["id"], "2000")],
-        ),
-    )
+    inv = issued(client, ctx, e, qty="3")
+    assert inv["grand_total"] == "3000.00"
+    r = post(client, ctx, body(c, "2001", [("order", e.o["id"], "2001")]))
     assert loc(r) == ["body", "allocations", 0, "amount"]
     r = post(
         client,
         ctx,
-        body(c, "5000", [("order", e.o["id"], "3000"), ("invoice", inv["id"], "2000")]),
+        body(c, "5001", [("invoice", inv["id"], "3000"), ("order", e.o["id"], "2001")]),
+    )
+    assert loc(r) == ["body", "allocations", 1, "amount"]
+    r = post(
+        client,
+        ctx,
+        body(c, "5000", [("invoice", inv["id"], "3000"), ("order", e.o["id"], "2000")]),
     )
     assert r.status_code == 201, r.text
+    db.expire_all()
+    order = db.get(SalesOrder, uuid.UUID(e.o["id"]))
+    assert alloc.order_open_for_advance(db, order) == D(0)
+    assert alloc.order_received(db, order) == D(5000)
+
+    # a paid-off invoice doesn't reopen room for advance; a cancelled one does
+    e2 = opened(client, db, ctx, c)
+    inv2 = issued(client, ctx, e2, qty="3")
+    assert post(
+        client, ctx, body(c, "3000", [("invoice", inv2["id"], "3000")])
+    ).is_success
+    r = post(client, ctx, body(c, "2001", [("order", e2.o["id"], "2001")]))
+    assert loc(r) == ["body", "allocations", 0, "amount"]
+    e3 = opened(client, db, ctx, c)
+    inv3 = issued(client, ctx, e3, qty="3")
+    r = client.post(
+        f"{INV}/{inv3['id']}/cancel", headers=ctx.hdr, json={"reason": "wrong"}
+    )
+    assert r.status_code == 200, r.text
+    assert post(
+        client, ctx, body(c, "5000", [("order", e3.o["id"], "5000")])
+    ).is_success
 
 
 def test_allocations_over_amount_422(client, db, ctx):
@@ -393,6 +415,16 @@ def test_proof_bad_type_or_too_big_422_payment_unchanged(client, db, ctx, monkey
     j = client.get(f"{PAY}/{upi['id']}", headers=ctx.hdr).json()
     assert j["proof"] is None and j["proof_missing"] is True
 
+    # a bad replacement keeps the proof already attached
+    monkeypatch.undo()
+    good = put_proof(client, ctx, upi["id"], PNG).json()["proof"]["id"]
+    r = put_proof(client, ctx, upi["id"], b"not an image either", name="y.txt")
+    assert loc(r) == ["body", "file"]
+    j = client.get(f"{PAY}/{upi['id']}", headers=ctx.hdr).json()
+    assert j["proof"]["id"] == good and j["proof_missing"] is False
+    db.expire_all()
+    assert str(db.get(CustomerPayment, uuid.UUID(upi["id"])).proof_file_id) == good
+
 
 # --- list -----------------------------------------------------------------------
 
@@ -441,6 +473,96 @@ def test_list_filters_and_search(client, db, ctx):
     assert r["proof_missing"] is True and r["amount"] == "200.00"
     assert r["applied_to"] == [{"target": "credit", "number": None, "amount": "200.00"}]
     assert client.get(PAY, headers=ctx.hdr, params={"mode": "card"}).status_code == 422
+
+
+def test_customer_name_same_in_list_and_detail(client, db, ctx):
+    c = _customer(db, name="")  # blank company name -> contact name
+    c.contact_name = "Ravi Kumar"
+    db.commit()
+    pid = post(client, ctx, body(c, "100")).json()["id"]
+    detail = client.get(f"{PAY}/{pid}", headers=ctx.hdr).json()
+    row = client.get(PAY, headers=ctx.hdr, params={"q": "ravi"}).json()["items"]
+    assert detail["customer_name"] == "Ravi Kumar"
+    assert [r["customer_name"] for r in row] == ["Ravi Kumar"]
+    c.contact_name = ""  # both blank -> client id
+    db.commit()
+    detail = client.get(f"{PAY}/{pid}", headers=ctx.hdr).json()
+    row = client.get(PAY, headers=ctx.hdr, params={"customer_id": str(c.id)}).json()
+    assert detail["customer_name"] == c.client_id
+    assert row["items"][0]["customer_name"] == c.client_id
+
+
+# --- allocation service ---------------------------------------------------------
+
+
+def test_move_and_add_require_locked_payment(client, db, ctx):
+    c = cust(db)
+    o = opened(client, db, ctx, c)
+    pid = post(client, ctx, body(c, "500")).json()["id"]
+    db.commit()  # new transaction: nothing locked
+    p = db.get(CustomerPayment, uuid.UUID(pid))
+    (credit,) = db.scalars(
+        select(PaymentAllocation).where(PaymentAllocation.payment_id == p.id)
+    ).all()
+    with pytest.raises(ValueError, match="lock"):
+        alloc.move(
+            db,
+            None,
+            credit,
+            D(100),
+            "order",
+            order_id=uuid.UUID(o.o["id"]),
+            source="reallocate",
+        )
+    with pytest.raises(ValueError, match="lock"):
+        alloc.add(db, None, p, D(1), "credit", source="manual")
+    db.rollback()
+
+    locked = alloc.lock_payments(db, [p.id])
+    assert list(locked) == [p.id]
+    (credit,) = alloc.lock_rows(db, customer_credit_of=c.id)
+    alloc.move(
+        db,
+        None,
+        credit,
+        D(100),
+        "order",
+        order_id=uuid.UUID(o.o["id"]),
+        source="reallocate",
+    )
+    db.commit()
+    db.expire_all()
+    order = db.get(SalesOrder, uuid.UUID(o.o["id"]))
+    assert alloc.order_advance(db, order.id) == D(100)
+    assert alloc.customer_credit(db, c.id) == D(400)
+    moves = db.scalars(
+        select(PaymentAllocationMove).where(PaymentAllocationMove.payment_id == p.id)
+    ).all()
+    # one test transaction: equal created_at, so compare without order
+    assert sorted((m.from_target or "", m.to_target, m.amount) for m in moves) == [
+        ("", "credit", D(500)),
+        ("credit", "order", D(100)),
+    ]
+    # the lock set belongs to the transaction that took the locks
+    p = db.get(CustomerPayment, p.id)
+    with pytest.raises(ValueError, match="lock"):
+        alloc.add(db, None, p, D(1), "credit", source="manual")
+    db.rollback()
+
+
+def test_credit_rows_oldest_payment_first(client, db, ctx):
+    c, other = cust(db), cust(db)
+    late = post(client, ctx, {**body(c, "300"), "payment_date": "2026-12-04"}).json()
+    early = post(client, ctx, {**body(c, "100"), "payment_date": "2026-11-01"}).json()
+    mid = post(client, ctx, {**body(c, "200"), "payment_date": "2026-11-20"}).json()
+    post(client, ctx, {**body(other, "999"), "payment_date": "2026-10-01"})
+    db.commit()
+    rows = alloc.credit_rows(db, c.id)
+    assert [str(r.payment_id) for r in rows] == [early["id"], mid["id"], late["id"]]
+    assert [r.amount for r in rows] == [D(100), D(200), D(300)]
+    # their payments are now locked for this transaction
+    assert {r.payment_id for r in rows} <= alloc.locked_payment_ids(db)
+    db.rollback()
 
 
 # --- permissions ----------------------------------------------------------------
@@ -548,7 +670,9 @@ def test_concurrent_payments_cannot_overpay_invoice(engine, monkeypatch):
         assert len(ok) == 1 and len(errs) == 1, results
         assert isinstance(errs[0], alloc.PaymentError), results
         assert errs[0].status_code == 422
-        assert errs[0].loc == ["body", "allocations", 0, "amount"]
+        # the second sees the first's allocation: nothing left to pay
+        assert errs[0].loc == ["body", "allocations", 0, "id"]
+        assert str(errs[0]) == "Invoice is already paid"
         with Session(engine) as s:
             assert alloc.invoice_paid(s, iid) == D(1000)
             assert (

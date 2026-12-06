@@ -4,7 +4,6 @@ commit."""
 
 import uuid
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -40,6 +39,15 @@ def get_payment(db: Session, pid: uuid.UUID, *, lock: bool = False) -> CustomerP
     if p is None:
         raise PaymentError("Payment not found", 404)
     return p
+
+
+def customer_name_sql() -> Any:
+    """SQL twin of `quotations.customer_name`: blank names count as missing."""
+    return func.coalesce(
+        func.nullif(Customer.company_name, ""),
+        func.nullif(Customer.contact_name, ""),
+        Customer.client_id,
+    )
 
 
 def is_proof_missing(p: CustomerPayment) -> bool:
@@ -121,11 +129,11 @@ def _validate(
     invoices: dict[uuid.UUID, SalesInvoice],
 ) -> None:
     """Targets belong to the customer and are open; caps against live
-    figures (read under the locks)."""
+    figures (read under the locks). Invoice: at most its due. Order (each
+    listed once): at most `order_open_for_advance` - the part of the order not
+    yet on an issued invoice, less advance already held; invoices are paid
+    as invoice targets, so they never widen it."""
     seen: set[tuple[str, uuid.UUID]] = set()
-    # money this request puts on each order's invoices counts against the
-    # order's balance, wherever it's listed
-    on_order_invoices: dict[uuid.UUID, Decimal] = {}
     for i, a in enumerate(data.allocations):
         here: list[str | int] = ["body", "allocations", i]
         if (a.target, a.id) in seen:
@@ -140,13 +148,12 @@ def _validate(
             ):
                 raise PaymentError(NOT_OPEN_TARGET, 422, [*here, "id"])
             due = alloc.invoice_due(db, inv)
+            if due <= 0:
+                raise PaymentError("Invoice is already paid", 422, [*here, "id"])
             if a.amount > due:
                 raise PaymentError(
                     f"More than the invoice's due of ₹{due}", 422, [*here, "amount"]
                 )
-            on_order_invoices[inv.sales_order_id] = (
-                on_order_invoices.get(inv.sales_order_id, ZERO) + a.amount
-            )
         else:
             o = orders.get(a.id)
             if (
@@ -155,22 +162,14 @@ def _validate(
                 or o.status not in OPEN_ORDER_STATUSES
             ):
                 raise PaymentError(NOT_OPEN_TARGET, 422, [*here, "id"])
-    for i, a in enumerate(data.allocations):
-        if a.target != "order":
-            continue
-        o = orders[a.id]
-        balance = max(
-            ZERO,
-            o.grand_total
-            - alloc.order_received(db, o)
-            - on_order_invoices.get(o.id, ZERO),
-        )
-        if a.amount > balance:
-            raise PaymentError(
-                f"More than the order's balance of ₹{balance}",
-                422,
-                ["body", "allocations", i, "amount"],
-            )
+            room = alloc.order_open_for_advance(db, o)
+            if a.amount > room:
+                raise PaymentError(
+                    f"More than the ₹{room} of this order not yet invoiced or "
+                    "paid in advance",
+                    422,
+                    [*here, "amount"],
+                )
 
 
 def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> CustomerPayment:
@@ -204,6 +203,7 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
     )
     db.add(p)
     db.flush()
+    alloc.lock_payments(db, [p.id])  # new row: lock order rule, no wait
     for a in data.allocations:
         alloc.add(
             db,
@@ -432,9 +432,7 @@ def list_payments(
 ) -> tuple[list[dict[str, Any]], int]:
     """Newest first. `q` matches number, reference and customer name."""
     P = CustomerPayment
-    name = func.coalesce(
-        Customer.company_name, Customer.contact_name, Customer.client_id
-    )
+    name = customer_name_sql()
     conds: list[Any] = []
     if kind is not None:
         conds.append(P.kind == kind)
