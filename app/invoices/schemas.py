@@ -132,12 +132,16 @@ class InvoicePreview(BaseModel):
 
 class InvoiceOut(InvoicePreview):
     id: uuid.UUID
-    paid: Decimal = Field(description="Σ money applied to this invoice")
-    due: Decimal = Field(description="grand total - paid; 0 unless issued")
+    # payment figures: all null when the caller lacks payments.view
+    paid: Decimal | None = Field(description="Σ money applied to this invoice")
+    due: Decimal | None = Field(description="grand total - paid; 0 unless issued")
     payment_status: InvoicePaymentStatus | None = Field(
-        description="Null unless issued"
+        description="Null unless issued (or without payments.view)"
     )
-    payments: list[DocPayment]
+    payments: list[DocPayment] | None
+    customer_credit: Decimal | None = Field(
+        description="The customer's unapplied credit (for Apply credit)"
+    )
     number: str | None
     status: InvoiceStatus
     irn: str | None
@@ -165,8 +169,9 @@ class InvoiceRow(BaseModel):
     sales_order_id: uuid.UUID
     order_number: str
     grand_total: Decimal
-    due: Decimal  # 0 unless issued
-    payment_status: InvoicePaymentStatus | None  # null unless issued
+    due: Decimal | None  # 0 unless issued; null without payments.view
+    # null unless issued; null without payments.view
+    payment_status: InvoicePaymentStatus | None
 
 
 class InvoicePage(BaseModel):

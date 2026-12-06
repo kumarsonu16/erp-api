@@ -44,8 +44,10 @@ _PDF_RESPONSES = {
 }
 
 
-def _out(db: Session, o) -> SalesOrderOut:
-    return SalesOrderOut.model_validate(svc.order_view(db, o))
+def _out(db: Session, o, user: User) -> SalesOrderOut:
+    """Payment figures only for callers with payments.view."""
+    sees = "payments.view" in user_permissions(db, user)
+    return SalesOrderOut.model_validate(svc.order_view(db, o, payments=sees))
 
 
 @router.get("", response_model=SalesOrderPage)
@@ -103,17 +105,17 @@ def post_order(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, o)
+    return _out(db, o, user)
 
 
 @router.get("/{order_id}", response_model=SalesOrderOut, responses=_ERRORS)
 def get_one(
     order_id: uuid.UUID,
-    _: Annotated[User, Depends(require("sales.view"))],
+    user: Annotated[User, Depends(require("sales.view"))],
     db: Db,
 ) -> SalesOrderOut:
     try:
-        return _out(db, svc.get_order(db, order_id))
+        return _out(db, svc.get_order(db, order_id), user)
     except svc.OrderError as e:
         raise http_error(e) from e
 
@@ -161,7 +163,7 @@ def put_order(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, o)
+    return _out(db, o, user)
 
 
 @router.post("/{order_id}/confirm", response_model=SalesOrderOut, responses=_ERRORS)
@@ -178,7 +180,7 @@ def post_confirm(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, o)
+    return _out(db, o, user)
 
 
 @router.post("/{order_id}/reserve", response_model=SalesOrderOut, responses=_ERRORS)
@@ -195,7 +197,7 @@ def post_reserve(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, o)
+    return _out(db, o, user)
 
 
 @router.post("/{order_id}/cancel", response_model=SalesOrderOut, responses=_ERRORS)
@@ -218,7 +220,7 @@ def post_cancel(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, o)
+    return _out(db, o, user)
 
 
 @router.post("/{order_id}/close", response_model=SalesOrderOut, responses=_ERRORS)
@@ -237,4 +239,4 @@ def post_close(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, o)
+    return _out(db, o, user)

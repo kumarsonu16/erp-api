@@ -573,7 +573,39 @@ def _view(
     }
 
 
-def order_view(db: Session, o: SalesOrder) -> dict[str, Any]:
+ORDER_PAYMENT_KEYS = (
+    "advance",
+    "received",
+    "payments",
+    "room_for_advance",
+    "unpaid_invoices_due",
+    "customer_credit",
+)
+
+
+def order_payment_block(
+    db: Session, o: SalesOrder, invs: list[SalesInvoice]
+) -> dict[str, Any]:
+    """The order's payment figures (shown with payments.view only).
+    `room_for_advance`: 0 unless the order is open."""
+    return {
+        "advance": palloc.order_advance(db, o.id),
+        "received": palloc.order_received(db, o),
+        "payments": palloc.order_payments(db, o),
+        "room_for_advance": palloc.order_open_for_advance(db, o)
+        if o.status in OPEN_ORDER_STATUSES
+        else palloc.ZERO,
+        "unpaid_invoices_due": sum(
+            (palloc.invoice_due(db, i) for i in invs if i.status == "issued"),
+            palloc.ZERO,
+        ),
+        "customer_credit": palloc.customer_credit(db, o.customer_id),
+    }
+
+
+def order_view(db: Session, o: SalesOrder, *, payments: bool = True) -> dict[str, Any]:
+    """`payments` False (caller lacks payments.view): the payment figures
+    are null."""
     quote = None
     if o.quotation_id is not None:
         q = db.get(Quotation, o.quotation_id)
@@ -602,9 +634,11 @@ def order_view(db: Session, o: SalesOrder) -> dict[str, Any]:
         "invoiced_total": sum(
             (i.grand_total for i in invs if i.status == "issued"), Decimal("0.00")
         ),
-        "advance": palloc.order_advance(db, o.id),
-        "received": palloc.order_received(db, o),
-        "payments": palloc.order_payments(db, o),
+        **(
+            order_payment_block(db, o, invs)
+            if payments
+            else dict.fromkeys(ORDER_PAYMENT_KEYS)
+        ),
         "open_draft_invoice_id": next(
             (i.id for i in invs if i.status == "draft"), None
         ),

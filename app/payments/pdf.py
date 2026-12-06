@@ -52,7 +52,10 @@ def _label(target: str, order: str | None, invoice: str | None) -> str:
 
 def _applied_before_cancel(view: dict[str, Any]) -> list[dict[str, Any]]:
     """Replay the moves except the ones that took the money out at cancel:
-    where the money sat just before the cancel."""
+    where the money sat just before the cancel. Refund draws (credit -> out)
+    and refund-cancel returns (in -> credit) replay too; a receipt can only
+    be cancelled once no active refund drew from it, so they net to zero by
+    the cancel."""
     held: dict[tuple, dict[str, Any]] = {}
 
     def bump(target, oid, iid, order, invoice, amount):
@@ -107,6 +110,12 @@ def payment_html(db: Session, p: CustomerPayment) -> str:
                 "amount": a["amount"],
             }
             for a in view["allocations"]
+        ]
+        # money paid back out by active refunds: applied + refunded = amount
+        rows += [
+            {"label": f"Refunded ({link['number']})", "amount": link["amount"]}
+            for link in view["refund_links"]
+            if link["status"] == "active"
         ]
     if is_refund:
         applied_title = "Paid out of receipts"

@@ -22,6 +22,7 @@ from app.invoices.schemas import (
 )
 from app.payments.schemas import InvoicePaymentStatus
 from app.rbac.deps import require
+from app.rbac.service import user_permissions
 from app.sales import orders as osvc
 from app.sales.http import KNOWN_ERRORS, http_error
 from app.sales.pdf import PdfEngineUnavailable
@@ -38,8 +39,14 @@ _ERRORS = {
 Db = Annotated[Session, Depends(get_db)]
 
 
-def _out(db: Session, inv) -> InvoiceOut:
-    return InvoiceOut.model_validate(svc.invoice_view(db, inv))
+def _sees_payments(db: Session, user: User) -> bool:
+    return "payments.view" in user_permissions(db, user)
+
+
+def _out(db: Session, inv, user: User) -> InvoiceOut:
+    """Payment figures only for callers with payments.view."""
+    view = svc.invoice_view(db, inv, payments=_sees_payments(db, user))
+    return InvoiceOut.model_validate(view)
 
 
 @router.post(
@@ -62,12 +69,16 @@ def post_draft(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, inv)
+    return _out(db, inv, user)
 
 
-@router.get("/sales-invoices", response_model=InvoicePage)
+@router.get(
+    "/sales-invoices",
+    response_model=InvoicePage,
+    responses={403: {"description": "Missing permission"}},
+)
 def get_invoices(
-    _: Annotated[User, Depends(require("invoices.view"))],
+    user: Annotated[User, Depends(require("invoices.view"))],
     db: Db,
     status: InvoiceStatus | None = None,
     payment_status: InvoicePaymentStatus | None = None,
@@ -80,7 +91,12 @@ def get_invoices(
 ) -> InvoicePage:
     """`q` matches invoice number, customer name and order number. Newest
     first; undated drafts sort on top and are left out once `date_from` or
-    `date_to` is set. `payment_status` keeps issued invoices only."""
+    `date_to` is set. `payment_status` keeps issued invoices only. Without
+    payments.view: `due` / `payment_status` are null and filtering by
+    `payment_status` is 403."""
+    sees = _sees_payments(db, user)
+    if payment_status is not None and not sees:
+        raise HTTPException(403, "Missing permission: payments.view")
     items, total = svc.list_invoices(
         db,
         status=status,
@@ -91,6 +107,7 @@ def get_invoices(
         q=q,
         limit=limit,
         offset=offset,
+        payments=sees,
     )
     return InvoicePage.model_validate({"items": items, "total": total})
 
@@ -117,11 +134,11 @@ def post_preview(
 )
 def get_one(
     invoice_id: uuid.UUID,
-    _: Annotated[User, Depends(require("invoices.view"))],
+    user: Annotated[User, Depends(require("invoices.view"))],
     db: Db,
 ) -> InvoiceOut:
     try:
-        return _out(db, svc.get_invoice(db, invoice_id))
+        return _out(db, svc.get_invoice(db, invoice_id), user)
     except KNOWN_ERRORS as e:
         raise http_error(e) from e
 
@@ -181,7 +198,7 @@ def put_draft(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, inv)
+    return _out(db, inv, user)
 
 
 @router.put(
@@ -205,7 +222,7 @@ def put_references(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, inv)
+    return _out(db, inv, user)
 
 
 @router.post(
@@ -229,7 +246,7 @@ def post_issue(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, inv)
+    return _out(db, inv, user)
 
 
 @router.post(
@@ -252,7 +269,7 @@ def post_cancel(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return _out(db, inv)
+    return _out(db, inv, user)
 
 
 @router.delete("/sales-invoices/{invoice_id}", status_code=204, responses=_ERRORS)

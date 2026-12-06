@@ -127,6 +127,12 @@ def issued_total(db: Session, order_id: uuid.UUID) -> Decimal:
     return Decimal(total or 0).quantize(ZERO)
 
 
+def oldest_first(P: Any = CustomerPayment) -> tuple[Any, ...]:
+    """ORDER BY for "oldest payment first" (deterministic on one day):
+    payment date, then when it was recorded, then its number."""
+    return (P.payment_date, P.created_at, P.number)
+
+
 def _payments_on(db: Session, *conds) -> list[dict[str, Any]]:
     """Money from each payment on the matching allocation rows, oldest
     payment first: {id, number, payment_date, mode, amount}."""
@@ -137,8 +143,8 @@ def _payments_on(db: Session, *conds) -> list[dict[str, Any]]:
         )
         .join(PaymentAllocation, PaymentAllocation.payment_id == P.id)
         .where(*conds)
-        .group_by(P.id, P.number, P.payment_date, P.mode)
-        .order_by(P.payment_date, P.id)
+        .group_by(P.id, P.number, P.payment_date, P.mode, P.created_at)
+        .order_by(*oldest_first(P))
     ).all()
     return [
         {
@@ -284,7 +290,8 @@ def lock_payments(
 @dataclass
 class LockedRows:
     """Allocation rows locked by `lock_for`, each list oldest payment first
-    ((payment_date, payment id), then row age), and their locked payments."""
+    ((payment_date, created_at, number), then row age), and their locked
+    payments."""
 
     order: list[PaymentAllocation] = field(default_factory=list)
     invoice: list[PaymentAllocation] = field(default_factory=list)
@@ -366,7 +373,8 @@ def lock_for(
     rows.sort(
         key=lambda r: (
             payments[r.payment_id].payment_date,
-            r.payment_id,
+            payments[r.payment_id].created_at,
+            payments[r.payment_id].number,
             r.created_at,
             r.id,
         )
@@ -397,7 +405,7 @@ def lock_rows(
 
 def credit_rows(db: Session, customer_id: uuid.UUID) -> list[PaymentAllocation]:
     """The customer's credit rows, oldest payment first ((payment_date,
-    payment id), then row age); all the customer's payments locked."""
+    created_at, number), then row age); all the customer's payments locked."""
     return lock_for(db, credit_of=customer_id).credit
 
 

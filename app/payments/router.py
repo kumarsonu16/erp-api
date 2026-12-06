@@ -150,10 +150,13 @@ def _pdf(db: Session, payment_id: uuid.UUID, kind: str) -> Response:
 )
 def get_receipt_pdf(
     payment_id: uuid.UUID,
-    _: Annotated[User, Depends(require("payments.download"))],
+    _: Annotated[User, Depends(require("payments.view"))],
+    __: Annotated[User, Depends(require("payments.download"))],
     db: Db,
 ) -> Response:
-    """Payment Receipt PDF (a cancelled one carries a CANCELLED banner and
+    """Needs payments.view and payments.download. Payment Receipt PDF
+    (active refunds drawn from it are listed as "Refunded" lines; a
+    cancelled one carries a CANCELLED banner and
     where its money sat before). A refund id -> 404."""
     return _pdf(db, payment_id, "receipt")
 
@@ -165,11 +168,12 @@ def get_receipt_pdf(
 )
 def get_refund_pdf(
     refund_id: uuid.UUID,
-    _: Annotated[User, Depends(require("payments.download"))],
+    _: Annotated[User, Depends(require("payments.view"))],
+    __: Annotated[User, Depends(require("payments.download"))],
     db: Db,
 ) -> Response:
-    """Refund Voucher PDF with the receipts it was paid out of. A receipt
-    id -> 404."""
+    """Needs payments.view and payments.download. Refund Voucher PDF with
+    the receipts it was paid out of. A receipt id -> 404."""
     return _pdf(db, refund_id, "refund")
 
 

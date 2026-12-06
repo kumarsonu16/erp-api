@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth.models import User
 from app.db import get_db
 from app.rbac.deps import require, require_any
+from app.rbac.service import user_permissions
 from app.sales import orders as order_svc
 from app.sales import pdf as pdf_svc
 from app.sales import quotations as svc
@@ -229,4 +230,5 @@ def post_convert(
     except KNOWN_ERRORS as e:
         db.rollback()
         raise http_error(e) from e
-    return SalesOrderOut.model_validate(order_svc.order_view(db, o))
+    sees = "payments.view" in user_permissions(db, user)
+    return SalesOrderOut.model_validate(order_svc.order_view(db, o, payments=sees))

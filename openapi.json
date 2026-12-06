@@ -262,6 +262,7 @@
         "type": "object"
       },
       "AppliedOut": {
+        "description": "A receipt's allocation (order / invoice / credit, with the document\nnumber), or on a refund a receipt it drew from (`receipt`, receipt\nnumber).",
         "properties": {
           "amount": {
             "title": "Amount",
@@ -279,13 +280,21 @@
             "title": "Number"
           },
           "target": {
-            "enum": [
-              "order",
-              "invoice",
-              "credit"
+            "anyOf": [
+              {
+                "enum": [
+                  "order",
+                  "invoice",
+                  "credit"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "receipt",
+                "type": "string"
+              }
             ],
-            "title": "Target",
-            "type": "string"
+            "title": "Target"
           }
         },
         "required": [
@@ -320,7 +329,19 @@
         "type": "object"
       },
       "ApplyCreditOut": {
+        "description": "`due`: the invoice's due after applying (invoice route only);\n`advance`: the order's advance after applying (order route only).",
         "properties": {
+          "advance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance"
+          },
           "applied": {
             "title": "Applied",
             "type": "string"
@@ -328,11 +349,24 @@
           "credit_left": {
             "title": "Credit Left",
             "type": "string"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
           }
         },
         "required": [
           "applied",
-          "credit_left"
+          "credit_left",
+          "due",
+          "advance"
         ],
         "title": "ApplyCreditOut",
         "type": "object"
@@ -1913,7 +1947,7 @@
         "type": "object"
       },
       "CustomerPaymentSummary": {
-        "description": "`outstanding`: \u03a3 due over issued invoices; `advance_on_orders`: money\non the customer's orders; `credit`: unapplied money. `open_invoices`:\nissued with due > 0, oldest first; `history`: receipts and refunds,\nnewest first.",
+        "description": "`outstanding`: \u03a3 due over issued invoices; `advance_on_orders`: money\non the customer's orders; `credit`: unapplied money. `open_invoices`:\nissued with due > 0, oldest first; `open_orders`: oldest first;\n`history`: the 50 newest receipts and refunds (`history_total`: all of\nthem).",
         "properties": {
           "advance_on_orders": {
             "title": "Advance On Orders",
@@ -1930,11 +1964,22 @@
             "title": "History",
             "type": "array"
           },
+          "history_total": {
+            "title": "History Total",
+            "type": "integer"
+          },
           "open_invoices": {
             "items": {
               "$ref": "#/components/schemas/OpenInvoiceOut"
             },
             "title": "Open Invoices",
+            "type": "array"
+          },
+          "open_orders": {
+            "items": {
+              "$ref": "#/components/schemas/OpenOrderOut"
+            },
+            "title": "Open Orders",
             "type": "array"
           },
           "outstanding": {
@@ -1947,7 +1992,9 @@
           "advance_on_orders",
           "credit",
           "open_invoices",
-          "history"
+          "open_orders",
+          "history",
+          "history_total"
         ],
         "title": "CustomerPaymentSummary",
         "type": "object"
@@ -5390,6 +5437,18 @@
             ],
             "title": "Created By"
           },
+          "customer_credit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The customer's unapplied credit (for Apply credit)",
+            "title": "Customer Credit"
+          },
           "customer_id": {
             "format": "uuid",
             "title": "Customer Id",
@@ -5423,9 +5482,16 @@
             "title": "Customer Snapshot"
           },
           "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "grand total - paid; 0 unless issued",
-            "title": "Due",
-            "type": "string"
+            "title": "Due"
           },
           "eway_bill_date": {
             "anyOf": [
@@ -5564,9 +5630,16 @@
             "title": "Number"
           },
           "paid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "\u03a3 money applied to this invoice",
-            "title": "Paid",
-            "type": "string"
+            "title": "Paid"
           },
           "payment_status": {
             "anyOf": [
@@ -5582,15 +5655,22 @@
                 "type": "null"
               }
             ],
-            "description": "Null unless issued",
+            "description": "Null unless issued (or without payments.view)",
             "title": "Payment Status"
           },
           "payments": {
-            "items": {
-              "$ref": "#/components/schemas/DocPayment"
-            },
-            "title": "Payments",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DocPayment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payments"
           },
           "place_of_supply": {
             "anyOf": [
@@ -5723,6 +5803,7 @@
           "due",
           "payment_status",
           "payments",
+          "customer_credit",
           "number",
           "status",
           "irn",
@@ -6157,8 +6238,15 @@
             "type": "string"
           },
           "due": {
-            "title": "Due",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
           },
           "grand_total": {
             "title": "Grand Total",
@@ -6733,6 +6821,17 @@
             ],
             "title": "Created By"
           },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
           "from_invoice_id": {
             "anyOf": [
               {
@@ -6895,7 +6994,8 @@
           "amount",
           "source",
           "created_at",
-          "created_by"
+          "created_by",
+          "created_by_name"
         ],
         "title": "MoveOut",
         "type": "object"
@@ -6957,6 +7057,52 @@
           "due"
         ],
         "title": "OpenInvoiceOut",
+        "type": "object"
+      },
+      "OpenOrderOut": {
+        "description": "A confirmed / partly invoiced order. `invoiced_total`: \u03a3 its issued\ninvoices; `room_for_advance`: grand total - invoiced - advance (\u2265 0).",
+        "properties": {
+          "advance": {
+            "title": "Advance",
+            "type": "string"
+          },
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoiced_total": {
+            "title": "Invoiced Total",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "room_for_advance": {
+            "title": "Room For Advance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "order_date",
+          "grand_total",
+          "invoiced_total",
+          "advance",
+          "room_for_advance"
+        ],
+        "title": "OpenOrderOut",
         "type": "object"
       },
       "OpenOrderRow": {
@@ -7127,6 +7273,17 @@
             ],
             "title": "Cancelled By"
           },
+          "cancelled_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By Name"
+          },
           "cheque_date": {
             "anyOf": [
               {
@@ -7155,6 +7312,17 @@
               }
             ],
             "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
           },
           "customer_id": {
             "format": "uuid",
@@ -7273,10 +7441,12 @@
           "cancel_reason",
           "cancelled_at",
           "cancelled_by",
+          "cancelled_by_name",
           "proof",
           "proof_missing",
           "created_at",
           "created_by",
+          "created_by_name",
           "allocations",
           "moves",
           "refund_links"
@@ -7401,7 +7571,7 @@
         "type": "object"
       },
       "PaymentsSummary": {
-        "description": "Dashboard: \u03a3 due over issued invoices, \u03a3 unapplied customer credit,\nactive receipts dated this month.",
+        "description": "Dashboard: \u03a3 due over issued invoices, \u03a3 unapplied customer credit,\nactive receipts and active refunds dated this month.",
         "properties": {
           "credit_total": {
             "title": "Credit Total",
@@ -7414,12 +7584,17 @@
           "receipts_this_month": {
             "title": "Receipts This Month",
             "type": "string"
+          },
+          "refunds_this_month": {
+            "title": "Refunds This Month",
+            "type": "string"
           }
         },
         "required": [
           "outstanding_receivables",
           "credit_total",
-          "receipts_this_month"
+          "receipts_this_month",
+          "refunds_this_month"
         ],
         "title": "PaymentsSummary",
         "type": "object"
@@ -9281,7 +9456,7 @@
       },
       "RefundIn": {
         "additionalProperties": false,
-        "description": "Money paid back out of the customer's credit (at most the credit).\n`payment_date`: as for receipts.",
+        "description": "Money paid back out of the customer's credit (at most the credit).\n`payment_date`: as for receipts. `cheque_date` / `bank_name` are kept\nfor cheques only.",
         "properties": {
           "amount": {
             "anyOf": [
@@ -9294,6 +9469,30 @@
               }
             ],
             "title": "Amount"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "cheque_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Date"
           },
           "customer_id": {
             "format": "uuid",
@@ -9892,9 +10091,16 @@
       "SalesOrderOut": {
         "properties": {
           "advance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Money held on the order as advance",
-            "title": "Advance",
-            "type": "string"
+            "title": "Advance"
           },
           "cancel_reason": {
             "anyOf": [
@@ -10011,6 +10217,18 @@
             ],
             "title": "Created By"
           },
+          "customer_credit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The customer's unapplied credit (for Use credit as advance)",
+            "title": "Customer Credit"
+          },
           "customer_id": {
             "format": "uuid",
             "title": "Customer Id",
@@ -10123,11 +10341,18 @@
             "type": "string"
           },
           "payments": {
-            "items": {
-              "$ref": "#/components/schemas/DocPayment"
-            },
-            "title": "Payments",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DocPayment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payments"
           },
           "place_of_supply": {
             "anyOf": [
@@ -10151,9 +10376,28 @@
             ]
           },
           "received": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Advance + money on this order's invoices",
-            "title": "Received",
-            "type": "string"
+            "title": "Received"
+          },
+          "room_for_advance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Grand total - issued invoices - advance (\u2265 0); 0 unless open",
+            "title": "Room For Advance"
           },
           "round_off": {
             "title": "Round Off",
@@ -10189,6 +10433,18 @@
           "taxable_total": {
             "title": "Taxable Total",
             "type": "string"
+          },
+          "unpaid_invoices_due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u03a3 due of this order's issued invoices",
+            "title": "Unpaid Invoices Due"
           },
           "updated_at": {
             "format": "date-time",
@@ -10240,6 +10496,9 @@
           "advance",
           "received",
           "payments",
+          "room_for_advance",
+          "unpaid_invoices_due",
+          "customer_credit",
           "open_draft_invoice_id",
           "created_at",
           "updated_at"
@@ -13795,7 +14054,7 @@
     },
     "/api/crm/customer-payments/{payment_id}/pdf": {
       "get": {
-        "description": "Payment Receipt PDF (a cancelled one carries a CANCELLED banner and\nwhere its money sat before). A refund id -> 404.",
+        "description": "Needs payments.view and payments.download. Payment Receipt PDF\n(active refunds drawn from it are listed as \"Refunded\" lines; a\ncancelled one carries a CANCELLED banner and\nwhere its money sat before). A refund id -> 404.",
         "operationId": "get_receipt_pdf_api_crm_customer_payments__payment_id__pdf_get",
         "parameters": [
           {
@@ -14207,7 +14466,7 @@
     },
     "/api/crm/customer-refunds/{refund_id}/pdf": {
       "get": {
-        "description": "Refund Voucher PDF with the receipts it was paid out of. A receipt\nid -> 404.",
+        "description": "Needs payments.view and payments.download. Refund Voucher PDF with\nthe receipts it was paid out of. A receipt id -> 404.",
         "operationId": "get_refund_pdf_api_crm_customer_refunds__refund_id__pdf_get",
         "parameters": [
           {
@@ -18559,7 +18818,7 @@
     },
     "/api/crm/sales-invoices": {
       "get": {
-        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set. `payment_status` keeps issued invoices only.",
+        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set. `payment_status` keeps issued invoices only. Without\npayments.view: `due` / `payment_status` are null and filtering by\n`payment_status` is 403.",
         "operationId": "get_invoices_api_crm_sales_invoices_get",
         "parameters": [
           {
@@ -18722,6 +18981,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
           },
           "422": {
             "content": {

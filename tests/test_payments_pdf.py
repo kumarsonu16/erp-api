@@ -1,7 +1,6 @@
 """Receipt / refund PDFs and the payments summary route."""
 
 import io
-import os
 from decimal import Decimal
 
 import pytest
@@ -14,9 +13,9 @@ from tests.test_payments_credit_refund import RFND, refund
 from tests.test_payments_hooks import PAY, TODAY, cust, issue_ok, opened, pay
 from tests.test_quotations import seeded  # noqa: F401
 from tests.test_rbac import _hdr, _make
+from tests.test_sales_orders import _role_with
 
 D = Decimal
-SCRATCH = "/private/tmp/claude-646741735/s/896671575462/scratchpad"
 
 
 @pytest.fixture(autouse=True)
@@ -42,12 +41,6 @@ def _flat(r) -> str:
     return " ".join(" ".join(p.extract_text() for p in reader.pages).split())
 
 
-def _save(r, name):
-    if os.path.isdir(SCRATCH):
-        with open(f"{SCRATCH}/{name}", "wb") as f:
-            f.write(r.content)
-
-
 def test_receipt_pdf_contents(client, db, ctx):
     c = cust(db)
     c.company_name = "Zed Traders"
@@ -61,7 +54,6 @@ def test_receipt_pdf_contents(client, db, ctx):
     assert r.headers["content-type"] == "application/pdf"
     assert "RCPT-26-27-00001.pdf" in r.headers["content-disposition"]
     t = _flat(r)
-    _save(r, "rcpt-sample.pdf")
     for s in (
         p["number"],
         "Payment Receipt",
@@ -103,7 +95,6 @@ def test_cancelled_receipt_pdf_banner_and_applied_before_cancel(client, db, ctx)
     assert r.status_code == 200, r.text
     r = client.get(f"{PAY}/{p['id']}/pdf", headers=ctx.hdr)
     t = _flat(r)
-    _save(r, "rcpt-cancelled.pdf")
     assert "CANCELLED" in t and "applied before cancel" in t.lower()
     assert inv["number"] in t and "bounced" in t
     assert "Received with thanks" not in t
@@ -113,7 +104,8 @@ def test_pdf_needs_download_permission(client, db, ctx):
     c = cust(db)
     p = pay(client, ctx, c, "100")
     rf = refund(client, ctx, c, "10").json()
-    _make(db, "pm3@x.com", ["Purchase Manager"])  # payments.view only
+    _role_with(db, "Payments viewer P", "payments.view")
+    _make(db, "pm3@x.com", ["Payments viewer P"])  # payments.view only
     h = _hdr(client, "pm3@x.com")
     assert client.get(f"{PAY}/{p['id']}/pdf", headers=h).status_code == 403
     assert client.get(f"{RFND}/{rf['id']}/pdf", headers=h).status_code == 403

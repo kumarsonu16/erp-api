@@ -32,7 +32,7 @@ from tests.helpers_sales import make_ctx, stock_in
 from tests.test_invoices_issue import _hsn_code, draft, issue
 from tests.test_quotations import _customer, _ln, _product, seeded  # noqa: F401
 from tests.test_rbac import _hdr, _make
-from tests.test_sales_orders import _act, _order
+from tests.test_sales_orders import _act, _order, _role_with
 
 D = Decimal
 PAY = "/api/crm/customer-payments"
@@ -571,7 +571,8 @@ def test_credit_rows_oldest_payment_first(client, db, ctx):
 def test_permissions(client, db, ctx):
     c = cust(db)
     pid = post(client, ctx, body(c, "100", mode="upi")).json()["id"]
-    _make(db, "pm@x.com", ["Purchase Manager"])  # payments.view only
+    _role_with(db, "Payments viewer R", "payments.view")
+    _make(db, "pm@x.com", ["Payments viewer R"])  # payments.view only
     _make(db, "emp@x.com", ["Employee"])  # nothing on payments
     _make(db, "se@x.com", ["Sales Executive"])  # view + create
     view_only, none, se = (

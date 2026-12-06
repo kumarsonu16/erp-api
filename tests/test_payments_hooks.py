@@ -20,6 +20,7 @@ from app.payments.models import (
     CustomerPayment,
     PaymentAllocation,
     PaymentAllocationMove,
+    RefundSource,
 )
 from app.sales.models import SalesOrder
 from tests.helpers_sales import make_ctx, stock_in
@@ -122,7 +123,8 @@ def moves(db: Session, pid, source=None) -> list[PaymentAllocationMove]:
 
 
 def assert_invariant(db: Session) -> None:
-    """Active receipt: Σ allocations = amount; cancelled / refund: none."""
+    """Active receipt: Σ allocations + Σ drawn by active refunds = amount;
+    cancelled receipt / any refund: no allocations."""
     db.expire_all()
     sums = dict(
         db.execute(
@@ -131,9 +133,19 @@ def assert_invariant(db: Session) -> None:
             ).group_by(PaymentAllocation.payment_id)
         ).all()
     )
+    R = CustomerPayment.__table__.alias("r")
+    refunded = dict(
+        db.execute(
+            select(RefundSource.payment_id, func.sum(RefundSource.amount))
+            .join(R, R.c.id == RefundSource.refund_id)
+            .where(R.c.status == "active")
+            .group_by(RefundSource.payment_id)
+        ).all()
+    )
     for p in db.scalars(select(CustomerPayment)):
         if p.kind == "receipt" and p.status == "active":
-            assert sums.get(p.id) == p.amount, (p.number, sums.get(p.id), p.amount)
+            got = sums.get(p.id, D(0)) + refunded.get(p.id, D(0))
+            assert got == p.amount, (p.number, got, p.amount)
         else:
             assert p.id not in sums, p.number
 
@@ -656,3 +668,131 @@ def test_move_history_ordered_by_seq(client, db, ctx):
         "invoice_cancel",
     ]
     assert db.get(SalesOrder, uuid.UUID(e.o["id"])).status == "confirmed"
+
+
+# --- the owner's scenario ---------------------------------------------------------
+
+
+def test_owner_scenario(client, db, ctx):
+    """₹1,82,900 up front on a 3-laptop + 10-mouse order, two partial invoices
+    auto-paid, Close remaining -> credit used on a new order's invoice, a
+    refund, an invoice cancel, then cancelling the receipt."""
+    import io
+
+    from pypdf import PdfReader
+
+    RFND = "/api/crm/customer-refunds"
+    c = cust(db)
+    laptop = _product(db, name="Laptop", hsn=_hsn_code(db))
+    mouse = _product(db, name="Mouse", hsn=_hsn_code(db))
+    stock_in(db, laptop, "5", "40000")
+    stock_in(db, mouse, "100", "200")
+
+    def figures(outstanding, credit, advance):
+        s = client.get(f"/api/crm/customers/{c.id}/payment-summary", headers=ctx.hdr)
+        assert s.status_code == 200, s.text
+        s = s.json()
+        assert (s["outstanding"], s["credit"], s["advance_on_orders"]) == (
+            outstanding,
+            credit,
+            advance,
+        )
+        assert_invariant(db)
+
+    def confirmed_order(lines):
+        o = _order(client, ctx, c, lines)
+        r = _act(client, ctx.hdr, o["id"], "confirm")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def invoice(o, qtys):
+        lines = {ln["product_id"]: ln["id"] for ln in o["lines"]}
+        body = {
+            "lines": [
+                {
+                    "sales_order_line_id": lines[str(p.id)],
+                    "qty": q,
+                    "serial_unit_ids": [],
+                }
+                for p, q in qtys
+            ]
+        }
+        r = client.post(f"{SO}/{o['id']}/invoices", headers=ctx.hdr, json=body)
+        assert r.status_code == 201, r.text
+        r = issue(client, ctx, r.json()["id"])
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    so1 = confirmed_order(
+        [_ln(laptop, "3", price="50000"), _ln(mouse, "10", price="500")]
+    )
+    assert so1["grand_total"] == "182900.00"
+    p1 = pay(client, ctx, c, "182900", [("order", so1["id"], "182900")], mode="upi")
+    figures("0.00", "0.00", "182900.00")
+
+    inv1 = invoice(so1, [(laptop, "2"), (mouse, "4")])
+    assert inv1["grand_total"] == "120360.00"
+    assert (inv1["due"], inv1["payment_status"]) == ("0.00", "paid")
+    figures("0.00", "0.00", "62540.00")
+
+    inv2 = invoice(so1, [(mouse, "6")])
+    assert inv2["grand_total"] == "3540.00"
+    assert (inv2["due"], inv2["payment_status"]) == ("0.00", "paid")
+    figures("0.00", "0.00", "59000.00")
+
+    r = _act(client, ctx.hdr, so1["id"], "close", {"reason": "rest not needed"})
+    assert r.status_code == 200, r.text
+    figures("0.00", "59000.00", "0.00")
+
+    so2 = confirmed_order([_ln(mouse, "60", price="500")])
+    inv3 = invoice(so2, [(mouse, "60")])
+    assert inv3["grand_total"] == "35400.00"
+    figures("35400.00", "59000.00", "0.00")
+    r = client.post(f"{INV}/{inv3['id']}/apply-credit", headers=ctx.hdr, json={})
+    assert r.status_code == 200, r.text
+    assert (r.json()["applied"], r.json()["credit_left"]) == ("35400.00", "23600.00")
+    figures("0.00", "23600.00", "0.00")
+
+    r = client.post(
+        RFND,
+        headers=ctx.hdr,
+        json={
+            "customer_id": str(c.id),
+            "payment_date": "2026-12-05",
+            "mode": "cash",
+            "amount": "10000",
+        },
+    )
+    assert r.status_code == 201, r.text
+    r1 = r.json()
+    figures("0.00", "13600.00", "0.00")
+
+    cancel_inv(client, ctx, inv1["id"])  # order closed -> money to credit
+    figures("0.00", "133960.00", "0.00")
+
+    r = client.post(f"{PAY}/{p1['id']}/cancel", headers=ctx.hdr, json={"reason": "x"})
+    assert r.status_code == 409, r.text
+    assert r1["number"] in r.json()["detail"]
+    figures("0.00", "133960.00", "0.00")
+
+    r = client.post(f"{RFND}/{r1['id']}/cancel", headers=ctx.hdr, json={"reason": "x"})
+    assert r.status_code == 200, r.text
+    figures("0.00", "143960.00", "0.00")
+
+    r = client.post(
+        f"{PAY}/{p1['id']}/cancel", headers=ctx.hdr, json={"reason": "bounced"}
+    )
+    assert r.status_code == 200, r.text
+    assert get_inv(client, ctx, inv2["id"])["due"] == "3540.00"
+    assert get_inv(client, ctx, inv3["id"])["due"] == "35400.00"
+    figures("38940.00", "0.00", "0.00")
+
+    r = client.get(f"{PAY}/{p1['id']}/pdf", headers=ctx.hdr)
+    assert r.status_code == 200, r.text
+    reader = PdfReader(io.BytesIO(r.content))
+    t = " ".join(" ".join(pg.extract_text() for pg in reader.pages).split())
+    assert "CANCELLED" in t and "applied before cancel" in t.lower()
+    assert f"{inv2['number']} 3,540.00" in t
+    assert f"{inv3['number']} 35,400.00" in t
+    assert "Credit 1,43,960.00" in t
+    assert inv1["number"] not in t

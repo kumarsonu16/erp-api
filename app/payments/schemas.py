@@ -75,8 +75,13 @@ class ApplyCreditIn(BaseModel):
 
 
 class ApplyCreditOut(BaseModel):
+    """`due`: the invoice's due after applying (invoice route only);
+    `advance`: the order's advance after applying (order route only)."""
+
     applied: Decimal
     credit_left: Decimal
+    due: Decimal | None
+    advance: Decimal | None
 
 
 class ReallocateIn(BaseModel):
@@ -102,7 +107,8 @@ class CancelIn(BaseModel):
 
 class RefundIn(BaseModel):
     """Money paid back out of the customer's credit (at most the credit).
-    `payment_date`: as for receipts."""
+    `payment_date`: as for receipts. `cheque_date` / `bank_name` are kept
+    for cheques only."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -110,10 +116,12 @@ class RefundIn(BaseModel):
     payment_date: date
     mode: PaymentMode
     reference: Annotated[str | None, Field(max_length=100)] = None
+    cheque_date: date | None = None
+    bank_name: Annotated[str | None, Field(max_length=200)] = None
     amount: Money
     notes: Annotated[str | None, Field(max_length=5000)] = None
 
-    @field_validator("reference", "notes")
+    @field_validator("reference", "bank_name", "notes")
     @classmethod
     def _blank(cls, v: str | None) -> str | None:
         v = (v or "").strip()
@@ -170,6 +178,7 @@ class MoveOut(BaseModel):
     source: AllocSource
     created_at: datetime
     created_by: uuid.UUID | None
+    created_by_name: str | None
 
 
 class PaymentOut(BaseModel):
@@ -189,17 +198,23 @@ class PaymentOut(BaseModel):
     cancel_reason: str | None
     cancelled_at: datetime | None
     cancelled_by: uuid.UUID | None
+    cancelled_by_name: str | None
     proof: ProofOut | None
     proof_missing: bool
     created_at: datetime
     created_by: uuid.UUID | None
+    created_by_name: str | None
     allocations: list[AllocationOut]
     moves: list[MoveOut]
     refund_links: list[RefundLinkOut]
 
 
 class AppliedOut(BaseModel):
-    target: AllocTarget
+    """A receipt's allocation (order / invoice / credit, with the document
+    number), or on a refund a receipt it drew from (`receipt`, receipt
+    number)."""
+
+    target: AllocTarget | Literal["receipt"]
     number: str | None
     amount: Decimal
 
@@ -256,23 +271,40 @@ class HistoryOut(BaseModel):
     proof_missing: bool
 
 
+class OpenOrderOut(BaseModel):
+    """A confirmed / partly invoiced order. `invoiced_total`: Σ its issued
+    invoices; `room_for_advance`: grand total - invoiced - advance (≥ 0)."""
+
+    id: uuid.UUID
+    number: str
+    order_date: date
+    grand_total: Decimal
+    invoiced_total: Decimal
+    advance: Decimal
+    room_for_advance: Decimal
+
+
 class CustomerPaymentSummary(BaseModel):
     """`outstanding`: Σ due over issued invoices; `advance_on_orders`: money
     on the customer's orders; `credit`: unapplied money. `open_invoices`:
-    issued with due > 0, oldest first; `history`: receipts and refunds,
-    newest first."""
+    issued with due > 0, oldest first; `open_orders`: oldest first;
+    `history`: the 50 newest receipts and refunds (`history_total`: all of
+    them)."""
 
     outstanding: Decimal
     advance_on_orders: Decimal
     credit: Decimal
     open_invoices: list[OpenInvoiceOut]
+    open_orders: list[OpenOrderOut]
     history: list[HistoryOut]
+    history_total: int
 
 
 class PaymentsSummary(BaseModel):
     """Dashboard: Σ due over issued invoices, Σ unapplied customer credit,
-    active receipts dated this month."""
+    active receipts and active refunds dated this month."""
 
     outstanding_receivables: Decimal
     credit_total: Decimal
     receipts_this_month: Decimal
+    refunds_this_month: Decimal

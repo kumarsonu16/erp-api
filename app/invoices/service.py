@@ -872,17 +872,32 @@ def _view(
     }
 
 
-def invoice_view(db: Session, inv: SalesInvoice) -> dict[str, Any]:
-    o = osvc.get_order(db, inv.sales_order_id)
-    lines = get_lines(db, inv.id)
-    by_line = serials_by_line(db, [ln.id for ln in lines])
+def payment_block(db: Session, inv: SalesInvoice) -> dict[str, Any]:
+    """The invoice's payment figures (shown with payments.view only)."""
     paid = palloc.invoice_paid(db, inv.id)
     return {
-        **_view(db, inv, o, lines, {id(ln): by_line.get(ln.id, []) for ln in lines}),
         "paid": paid,
         "due": palloc.invoice_due(db, inv, paid),
         "payment_status": palloc.payment_status(inv, paid),
         "payments": palloc.invoice_payments(db, inv.id),
+        "customer_credit": palloc.customer_credit(db, inv.customer_id),
+    }
+
+
+PAYMENT_KEYS = ("paid", "due", "payment_status", "payments", "customer_credit")
+
+
+def invoice_view(
+    db: Session, inv: SalesInvoice, *, payments: bool = True
+) -> dict[str, Any]:
+    """`payments` False (caller lacks payments.view): the payment figures
+    are null."""
+    o = osvc.get_order(db, inv.sales_order_id)
+    lines = get_lines(db, inv.id)
+    by_line = serials_by_line(db, [ln.id for ln in lines])
+    return {
+        **_view(db, inv, o, lines, {id(ln): by_line.get(ln.id, []) for ln in lines}),
+        **(payment_block(db, inv) if payments else dict.fromkeys(PAYMENT_KEYS)),
         "id": inv.id,
         "number": inv.number,
         "status": inv.status,
@@ -934,10 +949,12 @@ def list_invoices(
     q: str | None,
     limit: int,
     offset: int,
+    payments: bool = True,
 ) -> tuple[list[dict[str, Any]], int]:
     """Date filters compare `invoice_date`, so drafts saved without a date
     drop out when either bound is set; descending date order puts them first
-    (NULLS FIRST). `payment_status` keeps issued invoices only."""
+    (NULLS FIRST). `payment_status` keeps issued invoices only. `payments`
+    False (caller lacks payments.view): `due` / `payment_status` are null."""
     name = SalesInvoice.customer_snapshot["name"].astext
     # per invoice, via the allocations' invoice index; only the filter puts
     # it in the count
@@ -1012,8 +1029,10 @@ def list_invoices(
             "sales_order_id": r.sales_order_id,
             "order_number": onum,
             "grand_total": r.grand_total,
-            "due": palloc.invoice_due(db, r, Decimal(p)),
-            "payment_status": palloc.payment_status(r, Decimal(p)),
+            "due": palloc.invoice_due(db, r, Decimal(p)) if payments else None,
+            "payment_status": palloc.payment_status(r, Decimal(p))
+            if payments
+            else None,
         }
         for r, onum, p in rows
     ], total

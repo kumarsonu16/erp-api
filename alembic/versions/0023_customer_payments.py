@@ -1,5 +1,8 @@
 """customer payments, allocations, allocation moves, refund sources
 
+Also grants Sales Executive payments.view/create and revokes payments.view
+from the system Purchase Manager role.
+
 Revision ID: 0023
 Revises: 0022
 Create Date: 2026-12-06 10:00:00
@@ -38,6 +41,9 @@ SOURCES = (
 )
 ROLE = "Sales Executive"
 CODES = ("payments.view", "payments.create")
+# customer receipts aren't purchasing's; vendor payments get their own codes
+REVOKE_ROLE = "Purchase Manager"
+REVOKE_CODES = ("payments.view",)
 
 
 def _in(col: str, values: Sequence[str]) -> str:
@@ -214,8 +220,17 @@ def upgrade() -> None:
     )
     op.create_index("ix_refund_sources_payment_id", "refund_sources", ["payment_id"])
 
-    # existing Sales Executive role gets view/create (idempotent)
     conn = op.get_bind()
+    # system Purchase Manager loses payments.view (custom roles untouched)
+    conn.execute(
+        sa.text(
+            "DELETE FROM role_permissions WHERE role_id IN "
+            "(SELECT id FROM roles WHERE name = :n AND is_system) AND permission_id IN "
+            "(SELECT id FROM permissions WHERE code IN :codes)"
+        ).bindparams(sa.bindparam("codes", expanding=True)),
+        {"n": REVOKE_ROLE, "codes": list(REVOKE_CODES)},
+    )
+    # existing Sales Executive role gets view/create (idempotent)
     role_id = conn.execute(
         sa.text("SELECT id FROM roles WHERE name = :n AND is_system"), {"n": ROLE}
     ).scalar()
@@ -243,6 +258,30 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     conn = op.get_bind()
+    # give the system Purchase Manager its payments.view back
+    pm_id = conn.execute(
+        sa.text("SELECT id FROM roles WHERE name = :n AND is_system"),
+        {"n": REVOKE_ROLE},
+    ).scalar()
+    if pm_id is not None:
+        for code in REVOKE_CODES:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO permissions (id, code) "
+                    "SELECT gen_random_uuid(), CAST(:c AS varchar) "
+                    "WHERE NOT EXISTS "
+                    "(SELECT 1 FROM permissions WHERE code = CAST(:c AS varchar))"
+                ),
+                {"c": code},
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO role_permissions (role_id, permission_id) "
+                    "SELECT :r, id FROM permissions WHERE code = :c "
+                    "ON CONFLICT DO NOTHING"
+                ),
+                {"r": pm_id, "c": code},
+            )
     conn.execute(
         sa.text(
             "DELETE FROM role_permissions WHERE role_id = "

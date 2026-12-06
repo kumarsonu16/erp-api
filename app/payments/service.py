@@ -354,8 +354,9 @@ def _use_credit(
 
 def apply_credit_to_invoice(
     db: Session, actor: User | None, invoice_id: uuid.UUID, amount: Decimal | None
-) -> dict[str, Decimal]:
-    """Credit pays an issued invoice, up to its due (default: all it can)."""
+) -> dict[str, Decimal | None]:
+    """Credit pays an issued invoice, up to its due (default: all it can).
+    Returns applied, credit_left and the invoice's new due."""
     _, invoices = lock_docs(db, _orders_of(db, [invoice_id]), [invoice_id])
     inv = invoices.get(invoice_id)
     if inv is None:
@@ -365,7 +366,7 @@ def apply_credit_to_invoice(
     due = alloc.invoice_due(db, inv)
     if due <= 0:
         raise PaymentError("Invoice is already paid", 422)
-    return _use_credit(
+    got = _use_credit(
         db,
         actor,
         inv.customer_id,
@@ -375,13 +376,15 @@ def apply_credit_to_invoice(
         to_target="invoice",
         invoice_id=inv.id,
     )
+    return {**got, "due": alloc.invoice_due(db, inv), "advance": None}
 
 
 def apply_credit_to_order(
     db: Session, actor: User | None, order_id: uuid.UUID, amount: Decimal | None
-) -> dict[str, Decimal]:
+) -> dict[str, Decimal | None]:
     """Credit becomes advance on an open order, up to `order_open_for_advance`
-    (default: all it can)."""
+    (default: all it can). Returns applied, credit_left and the order's new
+    advance."""
     orders, _ = lock_docs(db, [order_id], [])
     o = orders.get(order_id)
     if o is None:
@@ -391,7 +394,7 @@ def apply_credit_to_order(
     room = alloc.order_open_for_advance(db, o)
     if room <= 0:
         raise PaymentError("Nothing left on this order to pay in advance", 422)
-    return _use_credit(
+    got = _use_credit(
         db,
         actor,
         o.customer_id,
@@ -401,6 +404,7 @@ def apply_credit_to_order(
         to_target="order",
         order_id=o.id,
     )
+    return {**got, "due": None, "advance": alloc.order_advance(db, o.id)}
 
 
 def _active_receipt(p: CustomerPayment) -> None:
@@ -595,6 +599,7 @@ def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPa
         raise PaymentError(
             f"More than the customer's credit of ₹{credit}", 422, ["body", "amount"]
         )
+    cheque = data.mode == "cheque"
     r = CustomerPayment(
         number=next_number(db, "customer_refund", data.payment_date),
         kind="refund",
@@ -602,6 +607,8 @@ def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPa
         payment_date=data.payment_date,
         mode=data.mode,
         reference=data.reference,
+        cheque_date=data.cheque_date if cheque else None,
+        bank_name=data.bank_name if cheque else None,
         amount=data.amount,
         notes=data.notes,
         status="active",
@@ -657,19 +664,61 @@ def cancel_refund(
     locked = alloc.lock_payments(db, [r.id, *(pid for pid, _ in sources)])
     if r.status != "active":
         raise PaymentError(f"Refund is {r.status}", 409)
-    for pid, amount in sorted(sources):
+    # validate every source before the first add: nothing moves on a refusal
+    for pid, _ in sources:
         src = locked.get(pid)
         if src is None or src.kind != "receipt" or src.status != "active":
             raise PaymentError(
                 "A payment this refund drew from is no longer an active receipt",
                 409,
             )
-        alloc.add(db, actor, src, amount, "credit", source="refund_cancel")
+    back = sorted(
+        sources,
+        key=lambda s: (
+            locked[s[0]].payment_date,
+            locked[s[0]].created_at,
+            locked[s[0]].number,
+        ),
+    )
+    for pid, amount in back:
+        alloc.add(db, actor, locked[pid], amount, "credit", source="refund_cancel")
     _mark_cancelled(db, actor, r, reason)
     return r
 
 
 # --- customer summary -----------------------------------------------------------
+
+
+HISTORY_LIMIT = 50
+
+
+def _open_orders(db: Session, customer_id: uuid.UUID) -> list[dict[str, Any]]:
+    """The customer's confirmed / partly invoiced orders, oldest first, with
+    what's invoiced, the advance held and the room for more advance."""
+    out = []
+    for o in db.scalars(
+        select(SalesOrder)
+        .where(
+            SalesOrder.customer_id == customer_id,
+            SalesOrder.status.in_(OPEN_ORDER_STATUSES),
+        )
+        .order_by(SalesOrder.order_date, SalesOrder.number)
+    ):
+        invoiced = alloc.issued_total(db, o.id)
+        advance = alloc.order_advance(db, o.id)
+        room = max(ZERO, (o.grand_total - invoiced - advance).quantize(ZERO))
+        out.append(
+            {
+                "id": o.id,
+                "number": o.number,
+                "order_date": o.order_date,
+                "grand_total": o.grand_total,
+                "invoiced_total": invoiced,
+                "advance": advance,
+                "room_for_advance": room,
+            }
+        )
+    return out
 
 
 def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
@@ -705,8 +754,19 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
         select(CustomerPayment)
         .where(CustomerPayment.customer_id == customer_id)
         .order_by(
-            CustomerPayment.payment_date.desc(), CustomerPayment.created_at.desc()
+            CustomerPayment.payment_date.desc(),
+            CustomerPayment.created_at.desc(),
+            CustomerPayment.number.desc(),
         )
+        .limit(HISTORY_LIMIT)
+    )
+    history_total = (
+        db.scalar(
+            select(func.count())
+            .select_from(CustomerPayment)
+            .where(CustomerPayment.customer_id == customer_id)
+        )
+        or 0
     )
     return {
         "outstanding": alloc.customer_outstanding(db, customer_id),
@@ -723,6 +783,8 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
             }
             for iid, number, day, total, p in invoices
         ],
+        "open_orders": _open_orders(db, customer_id),
+        "history_total": history_total,
         "history": [
             {
                 "id": p.id,
@@ -771,6 +833,15 @@ def _numbers(
     return orders, invoices
 
 
+def _user_names(db: Session, ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    want = {i for i in ids if i is not None}
+    if not want:
+        return {}
+    return dict(
+        db.execute(select(User.id, User.full_name).where(User.id.in_(want))).all()
+    )
+
+
 def _refund_links(db: Session, p: CustomerPayment) -> list[dict[str, Any]]:
     """Refund: the receipts it drew from; receipt: the refunds that drew from
     it (any status)."""
@@ -790,7 +861,7 @@ def _refund_links(db: Session, p: CustomerPayment) -> list[dict[str, Any]]:
         )
         .join(RefundSource, theirs == other.id)
         .where(mine == p.id)
-        .order_by(other.payment_date, other.id)
+        .order_by(*alloc.oldest_first(other))
     ).all()
     return [
         {"id": i, "number": n, "payment_date": d, "amount": a, "status": st}
@@ -820,6 +891,9 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
         x for m in moves for x in (m.from_invoice_id, m.to_invoice_id) if x
     }
     onum, inum = _numbers(db, oids, iids)
+    names = _user_names(
+        db, {p.created_by, p.cancelled_by, *(m.created_by for m in moves)}
+    )
     c = db.get(Customer, p.customer_id)
     f = db.get(StoredFile, p.proof_file_id) if p.proof_file_id else None
     return {
@@ -839,6 +913,7 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
         "cancel_reason": p.cancel_reason,
         "cancelled_at": p.cancelled_at,
         "cancelled_by": p.cancelled_by,
+        "cancelled_by_name": names.get(p.cancelled_by) if p.cancelled_by else None,
         "proof": (
             {
                 "id": f.id,
@@ -852,6 +927,7 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
         "proof_missing": is_proof_missing(p),
         "created_at": p.created_at,
         "created_by": p.created_by,
+        "created_by_name": names.get(p.created_by) if p.created_by else None,
         "allocations": [
             {
                 "id": a.id,
@@ -893,6 +969,7 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
                 "source": m.source,
                 "created_at": m.created_at,
                 "created_by": m.created_by,
+                "created_by_name": names.get(m.created_by) if m.created_by else None,
             }
             for m in moves
         ],
@@ -988,10 +1065,22 @@ def list_payments(
 def _applied(
     db: Session, pids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[dict[str, Any]]]:
-    """Each payment's allocations as (target, document number, amount)."""
+    """Each receipt's allocations as (target, document number, amount); each
+    refund's receipts drawn from as ("receipt", receipt number, amount)."""
     out: dict[uuid.UUID, list[dict[str, Any]]] = {}
     if not pids:
         return out
+    src = aliased(CustomerPayment)
+    drawn = db.execute(
+        select(RefundSource.refund_id, src.number, RefundSource.amount)
+        .join(src, src.id == RefundSource.payment_id)
+        .where(RefundSource.refund_id.in_(pids))
+        .order_by(RefundSource.refund_id, *alloc.oldest_first(src))
+    ).all()
+    for rid, number, amount in drawn:
+        out.setdefault(rid, []).append(
+            {"target": "receipt", "number": number, "amount": amount}
+        )
     o, i = aliased(SalesOrder), aliased(SalesInvoice)
     rows = db.execute(
         select(PaymentAllocation, o.number, i.number)
@@ -1009,7 +1098,7 @@ def _applied(
 
 def payments_summary(db: Session) -> dict[str, Decimal]:
     """Dashboard figures: Σ due over issued invoices, unapplied credit, and
-    active receipts dated this month."""
+    active receipts / refunds dated this month."""
     paid = (
         select(
             PaymentAllocation.sales_invoice_id.label("iid"),
@@ -1039,8 +1128,17 @@ def payments_summary(db: Session) -> dict[str, Decimal]:
             CustomerPayment.payment_date <= today_ist(),
         )
     )
+    refunds = db.scalar(
+        select(func.sum(CustomerPayment.amount)).where(
+            CustomerPayment.kind == "refund",
+            CustomerPayment.status == "active",
+            CustomerPayment.payment_date >= first,
+            CustomerPayment.payment_date <= today_ist(),
+        )
+    )
     return {
         "outstanding_receivables": Decimal(outstanding or 0).quantize(ZERO),
         "credit_total": Decimal(credit or 0).quantize(ZERO),
         "receipts_this_month": Decimal(month or 0).quantize(ZERO),
+        "refunds_this_month": Decimal(refunds or 0).quantize(ZERO),
     }

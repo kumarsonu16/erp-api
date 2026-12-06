@@ -254,9 +254,21 @@ class SalesOrderOut(SalesOrderPreview):
     close_reason: str | None
     invoices: list[OrderInvoiceRef]
     invoiced_total: Decimal  # sum of issued invoices
-    advance: Decimal = Field(description="Money held on the order as advance")
-    received: Decimal = Field(description="Advance + money on this order's invoices")
-    payments: list[DocPayment]
+    # payment figures: all null when the caller lacks payments.view
+    advance: Decimal | None = Field(description="Money held on the order as advance")
+    received: Decimal | None = Field(
+        description="Advance + money on this order's invoices"
+    )
+    payments: list[DocPayment] | None
+    room_for_advance: Decimal | None = Field(
+        description="Grand total - issued invoices - advance (≥ 0); 0 unless open"
+    )
+    unpaid_invoices_due: Decimal | None = Field(
+        description="Σ due of this order's issued invoices"
+    )
+    customer_credit: Decimal | None = Field(
+        description="The customer's unapplied credit (for Use credit as advance)"
+    )
     open_draft_invoice_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

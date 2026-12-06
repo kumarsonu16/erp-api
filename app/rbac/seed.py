@@ -38,7 +38,6 @@ DEFAULT_ROLES: dict[str, list[str]] = {
         "hsn.view",
         *_c("inventory", "view", "create", "edit"),
         *_c("shipping", "view", "edit"),
-        "payments.view",
     ],
     "Inventory Manager": [
         *_c("products", "view", "edit"),

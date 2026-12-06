@@ -42,7 +42,7 @@ from tests.test_payments_hooks import (
 )
 from tests.test_quotations import seeded  # noqa: F401
 from tests.test_rbac import _hdr, _make
-from tests.test_sales_orders import _act
+from tests.test_sales_orders import _act, _role_with
 
 D = Decimal
 RFND = "/api/crm/customer-refunds"
@@ -160,7 +160,12 @@ def test_apply_credit_to_invoice_oldest_credit_first(client, db, ctx):
     inv = issue_ok(client, ctx, e, "2")  # 2,000, nothing paid
     r = apply_inv(client, ctx, inv["id"])  # default: min(credit 2,500, due 2,000)
     assert r.status_code == 200, r.text
-    assert r.json() == {"applied": "2000.00", "credit_left": "500.00"}
+    assert r.json() == {
+        "applied": "2000.00",
+        "credit_left": "500.00",
+        "due": "0.00",
+        "advance": None,
+    }
     assert rows(db, older["id"]) == {I(inv): D(1500)}
     assert rows(db, newer["id"]) == {I(inv): D(500), CREDIT: D(500)}
     m = moves(db, older["id"], "apply_credit")
@@ -180,7 +185,12 @@ def test_apply_credit_to_order_as_advance(client, db, ctx):
     p = pay(client, ctx, c, "4000", [("order", e.o["id"], "1000")])  # credit 3,000
     r = apply_order(client, ctx, e.o["id"], "500")
     assert r.status_code == 200, r.text
-    assert r.json() == {"applied": "500.00", "credit_left": "2500.00"}
+    assert r.json() == {
+        "applied": "500.00",
+        "credit_left": "2500.00",
+        "due": None,
+        "advance": "1500.00",
+    }
     assert rows(db, p["id"]) == {O(e): D(1500), CREDIT: D(2500)}
     # default: min(credit 2,500, room 3,500)
     assert apply_order(client, ctx, e.o["id"]).json()["applied"] == "2500.00"
@@ -189,7 +199,12 @@ def test_apply_credit_to_order_as_advance(client, db, ctx):
     # room capped: 1,000 left on the order, more credit than that
     pay(client, ctx, c, "3000")
     r = apply_order(client, ctx, e.o["id"])
-    assert r.json() == {"applied": "1000.00", "credit_left": "2000.00"}
+    assert r.json() == {
+        "applied": "1000.00",
+        "credit_left": "2000.00",
+        "due": None,
+        "advance": "5000.00",
+    }
     assert get_order(client, ctx, e.o["id"])["advance"] == "5000.00"
     assert {m.source for m in moves(db, p["id"]) if m.from_target} == {"apply_credit"}
     assert_invariant(db)
@@ -521,7 +536,8 @@ def test_permissions_create_vs_delete(client, db, ctx):
     e = opened(client, db, ctx, c)
     inv = issue_ok(client, ctx, e, "1")
     p = pay(client, ctx, c, "5000")
-    _make(db, "pm2@x.com", ["Purchase Manager"])  # payments.view only
+    _role_with(db, "Payments viewer C", "payments.view")
+    _make(db, "pm2@x.com", ["Payments viewer C"])  # payments.view only
     _make(db, "se2@x.com", ["Sales Executive"])  # view + create
     _make(db, "emp2@x.com", ["Employee"])  # nothing
     view, se, none = (

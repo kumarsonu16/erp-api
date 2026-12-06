@@ -83,12 +83,14 @@ def on_order_edited(db: Session, actor: User | None, order: SalesOrder) -> Decim
     """An edit left the advance above what's left to invoice (grand total -
     Σ issued invoice totals): the excess becomes credit (`order_edit`), taken
     from the newest payment first so the oldest advance stays on the order.
-    Returns the amount moved. The caller holds the order row, so the advance
-    can't change between the check and the lock."""
+    Returns the amount actually moved (never more than the locked rows
+    held). The caller holds the order row, so the advance can't change
+    between the check and the lock."""
     left = order.grand_total - alloc.issued_total(db, order.id)
     over = (alloc.order_advance(db, order.id) - left).quantize(ZERO)
     if over <= 0:
         return ZERO
     rows = alloc.lock_for(db, order_ids=(order.id,)).on_order(order.id)
-    alloc.spill(db, actor, rows[::-1], over, "credit", source="order_edit")
-    return over
+    moved = min(over, sum((r.amount for r in rows), ZERO))
+    alloc.spill(db, actor, rows[::-1], moved, "credit", source="order_edit")
+    return moved
