@@ -18,6 +18,7 @@ AllocSource = Literal[
     "apply_credit",
     "reallocate",
 ]
+InvoicePaymentStatus = Literal["unpaid", "partly_paid", "paid"]
 Money = Annotated[
     Decimal,
     Field(gt=0, max_digits=14, decimal_places=2),
@@ -148,3 +149,14 @@ class PaymentRow(BaseModel):
 class PaymentPage(BaseModel):
     items: list[PaymentRow]
     total: int
+
+
+class DocPayment(BaseModel):
+    """Money from one payment on an invoice (or, on an order, on the order
+    and its invoices)."""
+
+    id: uuid.UUID
+    number: str
+    payment_date: date
+    mode: PaymentMode
+    amount: Decimal

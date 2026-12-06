@@ -5,6 +5,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.payments.schemas import DocPayment
+
 QuotationStatus = Literal[
     "draft", "sent", "accepted", "rejected", "converted", "cancelled"
 ]
@@ -252,6 +254,9 @@ class SalesOrderOut(SalesOrderPreview):
     close_reason: str | None
     invoices: list[OrderInvoiceRef]
     invoiced_total: Decimal  # sum of issued invoices
+    advance: Decimal = Field(description="Money held on the order as advance")
+    received: Decimal = Field(description="Advance + money on this order's invoices")
+    payments: list[DocPayment]
     open_draft_invoice_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

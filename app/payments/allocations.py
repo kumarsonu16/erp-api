@@ -5,19 +5,24 @@ audit entry. Figures are computed from live allocation rows, never stored.
 
 Lock order, everywhere: order rows -> invoice rows -> customer_payments rows
 (by id) -> payment_allocations rows. Every writer of a payment's allocation
-rows first locks that payment (`lock_payments`, or `lock_rows` /
-`credit_rows`, which do it for you), so writers of one payment serialise on
-its row and allocation-row locks can't deadlock. `add` and `move` raise
-ValueError unless the payment is locked in the current transaction.
+rows first locks that payment, so writers of one payment serialise on its
+row and allocation-row locks can't deadlock. Lock with ONE `lock_for` call
+per transaction step (it collects every payment needed and locks them in a
+single id-ordered statement): never call `lock_payments` / `lock_for` twice
+in one transaction for payments of overlapping customers. `add` and `move`
+raise ValueError unless the payment is locked in the current transaction
+(including an enclosing one).
 Functions flush; routers commit."""
 
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
+from weakref import WeakKeyDictionary
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, SessionTransaction, object_session
 
 from app.audit.service import record
 from app.auth.models import User
@@ -87,15 +92,16 @@ def order_advance(db: Session, order_id: uuid.UUID) -> Decimal:
 
 def order_received(db: Session, order: SalesOrder) -> Decimal:
     """Advance on the order + money on any of its invoices."""
+    return _sum(db, _received_cond(order))
+
+
+def _received_cond(order: SalesOrder) -> Any:
     on_invoices = select(SalesInvoice.id).where(SalesInvoice.sales_order_id == order.id)
-    return _sum(
-        db,
-        or_(
-            (PaymentAllocation.target == "order")
-            & (PaymentAllocation.sales_order_id == order.id),
-            (PaymentAllocation.target == "invoice")
-            & PaymentAllocation.sales_invoice_id.in_(on_invoices),
-        ),
+    return or_(
+        (PaymentAllocation.target == "order")
+        & (PaymentAllocation.sales_order_id == order.id),
+        (PaymentAllocation.target == "invoice")
+        & PaymentAllocation.sales_invoice_id.in_(on_invoices),
     )
 
 
@@ -103,14 +109,59 @@ def order_open_for_advance(db: Session, order: SalesOrder) -> Decimal:
     """Room for more advance: grand total - Σ grand totals of its issued
     invoices (those are paid as invoice targets) - current advance; never
     below 0."""
-    invoiced = db.scalar(
+    room = order.grand_total - issued_total(db, order.id) - order_advance(db, order.id)
+    return max(ZERO, Decimal(room).quantize(ZERO))
+
+
+def issued_total(db: Session, order_id: uuid.UUID) -> Decimal:
+    """Σ grand totals of the order's issued invoices."""
+    total = db.scalar(
         select(func.sum(SalesInvoice.grand_total)).where(
-            SalesInvoice.sales_order_id == order.id,
+            SalesInvoice.sales_order_id == order_id,
             SalesInvoice.status == "issued",
         )
-    ) or Decimal(0)
-    room = order.grand_total - invoiced - order_advance(db, order.id)
-    return max(ZERO, Decimal(room).quantize(ZERO))
+    )
+    return Decimal(total or 0).quantize(ZERO)
+
+
+def _payments_on(db: Session, *conds) -> list[dict[str, Any]]:
+    """Money from each payment on the matching allocation rows, oldest
+    payment first: {id, number, payment_date, mode, amount}."""
+    P = CustomerPayment
+    rows = db.execute(
+        select(
+            P.id, P.number, P.payment_date, P.mode, func.sum(PaymentAllocation.amount)
+        )
+        .join(PaymentAllocation, PaymentAllocation.payment_id == P.id)
+        .where(*conds)
+        .group_by(P.id, P.number, P.payment_date, P.mode)
+        .order_by(P.payment_date, P.number)
+    ).all()
+    return [
+        {
+            "id": pid,
+            "number": number,
+            "payment_date": day,
+            "mode": mode,
+            "amount": Decimal(amount).quantize(ZERO),
+        }
+        for pid, number, day, mode, amount in rows
+    ]
+
+
+def invoice_payments(db: Session, invoice_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Payments with money on the invoice."""
+    return _payments_on(
+        db,
+        PaymentAllocation.target == "invoice",
+        PaymentAllocation.sales_invoice_id == invoice_id,
+    )
+
+
+def order_payments(db: Session, order: SalesOrder) -> list[dict[str, Any]]:
+    """Payments counted in `order_received`: advance on the order plus money
+    on any of its invoices."""
+    return _payments_on(db, _received_cond(order))
 
 
 def customer_credit(db: Session, customer_id: uuid.UUID) -> Decimal:
@@ -152,34 +203,54 @@ def customer_outstanding(db: Session, customer_id: uuid.UUID) -> Decimal:
 _LOCKS = "payment_locks"
 
 
+def _txn(db: Session) -> SessionTransaction | None:
+    return db.get_nested_transaction() or db.get_transaction()
+
+
+def _held(db: Session) -> "WeakKeyDictionary[SessionTransaction, set[uuid.UUID]]":
+    held = db.info.get(_LOCKS)
+    if held is None:
+        held = db.info[_LOCKS] = WeakKeyDictionary()
+    return held
+
+
 def locked_payment_ids(db: Session) -> set[uuid.UUID]:
-    """Payments locked FOR UPDATE in the session's current transaction."""
-    txn = db.get_transaction()
-    held = db.info.get(_LOCKS)
-    if txn is None or held is None or held[0] is not txn:
-        return set()
-    return held[1]
+    """Payments locked FOR UPDATE in the session's current transaction: the
+    innermost (savepoint) transaction and every enclosing one. A lock taken
+    inside a savepoint counts only while that savepoint is open (PostgreSQL
+    drops it if the savepoint rolls back)."""
+    held = _held(db)
+    out: set[uuid.UUID] = set()
+    txn = _txn(db)
+    while txn is not None:
+        out |= held.get(txn, set())
+        txn = txn.parent
+    return out
 
 
-def _mark_locked(db: Session, ids: list[uuid.UUID]) -> None:
-    txn = db.get_transaction()
-    held = db.info.get(_LOCKS)
-    if held is None or held[0] is not txn:
-        held = (txn, set())
-        db.info[_LOCKS] = held
-    held[1].update(ids)
+def mark_locked(db: Session, ids: Iterable[uuid.UUID]) -> None:
+    """Record payments the caller has just locked FOR UPDATE."""
+    txn = _txn(db)
+    if txn is None:
+        return
+    _held(db).setdefault(txn, set()).update(ids)
 
 
 def _require_locked(db: Session, payment_id: uuid.UUID) -> None:
     if payment_id not in locked_payment_ids(db):
-        raise ValueError(f"payment {payment_id} must be locked (lock_payments) first")
+        raise ValueError(f"payment {payment_id} must be locked (lock_for) first")
 
 
 def lock_payments(
     db: Session, payment_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, CustomerPayment]:
     """customer_payments rows FOR UPDATE in id order, fresh values. Take them
-    after any order / invoice locks and before any allocation-row lock."""
+    after any order / invoice locks and before any allocation-row lock.
+
+    Never call this (or `lock_for`) twice in one transaction for payments of
+    overlapping customers: two transactions each holding their first set and
+    waiting on the other's second can deadlock. Collect every id first and
+    lock once (`lock_for` does this)."""
     ids = sorted(set(payment_ids))
     if not ids:
         return {}
@@ -192,16 +263,100 @@ def lock_payments(
             .execution_options(populate_existing=True)
         )
     )
-    _mark_locked(db, [p.id for p in rows])
+    mark_locked(db, [p.id for p in rows])
     return {p.id: p for p in rows}
 
 
-def _customer_payment_ids(db: Session, customer_id: uuid.UUID) -> list[uuid.UUID]:
-    return list(
+@dataclass
+class LockedRows:
+    """Allocation rows locked by `lock_for`, each list oldest payment first
+    ((payment_date, payment id), then row age), and their locked payments."""
+
+    order: list[PaymentAllocation] = field(default_factory=list)
+    invoice: list[PaymentAllocation] = field(default_factory=list)
+    credit: list[PaymentAllocation] = field(default_factory=list)
+    payments: dict[uuid.UUID, CustomerPayment] = field(default_factory=dict)
+
+    def on_order(self, order_id: uuid.UUID) -> list[PaymentAllocation]:
+        return [r for r in self.order if r.sales_order_id == order_id]
+
+    def on_invoice(self, invoice_id: uuid.UUID) -> list[PaymentAllocation]:
+        return [r for r in self.invoice if r.sales_invoice_id == invoice_id]
+
+
+def lock_for(
+    db: Session,
+    *,
+    order_ids: Iterable[uuid.UUID] = (),
+    invoice_ids: Iterable[uuid.UUID] = (),
+    credit_of: uuid.UUID | None = None,
+) -> LockedRows:
+    """One locking step for a money move. Collects every payment that has an
+    allocation on the given orders / invoices, plus all of `credit_of`'s
+    payments, locks them in ONE `lock_payments` call (by id), then locks the
+    allocation rows on those orders / invoices / that customer's credit FOR
+    UPDATE (by id). Fresh values.
+
+    Callers lock the order / invoice rows first (lock order), so no row can
+    appear on them from an unlocked payment meanwhile; for credit, every
+    payment of the customer is locked. Call it once per transaction step —
+    see `lock_payments` on calling twice."""
+    oids, iids = sorted(set(order_ids)), sorted(set(invoice_ids))
+    conds = []
+    if oids:
+        conds.append(
+            (PaymentAllocation.target == "order")
+            & PaymentAllocation.sales_order_id.in_(oids)
+        )
+    if iids:
+        conds.append(
+            (PaymentAllocation.target == "invoice")
+            & PaymentAllocation.sales_invoice_id.in_(iids)
+        )
+    pids: set[uuid.UUID] = set()
+    if credit_of is not None:
+        conds.append(
+            (PaymentAllocation.target == "credit")
+            & PaymentAllocation.payment_id.in_(
+                select(CustomerPayment.id).where(
+                    CustomerPayment.customer_id == credit_of
+                )
+            )
+        )
+        pids.update(
+            db.scalars(
+                select(CustomerPayment.id).where(
+                    CustomerPayment.customer_id == credit_of
+                )
+            )
+        )
+    if not conds:
+        return LockedRows()
+    pids.update(
+        db.scalars(select(PaymentAllocation.payment_id).where(or_(*conds)).distinct())
+    )
+    payments = lock_payments(db, sorted(pids))
+    rows = list(
         db.scalars(
-            select(CustomerPayment.id).where(CustomerPayment.customer_id == customer_id)
+            select(PaymentAllocation)
+            .where(or_(*conds))
+            .order_by(PaymentAllocation.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     )
+    rows.sort(
+        key=lambda r: (
+            payments[r.payment_id].payment_date,
+            r.payment_id,
+            r.created_at,
+            r.id,
+        )
+    )
+    out = LockedRows(payments=payments)
+    for r in rows:
+        getattr(out, r.target).append(r)
+    return out
 
 
 def lock_rows(
@@ -211,73 +366,21 @@ def lock_rows(
     invoice_id: uuid.UUID | None = None,
     customer_credit_of: uuid.UUID | None = None,
 ) -> list[PaymentAllocation]:
-    """Allocation rows on the given order / invoice / customer's credit. Locks
-    their payments first (by id), then the rows FOR UPDATE in id order. Fresh
-    values. Callers lock the order / invoice row first, so no row can appear
-    on them from an unlocked payment meanwhile; for credit, all the customer's
-    payments are locked."""
-    conds = []
-    pids: set[uuid.UUID] = set()
-    if order_id is not None:
-        conds.append(
-            (PaymentAllocation.target == "order")
-            & (PaymentAllocation.sales_order_id == order_id)
-        )
-    if invoice_id is not None:
-        conds.append(
-            (PaymentAllocation.target == "invoice")
-            & (PaymentAllocation.sales_invoice_id == invoice_id)
-        )
-    if customer_credit_of is not None:
-        conds.append(
-            (PaymentAllocation.target == "credit")
-            & PaymentAllocation.payment_id.in_(
-                select(CustomerPayment.id).where(
-                    CustomerPayment.customer_id == customer_credit_of
-                )
-            )
-        )
-        pids.update(_customer_payment_ids(db, customer_credit_of))
-    if not conds:
-        return []
-    pids.update(
-        db.scalars(select(PaymentAllocation.payment_id).where(or_(*conds)).distinct())
+    """`lock_for` for one order / invoice / customer's credit; the rows in id
+    order."""
+    got = lock_for(
+        db,
+        order_ids=() if order_id is None else (order_id,),
+        invoice_ids=() if invoice_id is None else (invoice_id,),
+        credit_of=customer_credit_of,
     )
-    lock_payments(db, pids)
-    return list(
-        db.scalars(
-            select(PaymentAllocation)
-            .where(or_(*conds))
-            .order_by(PaymentAllocation.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    )
+    return sorted([*got.order, *got.invoice, *got.credit], key=lambda r: r.id)
 
 
 def credit_rows(db: Session, customer_id: uuid.UUID) -> list[PaymentAllocation]:
     """The customer's credit rows, oldest payment first ((payment_date,
-    payment id), then row age). Locks all the customer's payments (by id),
-    then the rows. One query; nothing lazy-loads per row."""
-    lock_payments(db, _customer_payment_ids(db, customer_id))
-    return list(
-        db.scalars(
-            select(PaymentAllocation)
-            .join(CustomerPayment, CustomerPayment.id == PaymentAllocation.payment_id)
-            .where(
-                CustomerPayment.customer_id == customer_id,
-                PaymentAllocation.target == "credit",
-            )
-            .order_by(
-                CustomerPayment.payment_date,
-                CustomerPayment.id,
-                PaymentAllocation.created_at,
-                PaymentAllocation.id,
-            )
-            .with_for_update(of=PaymentAllocation)
-            .execution_options(populate_existing=True)
-        )
-    )
+    payment id), then row age); all the customer's payments locked."""
+    return lock_for(db, credit_of=customer_id).credit
 
 
 # --- moves ----------------------------------------------------------------------

@@ -155,6 +155,8 @@ def upgrade() -> None:
     op.create_table(
         "payment_allocation_moves",
         sa.Column("id", uid, primary_key=True),
+        # insertion order: history is listed by it
+        sa.Column("seq", sa.BigInteger, sa.Identity(), nullable=False),
         sa.Column(
             "payment_id",
             uid,

@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.payments.schemas import DocPayment, InvoicePaymentStatus
 from app.sales.schemas import DocWarning, QuotationLineOut
 
 InvoiceStatus = Literal["draft", "issued", "cancelled"]
@@ -131,6 +132,12 @@ class InvoicePreview(BaseModel):
 
 class InvoiceOut(InvoicePreview):
     id: uuid.UUID
+    paid: Decimal = Field(description="Σ money applied to this invoice")
+    due: Decimal = Field(description="grand total - paid; 0 unless issued")
+    payment_status: InvoicePaymentStatus | None = Field(
+        description="Null unless issued"
+    )
+    payments: list[DocPayment]
     number: str | None
     status: InvoiceStatus
     irn: str | None
@@ -158,6 +165,8 @@ class InvoiceRow(BaseModel):
     sales_order_id: uuid.UUID
     order_number: str
     grand_total: Decimal
+    due: Decimal  # 0 unless issued
+    payment_status: InvoicePaymentStatus | None  # null unless issued
 
 
 class InvoicePage(BaseModel):

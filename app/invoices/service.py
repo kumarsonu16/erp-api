@@ -32,6 +32,9 @@ from app.invoices.models import SalesInvoice, SalesInvoiceLine, SalesInvoiceLine
 from app.invoices.schemas import InvoiceIn, InvoiceReferencesIn
 from app.masters.models import HsnCode
 from app.numbering.service import next_number
+from app.payments import allocations as palloc
+from app.payments import hooks
+from app.payments.models import PaymentAllocation
 from app.sales import orders as osvc
 from app.sales import quotations as qsvc
 from app.sales import tax
@@ -535,8 +538,10 @@ def issue(
     db: Session, actor: User | None, inv: SalesInvoice, invoice_date: date | None
 ) -> SalesInvoice:
     """Issue a draft. Caller holds the order row, then the invoice row (FOR
-    UPDATE); balances and serial units are locked here, in that order. Line
-    values are re-read from the order lines and totals recomputed."""
+    UPDATE); balances and serial units are locked here, in that order, then
+    the payments / allocation rows the order's advance sits on (hooks). Line
+    values are re-read from the order lines and totals recomputed. The order's
+    advance pays the invoice, oldest payment first."""
     _require_draft(inv, "issued")
     o = osvc.get_order(db, inv.sales_order_id)
     _require_open(o)
@@ -633,6 +638,8 @@ def issue(
     inv.updated_by = actor.id if actor else None
     osvc.recompute_status(o, list(olines.values()))
     db.flush()
+    # order advance -> this invoice; leftovers -> credit if now invoiced
+    hooks.on_invoice_issued(db, actor, inv)
     _audit(db, actor, inv, "issued", before=before, after=_audit_state(inv, lines))
     return inv
 
@@ -643,7 +650,8 @@ def cancel(
     """Cancel an issued invoice (number kept). Same lock order as issue:
     stock back at each line's unit cost, serials back in stock, invoiced qty
     returned to the order and re-reserved as far as available; a closed order
-    reopens."""
+    reopens. Money on the invoice goes back to the order as advance, or to
+    customer credit if the order was closed."""
     if inv.status == "draft":
         raise InvoiceError("Invoice is draft; delete it instead", 409)
     if inv.status != "issued":
@@ -711,6 +719,8 @@ def cancel(
     inv.cancel_reason = reason
     inv.updated_by = actor.id if actor else None
     db.flush()
+    # its money -> back to the order as advance (credit if it was closed)
+    hooks.on_invoice_cancelled(db, actor, inv, o, order_was=was)
     _audit(
         db,
         actor,
@@ -866,8 +876,13 @@ def invoice_view(db: Session, inv: SalesInvoice) -> dict[str, Any]:
     o = osvc.get_order(db, inv.sales_order_id)
     lines = get_lines(db, inv.id)
     by_line = serials_by_line(db, [ln.id for ln in lines])
+    paid = palloc.invoice_paid(db, inv.id)
     return {
         **_view(db, inv, o, lines, {id(ln): by_line.get(ln.id, []) for ln in lines}),
+        "paid": paid,
+        "due": palloc.invoice_due(db, inv),
+        "payment_status": palloc.payment_status(inv, paid),
+        "payments": palloc.invoice_payments(db, inv.id),
         "id": inv.id,
         "number": inv.number,
         "status": inv.status,
@@ -912,6 +927,7 @@ def list_invoices(
     db: Session,
     *,
     status: str | None,
+    payment_status: palloc.PaymentStatus | None = None,
     customer_id: uuid.UUID | None,
     date_from: date | None,
     date_to: date | None,
@@ -921,11 +937,30 @@ def list_invoices(
 ) -> tuple[list[dict[str, Any]], int]:
     """Date filters compare `invoice_date`, so drafts saved without a date
     drop out when either bound is set; descending date order puts them first
-    (NULLS FIRST)."""
+    (NULLS FIRST). `payment_status` keeps issued invoices only."""
     name = SalesInvoice.customer_snapshot["name"].astext
+    paid_sq = (
+        select(
+            PaymentAllocation.sales_invoice_id.label("iid"),
+            func.sum(PaymentAllocation.amount).label("paid"),
+        )
+        .where(PaymentAllocation.target == "invoice")
+        .group_by(PaymentAllocation.sales_invoice_id)
+        .subquery()
+    )
+    paid = func.coalesce(paid_sq.c.paid, 0)
     conds: list[Any] = []
     if status is not None:
         conds.append(SalesInvoice.status == status)
+    if payment_status is not None:
+        conds.append(SalesInvoice.status == "issued")
+        conds.append(
+            {
+                "unpaid": paid <= 0,
+                "partly_paid": (paid > 0) & (paid < SalesInvoice.grand_total),
+                "paid": paid >= SalesInvoice.grand_total,
+            }[payment_status]
+        )
     if customer_id is not None:
         conds.append(SalesInvoice.customer_id == customer_id)
     if date_from is not None:
@@ -942,14 +977,17 @@ def list_invoices(
                 SalesOrder.number.ilike(pat, escape="\\"),
             )
         )
-    base = select(SalesInvoice, SalesOrder.number).join(
-        SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id
+    base = (
+        select(SalesInvoice, SalesOrder.number, paid)
+        .join(SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id)
+        .outerjoin(paid_sq, paid_sq.c.iid == SalesInvoice.id)
     )
     total = (
         db.scalar(
             select(func.count())
             .select_from(SalesInvoice)
             .join(SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id)
+            .outerjoin(paid_sq, paid_sq.c.iid == SalesInvoice.id)
             .where(*conds)
         )
         or 0
@@ -975,6 +1013,10 @@ def list_invoices(
             "sales_order_id": r.sales_order_id,
             "order_number": onum,
             "grand_total": r.grand_total,
+            "due": (r.grand_total - Decimal(p)).quantize(palloc.ZERO)
+            if r.status == "issued"
+            else palloc.ZERO,
+            "payment_status": palloc.payment_status(r, Decimal(p)),
         }
-        for r, onum in rows
+        for r, onum, p in rows
     ], total

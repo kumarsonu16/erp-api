@@ -20,6 +20,7 @@ from app.invoices.schemas import (
     InvoiceReferencesIn,
     InvoiceStatus,
 )
+from app.payments.schemas import InvoicePaymentStatus
 from app.rbac.deps import require
 from app.sales import orders as osvc
 from app.sales.http import KNOWN_ERRORS, http_error
@@ -69,6 +70,7 @@ def get_invoices(
     _: Annotated[User, Depends(require("invoices.view"))],
     db: Db,
     status: InvoiceStatus | None = None,
+    payment_status: InvoicePaymentStatus | None = None,
     customer_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     date_from: date | None = None,
@@ -78,10 +80,11 @@ def get_invoices(
 ) -> InvoicePage:
     """`q` matches invoice number, customer name and order number. Newest
     first; undated drafts sort on top and are left out once `date_from` or
-    `date_to` is set."""
+    `date_to` is set. `payment_status` keeps issued invoices only."""
     items, total = svc.list_invoices(
         db,
         status=status,
+        payment_status=payment_status,
         customer_id=customer_id,
         date_from=date_from,
         date_to=date_to,

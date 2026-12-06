@@ -20,6 +20,8 @@ from app.company.service import require_profile_ready
 from app.inventory.models import Product, StockBalance
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.numbering.service import next_number
+from app.payments import allocations as palloc
+from app.payments import hooks
 from app.sales import quotations as qsvc
 from app.sales.models import (
     OPEN_ORDER_STATUSES,
@@ -286,7 +288,9 @@ def update_order(
     """Draft: anything. Confirmed: lines/qty/price/discount and header notes,
     not the customer. A line cut below its reserved qty releases the excess
     (`edit`); a removed line releases everything (`release`); raising a qty
-    reserves nothing (use Reserve available)."""
+    reserves nothing (use Reserve available). The total can't drop below the
+    advance held plus what's invoiced (409); cut down to fully invoiced, the
+    advance left becomes customer credit."""
     _check_editable(o)
     if open_draft_invoice_id(db, o.id) is not None:
         raise OrderError("Finish or delete the draft invoice first", 409)
@@ -320,6 +324,17 @@ def update_order(
         # e.g. a partly invoiced order cut down to what's invoiced -> invoiced
         recompute_status(o, lines)
         db.flush()
+        if o.status == "invoiced":  # advance left -> credit
+            hooks.on_order_closed_or_done(db, actor, o, "order_close")
+        else:
+            over = hooks.advance_over_cap(db, o)
+            if over > 0:
+                raise OrderError(
+                    f"₹{palloc.order_advance(db, o.id)} is held on this order as "
+                    f"advance; that's ₹{over} more than is left to invoice. "
+                    "Lower the advance first",
+                    409,
+                )
     _audit(db, actor, o, "updated", before=before, after=_audit_state(o, lines))
     return o
 
@@ -368,7 +383,8 @@ def reserve_available(db: Session, actor: User, o: SalesOrder) -> SalesOrder:
 
 
 def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> SalesOrder:
-    """Release all reservations; a reason is required once confirmed."""
+    """Release all reservations; a reason is required once confirmed. Any
+    advance on the order becomes customer credit."""
     if o.status == "cancelled":
         raise OrderError("Order is already cancelled", 409)
     if open_draft_invoice_id(db, o.id) is not None:
@@ -388,6 +404,7 @@ def cancel(db: Session, actor: User, o: SalesOrder, reason: str | None) -> Sales
     o.cancelled_at = now_utc()
     o.cancel_reason = reason
     db.flush()
+    hooks.on_order_closed_or_done(db, actor, o, "order_cancel")  # advance -> credit
     _audit(
         db,
         actor,
@@ -417,7 +434,8 @@ def close_order(
     db: Session, actor: User, o: SalesOrder, reason: str | None
 ) -> SalesOrder:
     """Close remaining: drop the undelivered part of a partly invoiced order.
-    Releases all reservations; quantities and totals are unchanged."""
+    Releases all reservations; quantities and totals are unchanged. Any
+    advance left on the order becomes customer credit."""
     if o.status != "partly_invoiced":
         raise OrderError(
             f"Order is {o.status}; only a partly invoiced order can be closed", 409
@@ -433,6 +451,7 @@ def close_order(
     o.closed_at = now_utc()
     o.close_reason = reason
     db.flush()
+    hooks.on_order_closed_or_done(db, actor, o, "order_close")  # advance -> credit
     _audit(
         db,
         actor,
@@ -587,6 +606,9 @@ def order_view(db: Session, o: SalesOrder) -> dict[str, Any]:
         "invoiced_total": sum(
             (i.grand_total for i in invs if i.status == "issued"), Decimal("0.00")
         ),
+        "advance": palloc.order_advance(db, o.id),
+        "received": palloc.order_received(db, o),
+        "payments": palloc.order_payments(db, o),
         "open_draft_invoice_id": next(
             (i.id for i in invs if i.status == "draft"), None
         ),

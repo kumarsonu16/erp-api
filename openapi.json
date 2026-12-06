@@ -2117,6 +2117,48 @@
         "title": "CustomerUpdate",
         "type": "object"
       },
+      "DocPayment": {
+        "description": "Money from one payment on an invoice (or, on an order, on the order\nand its invoices).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "cash",
+              "upi",
+              "bank_transfer",
+              "cheque"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "payment_date",
+          "mode",
+          "amount"
+        ],
+        "title": "DocPayment",
+        "type": "object"
+      },
       "DocWarning": {
         "properties": {
           "code": {
@@ -5238,6 +5280,11 @@
             ],
             "title": "Customer Snapshot"
           },
+          "due": {
+            "description": "grand total - paid; 0 unless issued",
+            "title": "Due",
+            "type": "string"
+          },
           "eway_bill_date": {
             "anyOf": [
               {
@@ -5374,6 +5421,35 @@
             ],
             "title": "Number"
           },
+          "paid": {
+            "description": "\u03a3 money applied to this invoice",
+            "title": "Paid",
+            "type": "string"
+          },
+          "payment_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unpaid",
+                  "partly_paid",
+                  "paid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null unless issued",
+            "title": "Payment Status"
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/DocPayment"
+            },
+            "title": "Payments",
+            "type": "array"
+          },
           "place_of_supply": {
             "anyOf": [
               {
@@ -5501,6 +5577,10 @@
           "lines",
           "warnings",
           "id",
+          "paid",
+          "due",
+          "payment_status",
+          "payments",
           "number",
           "status",
           "irn",
@@ -5934,6 +6014,10 @@
             "title": "Customer Name",
             "type": "string"
           },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
           "grand_total": {
             "title": "Grand Total",
             "type": "string"
@@ -5970,6 +6054,22 @@
             "title": "Order Number",
             "type": "string"
           },
+          "payment_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unpaid",
+                  "partly_paid",
+                  "paid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Status"
+          },
           "sales_order_id": {
             "format": "uuid",
             "title": "Sales Order Id",
@@ -5994,7 +6094,9 @@
           "customer_name",
           "sales_order_id",
           "order_number",
-          "grand_total"
+          "grand_total",
+          "due",
+          "payment_status"
         ],
         "title": "InvoiceRow",
         "type": "object"
@@ -9403,6 +9505,11 @@
       },
       "SalesOrderOut": {
         "properties": {
+          "advance": {
+            "description": "Money held on the order as advance",
+            "title": "Advance",
+            "type": "string"
+          },
           "cancel_reason": {
             "anyOf": [
               {
@@ -9629,6 +9736,13 @@
             "title": "Order Date",
             "type": "string"
           },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/DocPayment"
+            },
+            "title": "Payments",
+            "type": "array"
+          },
           "place_of_supply": {
             "anyOf": [
               {
@@ -9649,6 +9763,11 @@
                 "type": "null"
               }
             ]
+          },
+          "received": {
+            "description": "Advance + money on this order's invoices",
+            "title": "Received",
+            "type": "string"
           },
           "round_off": {
             "title": "Round Off",
@@ -9732,6 +9851,9 @@
           "close_reason",
           "invoices",
           "invoiced_total",
+          "advance",
+          "received",
+          "payments",
           "open_draft_invoice_id",
           "created_at",
           "updated_at"
@@ -17485,7 +17607,7 @@
     },
     "/api/crm/sales-invoices": {
       "get": {
-        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set.",
+        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set. `payment_status` keeps issued invoices only.",
         "operationId": "get_invoices_api_crm_sales_invoices_get",
         "parameters": [
           {
@@ -17507,6 +17629,27 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payment_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unpaid",
+                    "partly_paid",
+                    "paid"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Payment Status"
             }
           },
           {

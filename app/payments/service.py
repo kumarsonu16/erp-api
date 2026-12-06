@@ -38,6 +38,8 @@ def get_payment(db: Session, pid: uuid.UUID, *, lock: bool = False) -> CustomerP
     p = db.get(CustomerPayment, pid, with_for_update=lock, populate_existing=lock)
     if p is None:
         raise PaymentError("Payment not found", 404)
+    if lock:
+        alloc.mark_locked(db, [p.id])
     return p
 
 
@@ -324,7 +326,7 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
         db.scalars(
             select(PaymentAllocationMove)
             .where(PaymentAllocationMove.payment_id == p.id)
-            .order_by(PaymentAllocationMove.created_at, PaymentAllocationMove.id)
+            .order_by(PaymentAllocationMove.seq)
         )
     )
     oids = {a.sales_order_id for a in allocs if a.sales_order_id} | {

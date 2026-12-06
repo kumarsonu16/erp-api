@@ -3,10 +3,12 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     Numeric,
     String,
@@ -149,6 +151,9 @@ class PaymentAllocationMove(UUIDPk, Base):
         ),
     )
 
+    # insertion order (history is listed by it; created_at is the
+    # transaction's start time, shared by every move in one transaction)
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), nullable=False)
     payment_id: Mapped[uuid.UUID] = _fk(
         "customer_payments.id", index=True, ondelete="CASCADE"
     )
