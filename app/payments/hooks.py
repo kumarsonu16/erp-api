@@ -118,8 +118,16 @@ def on_order_closed_or_done(
     _spill(db, actor, rows, None, "credit", source=source)
 
 
-def advance_over_cap(db: Session, order: SalesOrder) -> Decimal:
-    """How far the order's advance exceeds what's left of it to invoice
-    (grand total - Σ issued invoice totals); 0 when it fits."""
+def on_order_edited(db: Session, actor: User | None, order: SalesOrder) -> Decimal:
+    """An edit left the advance above what's left to invoice (grand total -
+    Σ issued invoice totals): the excess becomes credit (`order_edit`), taken
+    from the newest payment first so the oldest advance stays on the order.
+    Returns the amount moved. The caller holds the order row, so the advance
+    can't change between the check and the lock."""
     left = order.grand_total - alloc.issued_total(db, order.id)
-    return max(ZERO, (alloc.order_advance(db, order.id) - left).quantize(ZERO))
+    over = (alloc.order_advance(db, order.id) - left).quantize(ZERO)
+    if over <= 0:
+        return ZERO
+    rows = alloc.lock_for(db, order_ids=(order.id,)).on_order(order.id)
+    _spill(db, actor, rows[::-1], over, "credit", source="order_edit")
+    return over

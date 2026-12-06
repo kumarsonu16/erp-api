@@ -880,7 +880,7 @@ def invoice_view(db: Session, inv: SalesInvoice) -> dict[str, Any]:
     return {
         **_view(db, inv, o, lines, {id(ln): by_line.get(ln.id, []) for ln in lines}),
         "paid": paid,
-        "due": palloc.invoice_due(db, inv),
+        "due": palloc.invoice_due(db, inv, paid),
         "payment_status": palloc.payment_status(inv, paid),
         "payments": palloc.invoice_payments(db, inv.id),
         "id": inv.id,
@@ -939,16 +939,17 @@ def list_invoices(
     drop out when either bound is set; descending date order puts them first
     (NULLS FIRST). `payment_status` keeps issued invoices only."""
     name = SalesInvoice.customer_snapshot["name"].astext
-    paid_sq = (
-        select(
-            PaymentAllocation.sales_invoice_id.label("iid"),
-            func.sum(PaymentAllocation.amount).label("paid"),
+    # per invoice, via the allocations' invoice index; only the filter puts
+    # it in the count
+    paid = (
+        select(func.coalesce(func.sum(PaymentAllocation.amount), 0))
+        .where(
+            PaymentAllocation.target == "invoice",
+            PaymentAllocation.sales_invoice_id == SalesInvoice.id,
         )
-        .where(PaymentAllocation.target == "invoice")
-        .group_by(PaymentAllocation.sales_invoice_id)
-        .subquery()
+        .correlate(SalesInvoice)
+        .scalar_subquery()
     )
-    paid = func.coalesce(paid_sq.c.paid, 0)
     conds: list[Any] = []
     if status is not None:
         conds.append(SalesInvoice.status == status)
@@ -958,7 +959,8 @@ def list_invoices(
             {
                 "unpaid": paid <= 0,
                 "partly_paid": (paid > 0) & (paid < SalesInvoice.grand_total),
-                "paid": paid >= SalesInvoice.grand_total,
+                # paid > 0: a ₹0 invoice is unpaid, never both
+                "paid": (paid > 0) & (paid >= SalesInvoice.grand_total),
             }[payment_status]
         )
     if customer_id is not None:
@@ -977,17 +979,14 @@ def list_invoices(
                 SalesOrder.number.ilike(pat, escape="\\"),
             )
         )
-    base = (
-        select(SalesInvoice, SalesOrder.number, paid)
-        .join(SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id)
-        .outerjoin(paid_sq, paid_sq.c.iid == SalesInvoice.id)
+    base = select(SalesInvoice, SalesOrder.number, paid).join(
+        SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id
     )
     total = (
         db.scalar(
             select(func.count())
             .select_from(SalesInvoice)
             .join(SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id)
-            .outerjoin(paid_sq, paid_sq.c.iid == SalesInvoice.id)
             .where(*conds)
         )
         or 0
@@ -1013,9 +1012,7 @@ def list_invoices(
             "sales_order_id": r.sales_order_id,
             "order_number": onum,
             "grand_total": r.grand_total,
-            "due": (r.grand_total - Decimal(p)).quantize(palloc.ZERO)
-            if r.status == "issued"
-            else palloc.ZERO,
+            "due": palloc.invoice_due(db, r, Decimal(p)),
             "payment_status": palloc.payment_status(r, Decimal(p)),
         }
         for r, onum, p in rows

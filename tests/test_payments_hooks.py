@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.audit.models import AuditLog
 from app.invoices import service as isvc
 from app.invoices.service import InvoiceError
 from app.payments import allocations as alloc
@@ -304,7 +305,8 @@ def test_cancel_invoice_on_closed_order_goes_to_credit(client, db, ctx):
         "credit",
         D("2000.00"),
     )
-    assert get_order(client, ctx, e.o["id"])["advance"] == "0.00"
+    o = get_order(client, ctx, e.o["id"])
+    assert (o["status"], o["advance"]) == ("confirmed", "0.00")  # reopened
     assert_invariant(db)
 
 
@@ -369,15 +371,58 @@ def test_edit_order_down_to_invoiced_moves_advance_to_credit(client, db, ctx):
     assert_invariant(db)
 
 
-def test_edit_order_below_advance_refused(client, db, ctx):
+def test_edit_order_below_advance_moves_excess_to_credit_newest_first(client, db, ctx):
     c = cust(db)
     e = opened(client, db, ctx, c)
-    p = pay(client, ctx, c, "4000", [("order", e.o["id"], "4000")])
-    r = _edit_qty(client, ctx, e, "3")
-    assert r.status_code == 409, r.text
-    assert "4000" in r.json()["detail"]
-    assert rows(db, p["id"]) == {O(e): D("4000.00")}
+    older = pay(
+        client, ctx, c, "2500", [("order", e.o["id"], "2500")], day="2026-11-20"
+    )
+    newer = pay(client, ctx, c, "2000", [("order", e.o["id"], "2000")])
+    r = _edit_qty(client, ctx, e, "3")  # 3,000 left to invoice, 4,500 held
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["advance"]) == ("confirmed", "3000.00")
+    assert rows(db, older["id"]) == {O(e): D("2500.00")}
+    assert rows(db, newer["id"]) == {O(e): D("500.00"), CREDIT: D("1500.00")}
+    (m,) = moves(db, newer["id"], "order_edit")
+    assert (m.from_target, m.to_target, m.amount) == ("order", "credit", D("1500.00"))
+    assert moves(db, older["id"], "order_edit") == []
+    log = db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.entity_id == uuid.UUID(e.o["id"]),
+            AuditLog.action == "sales_order.updated",
+        )
+        .order_by(AuditLog.created_at.desc())
+    ).first()
+    assert log.after["advance_to_credit"] == "1500.00"
+    assert_invariant(db)
+    # a fitting edit moves nothing
     assert _edit_qty(client, ctx, e, "4").status_code == 200
+    assert len(moves(db, newer["id"], "order_edit")) == 1
+    assert_invariant(db)
+
+
+def test_cancel_invoice_on_invoiced_order_returns_money_to_reopened_order(
+    client, db, ctx
+):
+    c = cust(db)
+    e = opened(client, db, ctx, c, qty="3")
+    p = pay(client, ctx, c, "3000", [("order", e.o["id"], "3000")])
+    inv1 = issue_ok(client, ctx, e, "1")
+    inv2 = issue_ok(client, ctx, e, "2")
+    assert get_order(client, ctx, e.o["id"])["status"] == "invoiced"
+    assert rows(db, p["id"]) == {I(inv1): D("1000.00"), I(inv2): D("2000.00")}
+    cancel_inv(client, ctx, inv2["id"])
+    o = get_order(client, ctx, e.o["id"])
+    assert (o["status"], o["advance"]) == ("partly_invoiced", "2000.00")
+    assert rows(db, p["id"]) == {I(inv1): D("1000.00"), O(e): D("2000.00")}
+    (m,) = moves(db, p["id"], "invoice_cancel")
+    assert (m.from_target, m.to_target, m.amount) == (
+        "invoice",
+        "order",
+        D("2000.00"),
+    )
+    assert_invariant(db)
 
 
 # --- views ------------------------------------------------------------------------
@@ -467,6 +512,27 @@ def test_invoice_list_payment_status_filter(client, db, ctx):
         ).status_code
         == 422
     )
+
+
+def test_zero_total_invoice_is_unpaid_only(client, db, ctx):
+    c = cust(db)
+    e = opened(client, db, ctx, c, price="0")
+    inv = issue_ok(client, ctx, e, "1")
+    assert inv["grand_total"] == "0.00"
+
+    def listed(ps):
+        r = client.get(
+            INV,
+            headers=ctx.hdr,
+            params={"customer_id": str(c.id), "payment_status": ps},
+        )
+        assert r.status_code == 200, r.text
+        return {i["id"]: i for i in r.json()["items"]}
+
+    assert set(listed("unpaid")) == {inv["id"]}
+    assert listed("unpaid")[inv["id"]]["payment_status"] == "unpaid"
+    assert listed("paid") == {} and listed("partly_paid") == {}
+    assert get_inv(client, ctx, inv["id"])["payment_status"] == "unpaid"
 
 
 # --- invariant across flows -------------------------------------------------------

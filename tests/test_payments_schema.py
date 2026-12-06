@@ -41,6 +41,7 @@ def test_constants():
         "order_cancel",
         "apply_credit",
         "reallocate",
+        "order_edit",
     )
 
 

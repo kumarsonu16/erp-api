@@ -60,11 +60,14 @@ def invoice_paid(db: Session, invoice_id: uuid.UUID) -> Decimal:
     )
 
 
-def invoice_due(db: Session, inv: SalesInvoice) -> Decimal:
-    """grand total - paid for an issued invoice; 0 for drafts / cancelled."""
+def invoice_due(db: Session, inv: SalesInvoice, paid: Decimal | None = None) -> Decimal:
+    """grand total - paid for an issued invoice; 0 for drafts / cancelled.
+    `paid` defaults to the live figure."""
     if inv.status != "issued":
         return ZERO
-    return (inv.grand_total - invoice_paid(db, inv.id)).quantize(ZERO)
+    if paid is None:
+        paid = invoice_paid(db, inv.id)
+    return (inv.grand_total - paid).quantize(ZERO)
 
 
 def payment_status(
@@ -135,7 +138,7 @@ def _payments_on(db: Session, *conds) -> list[dict[str, Any]]:
         .join(PaymentAllocation, PaymentAllocation.payment_id == P.id)
         .where(*conds)
         .group_by(P.id, P.number, P.payment_date, P.mode)
-        .order_by(P.payment_date, P.number)
+        .order_by(P.payment_date, P.id)
     ).all()
     return [
         {

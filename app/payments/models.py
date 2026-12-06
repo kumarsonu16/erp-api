@@ -34,6 +34,7 @@ ALLOC_SOURCES = (
     "order_cancel",
     "apply_credit",
     "reallocate",
+    "order_edit",
 )
 
 

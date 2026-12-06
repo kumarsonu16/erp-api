@@ -31,6 +31,7 @@ SOURCES = (
     "order_cancel",
     "apply_credit",
     "reallocate",
+    "order_edit",
 )
 ROLE = "Sales Executive"
 CODES = ("payments.view", "payments.create")

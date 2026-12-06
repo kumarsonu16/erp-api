@@ -17,6 +17,7 @@ AllocSource = Literal[
     "order_cancel",
     "apply_credit",
     "reallocate",
+    "order_edit",
 ]
 InvoicePaymentStatus = Literal["unpaid", "partly_paid", "paid"]
 Money = Annotated[

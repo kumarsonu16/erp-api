@@ -288,9 +288,9 @@ def update_order(
     """Draft: anything. Confirmed: lines/qty/price/discount and header notes,
     not the customer. A line cut below its reserved qty releases the excess
     (`edit`); a removed line releases everything (`release`); raising a qty
-    reserves nothing (use Reserve available). The total can't drop below the
-    advance held plus what's invoiced (409); cut down to fully invoiced, the
-    advance left becomes customer credit."""
+    reserves nothing (use Reserve available). Advance above what's left to
+    invoice becomes customer credit, newest payment first (`order_edit`); cut
+    down to fully invoiced, all advance left does (`order_close`)."""
     _check_editable(o)
     if open_draft_invoice_id(db, o.id) is not None:
         raise OrderError("Finish or delete the draft invoice first", 409)
@@ -324,18 +324,14 @@ def update_order(
         # e.g. a partly invoiced order cut down to what's invoiced -> invoiced
         recompute_status(o, lines)
         db.flush()
-        if o.status == "invoiced":  # advance left -> credit
-            hooks.on_order_closed_or_done(db, actor, o, "order_close")
-        else:
-            over = hooks.advance_over_cap(db, o)
-            if over > 0:
-                raise OrderError(
-                    f"₹{palloc.order_advance(db, o.id)} is held on this order as "
-                    f"advance; that's ₹{over} more than is left to invoice. "
-                    "Lower the advance first",
-                    409,
-                )
-    _audit(db, actor, o, "updated", before=before, after=_audit_state(o, lines))
+    after = _audit_state(o, lines)
+    if o.status == "invoiced":  # advance left -> credit
+        hooks.on_order_closed_or_done(db, actor, o, "order_close")
+    elif o.status in OPEN_ORDER_STATUSES:
+        moved = hooks.on_order_edited(db, actor, o)  # excess advance -> credit
+        if moved > 0:
+            after["advance_to_credit"] = str(moved)
+    _audit(db, actor, o, "updated", before=before, after=after)
     return o
 
 

@@ -228,7 +228,8 @@
               "order_close",
               "order_cancel",
               "apply_credit",
-              "reallocate"
+              "reallocate",
+              "order_edit"
             ],
             "title": "Source",
             "type": "string"
@@ -6666,7 +6667,8 @@
               "order_close",
               "order_cancel",
               "apply_credit",
-              "reallocate"
+              "reallocate",
+              "order_edit"
             ],
             "title": "Source",
             "type": "string"
