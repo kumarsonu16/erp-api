@@ -18,6 +18,9 @@ AllocSource = Literal[
     "apply_credit",
     "reallocate",
     "order_edit",
+    "refund",
+    "refund_cancel",
+    "payment_cancel",
 ]
 InvoicePaymentStatus = Literal["unpaid", "partly_paid", "paid"]
 Money = Annotated[
@@ -62,6 +65,72 @@ class ReceiptIn(BaseModel):
         return v or None
 
 
+class ApplyCreditIn(BaseModel):
+    """`amount` defaults to the most that can go: min(customer credit, the
+    invoice's due / the order's room for advance)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Money | None = None
+
+
+class ApplyCreditOut(BaseModel):
+    applied: Decimal
+    credit_left: Decimal
+
+
+class ReallocateIn(BaseModel):
+    """Move `amount` of one of the payment's credit / order allocations to
+    an open order (advance), an issued invoice or credit. `id`: the order /
+    invoice; none for credit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_allocation_id: uuid.UUID
+    amount: Money
+    target: AllocTarget
+    id: uuid.UUID | None = None
+
+
+class CancelIn(BaseModel):
+    """`reason` is required (422 when missing or blank)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Annotated[str | None, Field(max_length=1000)] = None
+
+
+class RefundIn(BaseModel):
+    """Money paid back out of the customer's credit (at most the credit).
+    `payment_date`: as for receipts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: uuid.UUID
+    payment_date: date
+    mode: PaymentMode
+    reference: Annotated[str | None, Field(max_length=100)] = None
+    amount: Money
+    notes: Annotated[str | None, Field(max_length=5000)] = None
+
+    @field_validator("reference", "notes")
+    @classmethod
+    def _blank(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
+
+class RefundLinkOut(BaseModel):
+    """On a refund: a receipt it drew credit from; on a receipt: a refund
+    that drew from it. `amount` drawn; `status` of the linked record."""
+
+    id: uuid.UUID
+    number: str
+    payment_date: date
+    amount: Decimal
+    status: PaymentStatusName
+
+
 class ProofOut(BaseModel):
     id: uuid.UUID
     original_name: str
@@ -82,7 +151,9 @@ class AllocationOut(BaseModel):
 
 
 class MoveOut(BaseModel):
-    """`from_target` null = the money arrived with this payment."""
+    """`from_target` null = money arriving (recorded with the payment, or
+    credit given back by a cancelled refund); `to_target` null = money
+    leaving (payment cancelled, or paid out by a refund)."""
 
     id: uuid.UUID
     from_target: AllocTarget | None
@@ -90,7 +161,7 @@ class MoveOut(BaseModel):
     from_order_number: str | None
     from_invoice_id: uuid.UUID | None
     from_invoice_number: str | None
-    to_target: AllocTarget
+    to_target: AllocTarget | None
     to_order_id: uuid.UUID | None
     to_order_number: str | None
     to_invoice_id: uuid.UUID | None
@@ -124,6 +195,7 @@ class PaymentOut(BaseModel):
     created_by: uuid.UUID | None
     allocations: list[AllocationOut]
     moves: list[MoveOut]
+    refund_links: list[RefundLinkOut]
 
 
 class AppliedOut(BaseModel):
@@ -161,3 +233,37 @@ class DocPayment(BaseModel):
     payment_date: date
     mode: PaymentMode
     amount: Decimal
+
+
+class OpenInvoiceOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    invoice_date: date
+    total: Decimal
+    paid: Decimal
+    due: Decimal
+
+
+class HistoryOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    kind: PaymentKind
+    payment_date: date
+    mode: PaymentMode
+    reference: str | None
+    amount: Decimal
+    status: PaymentStatusName
+    proof_missing: bool
+
+
+class CustomerPaymentSummary(BaseModel):
+    """`outstanding`: Σ due over issued invoices; `advance_on_orders`: money
+    on the customer's orders; `credit`: unapplied money. `open_invoices`:
+    issued with due > 0, oldest first; `history`: receipts and refunds,
+    newest first."""
+
+    outstanding: Decimal
+    advance_on_orders: Decimal
+    credit: Decimal
+    open_invoices: list[OpenInvoiceOut]
+    history: list[HistoryOut]

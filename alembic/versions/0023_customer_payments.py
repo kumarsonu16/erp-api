@@ -32,6 +32,9 @@ SOURCES = (
     "apply_credit",
     "reallocate",
     "order_edit",
+    "refund",
+    "refund_cancel",
+    "payment_cancel",
 )
 ROLE = "Sales Executive"
 CODES = ("payments.view", "payments.create")
@@ -49,11 +52,12 @@ def _target_check(target: str, order: str, invoice: str) -> str:
     )
 
 
-def _from_check() -> str:
+def _end_check(end: str) -> str:
     return (
-        "(from_target IS NULL AND from_order_id IS NULL AND from_invoice_id IS NULL)"
-        " OR (from_target IS NOT NULL AND ("
-        + _target_check("from_target", "from_order_id", "from_invoice_id")
+        f"({end}_target IS NULL AND {end}_order_id IS NULL"
+        f" AND {end}_invoice_id IS NULL)"
+        f" OR ({end}_target IS NOT NULL AND ("
+        + _target_check(f"{end}_target", f"{end}_order_id", f"{end}_invoice_id")
         + "))"
     )
 
@@ -167,7 +171,7 @@ def upgrade() -> None:
         sa.Column("from_target", sa.String(10)),  # NULL = new money
         sa.Column("from_order_id", uid, sa.ForeignKey("sales_orders.id")),
         sa.Column("from_invoice_id", uid, sa.ForeignKey("sales_invoices.id")),
-        sa.Column("to_target", sa.String(10), nullable=False),
+        sa.Column("to_target", sa.String(10)),  # NULL = money leaving
         sa.Column("to_order_id", uid, sa.ForeignKey("sales_orders.id")),
         sa.Column("to_invoice_id", uid, sa.ForeignKey("sales_invoices.id")),
         sa.Column("amount", sa.Numeric(14, 2), nullable=False),
@@ -182,11 +186,8 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(_in("source", SOURCES), name="ck_payment_moves_source"),
         sa.CheckConstraint("amount > 0", name="ck_payment_moves_amount"),
-        sa.CheckConstraint(_from_check(), name="ck_payment_moves_from_fks"),
-        sa.CheckConstraint(
-            _target_check("to_target", "to_order_id", "to_invoice_id"),
-            name="ck_payment_moves_to_fks",
-        ),
+        sa.CheckConstraint(_end_check("from"), name="ck_payment_moves_from_fks"),
+        sa.CheckConstraint(_end_check("to"), name="ck_payment_moves_to_fks"),
     )
     op.create_index(
         "ix_payment_allocation_moves_payment_id",

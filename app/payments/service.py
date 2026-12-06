@@ -3,7 +3,9 @@ remainder to credit), proof, views and list. Functions flush; routers
 commit."""
 
 import uuid
+from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.audit.service import record
 from app.auth.models import User
-from app.common.time import today_ist
+from app.common.time import now_utc, today_ist
 from app.customers.models import Customer
 from app.files.models import StoredFile
 from app.files.service import save_upload
@@ -25,8 +27,9 @@ from app.payments.models import (
     CustomerPayment,
     PaymentAllocation,
     PaymentAllocationMove,
+    RefundSource,
 )
-from app.payments.schemas import ReceiptIn
+from app.payments.schemas import ReallocateIn, ReceiptIn, RefundIn
 from app.sales.models import OPEN_ORDER_STATUSES, SalesOrder
 from app.sales.quotations import customer_name, escape_like
 
@@ -88,40 +91,60 @@ def _audit(
 # --- record ---------------------------------------------------------------------
 
 
+def lock_docs(
+    db: Session, order_ids: Iterable[uuid.UUID], invoice_ids: Iterable[uuid.UUID]
+) -> tuple[dict[uuid.UUID, SalesOrder], dict[uuid.UUID, SalesInvoice]]:
+    """Order rows, then invoice rows, each FOR UPDATE in id order (the start
+    of the global lock order). Missing ids are left out."""
+    oids, iids = sorted(set(order_ids)), sorted(set(invoice_ids))
+    orders = (
+        {
+            o.id: o
+            for o in db.scalars(
+                select(SalesOrder)
+                .where(SalesOrder.id.in_(oids))
+                .order_by(SalesOrder.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        }
+        if oids
+        else {}
+    )
+    invoices = (
+        {
+            i.id: i
+            for i in db.scalars(
+                select(SalesInvoice)
+                .where(SalesInvoice.id.in_(iids))
+                .order_by(SalesInvoice.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        }
+        if iids
+        else {}
+    )
+    return orders, invoices
+
+
+def _orders_of(db: Session, invoice_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    ids = list(invoice_ids)
+    if not ids:
+        return set()
+    return set(
+        db.scalars(select(SalesInvoice.sales_order_id).where(SalesInvoice.id.in_(ids)))
+    )
+
+
 def _lock_targets(
     db: Session, data: ReceiptIn
 ) -> tuple[dict[uuid.UUID, SalesOrder], dict[uuid.UUID, SalesInvoice]]:
     """Lock every order (named, or behind a named invoice), then every
     invoice, each in id order (the global lock order)."""
-    inv_ids = sorted({a.id for a in data.allocations if a.target == "invoice"})
+    inv_ids = {a.id for a in data.allocations if a.target == "invoice"}
     order_ids = {a.id for a in data.allocations if a.target == "order"}
-    if inv_ids:
-        order_ids |= set(
-            db.scalars(
-                select(SalesInvoice.sales_order_id).where(SalesInvoice.id.in_(inv_ids))
-            )
-        )
-    orders = {
-        o.id: o
-        for o in db.scalars(
-            select(SalesOrder)
-            .where(SalesOrder.id.in_(sorted(order_ids)))
-            .order_by(SalesOrder.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    }
-    invoices = {
-        i.id: i
-        for i in db.scalars(
-            select(SalesInvoice)
-            .where(SalesInvoice.id.in_(inv_ids))
-            .order_by(SalesInvoice.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    }
-    return orders, invoices
+    return lock_docs(db, order_ids | _orders_of(db, inv_ids), inv_ids)
 
 
 def _validate(
@@ -283,6 +306,434 @@ def remove_proof(db: Session, actor: User, p: CustomerPayment) -> CustomerPaymen
     return p
 
 
+# --- apply credit / re-allocate -------------------------------------------------
+
+
+def _reason(reason: str | None) -> str:
+    r = (reason or "").strip()
+    if not r:
+        raise PaymentError("Give a reason", 422, ["body", "reason"])
+    return r
+
+
+def _use_credit(
+    db: Session,
+    actor: User | None,
+    customer_id: uuid.UUID,
+    room: Decimal,
+    amount: Decimal | None,
+    what: str,
+    **target: Any,
+) -> dict[str, Decimal]:
+    """Customer credit, oldest payment first, onto one target (`target` is
+    the move's to_target / order_id / invoice_id), up to min(credit, room).
+    The caller holds the target's order / invoice row."""
+    rows = alloc.lock_for(db, credit_of=customer_id).credit
+    credit = sum((r.amount for r in rows), ZERO)
+    if credit <= 0:
+        raise PaymentError("The customer has no credit", 422, ["body", "amount"])
+    if amount is None:
+        amount = min(credit, room)
+    elif amount > credit:
+        raise PaymentError(
+            f"More than the customer's credit of ₹{credit}", 422, ["body", "amount"]
+        )
+    elif amount > room:
+        raise PaymentError(f"More than {what} of ₹{room}", 422, ["body", "amount"])
+    alloc.spill(
+        db,
+        actor,
+        rows,
+        amount,
+        target.pop("to_target"),
+        source="apply_credit",
+        **target,
+    )
+    return {"applied": amount, "credit_left": credit - amount}
+
+
+def apply_credit_to_invoice(
+    db: Session, actor: User | None, invoice_id: uuid.UUID, amount: Decimal | None
+) -> dict[str, Decimal]:
+    """Credit pays an issued invoice, up to its due (default: all it can)."""
+    _, invoices = lock_docs(db, _orders_of(db, [invoice_id]), [invoice_id])
+    inv = invoices.get(invoice_id)
+    if inv is None:
+        raise PaymentError("Invoice not found", 404)
+    if inv.status != "issued":
+        raise PaymentError("Only an issued invoice can take credit", 422)
+    due = alloc.invoice_due(db, inv)
+    if due <= 0:
+        raise PaymentError("Invoice is already paid", 422)
+    return _use_credit(
+        db,
+        actor,
+        inv.customer_id,
+        due,
+        amount,
+        "the invoice's due",
+        to_target="invoice",
+        invoice_id=inv.id,
+    )
+
+
+def apply_credit_to_order(
+    db: Session, actor: User | None, order_id: uuid.UUID, amount: Decimal | None
+) -> dict[str, Decimal]:
+    """Credit becomes advance on an open order, up to `order_open_for_advance`
+    (default: all it can)."""
+    orders, _ = lock_docs(db, [order_id], [])
+    o = orders.get(order_id)
+    if o is None:
+        raise PaymentError("Order not found", 404)
+    if o.status not in OPEN_ORDER_STATUSES:
+        raise PaymentError("Only an open order can take credit as advance", 422)
+    room = alloc.order_open_for_advance(db, o)
+    if room <= 0:
+        raise PaymentError("Nothing left on this order to pay in advance", 422)
+    return _use_credit(
+        db,
+        actor,
+        o.customer_id,
+        room,
+        amount,
+        "this order's room for advance",
+        to_target="order",
+        order_id=o.id,
+    )
+
+
+def _active_receipt(p: CustomerPayment) -> None:
+    if p.kind != "receipt":
+        raise PaymentError("This is a refund; use the refund actions", 409)
+    if p.status != "active":
+        raise PaymentError(f"Payment is {p.status}", 409)
+
+
+CHANGED = "The payment changed meanwhile; reload and try again"
+
+
+def reallocate(
+    db: Session, actor: User | None, payment_id: uuid.UUID, data: ReallocateIn
+) -> CustomerPayment:
+    """Move part of a credit / order allocation to an open order of the same
+    customer (up to its room), an issued invoice (up to its due) or credit.
+    Money on an invoice only leaves by cancelling the payment."""
+    p = get_payment(db, payment_id)  # unlocked: orders / invoices come first
+    _active_receipt(p)
+    a = db.get(PaymentAllocation, data.from_allocation_id)
+    here: list[str | int] = ["body", "from_allocation_id"]
+    if a is None or a.payment_id != p.id:
+        raise PaymentError("Not an allocation of this payment", 422, here)
+    if a.target == "invoice":
+        raise PaymentError(
+            "Money on an invoice can't be moved; cancel the payment instead",
+            422,
+            here,
+        )
+    if (data.target == "credit") != (data.id is None):
+        msg = "No id for credit" if data.target == "credit" else "Give the id"
+        raise PaymentError(msg, 422, ["body", "id"])
+    src = (a.target, a.sales_order_id)
+    order_ids = {a.sales_order_id} if a.sales_order_id else set()
+    invoice_ids: set[uuid.UUID] = set()
+    if data.target == "order":
+        order_ids.add(data.id)  # type: ignore[arg-type]
+    elif data.target == "invoice":
+        invoice_ids.add(data.id)  # type: ignore[arg-type]
+    orders, invoices = lock_docs(
+        db, order_ids | _orders_of(db, invoice_ids), invoice_ids
+    )
+    alloc.lock_payments(db, [p.id])  # refreshes p
+    _active_receipt(p)
+    a = db.scalar(
+        select(PaymentAllocation)
+        .where(PaymentAllocation.id == data.from_allocation_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if a is None or (a.target, a.sales_order_id) != src:
+        raise PaymentError(CHANGED, 409)
+    if data.amount > a.amount:
+        raise PaymentError(
+            f"More than the ₹{a.amount} on that allocation", 422, ["body", "amount"]
+        )
+    if data.target == "invoice":
+        inv = invoices.get(data.id)  # type: ignore[arg-type]
+        if inv is None or inv.customer_id != p.customer_id or inv.status != "issued":
+            raise PaymentError(NOT_OPEN_TARGET, 422, ["body", "id"])
+        due = alloc.invoice_due(db, inv)
+        if data.amount > due:
+            raise PaymentError(
+                f"More than the invoice's due of ₹{due}", 422, ["body", "amount"]
+            )
+    elif data.target == "order":
+        o = orders.get(data.id)  # type: ignore[arg-type]
+        if (
+            o is None
+            or o.customer_id != p.customer_id
+            or o.status not in OPEN_ORDER_STATUSES
+        ):
+            raise PaymentError(NOT_OPEN_TARGET, 422, ["body", "id"])
+        if a.sales_order_id == o.id:
+            raise PaymentError("It's already on this order", 422, ["body", "id"])
+        room = alloc.order_open_for_advance(db, o)
+        if data.amount > room:
+            raise PaymentError(
+                f"More than this order's room for advance of ₹{room}",
+                422,
+                ["body", "amount"],
+            )
+    elif a.target == "credit":
+        raise PaymentError("It's already credit", 422, ["body", "target"])
+    alloc.move(
+        db,
+        actor,
+        a,
+        data.amount,
+        data.target,
+        order_id=data.id if data.target == "order" else None,
+        invoice_id=data.id if data.target == "invoice" else None,
+        source="reallocate",
+    )
+    return p
+
+
+# --- cancel payment -------------------------------------------------------------
+
+
+def _refunds_from(db: Session, payment_id: uuid.UUID) -> list[str]:
+    """Numbers of active refunds that drew from the payment."""
+    R = aliased(CustomerPayment)
+    return list(
+        db.scalars(
+            select(R.number)
+            .join(RefundSource, RefundSource.refund_id == R.id)
+            .where(RefundSource.payment_id == payment_id, R.status == "active")
+            .order_by(R.number)
+        )
+    )
+
+
+def _mark_cancelled(
+    db: Session, actor: User | None, p: CustomerPayment, reason: str
+) -> None:
+    p.status = "cancelled"
+    p.cancel_reason = reason
+    p.cancelled_at = now_utc()
+    p.cancelled_by = actor.id if actor else None
+    db.flush()
+    _audit(
+        db,
+        actor,
+        p,
+        "cancel",
+        {"status": "active"},
+        {"status": "cancelled", "reason": reason},
+    )
+
+
+def cancel_payment(
+    db: Session, actor: User | None, payment_id: uuid.UUID, reason: str | None
+) -> CustomerPayment:
+    """All its money leaves its orders / invoices / credit (history kept);
+    the number stays used. Refused (409) while an active refund drew from
+    it."""
+    reason = _reason(reason)
+    p = get_payment(db, payment_id)  # unlocked: orders / invoices come first
+    _active_receipt(p)
+    where = db.execute(
+        select(
+            PaymentAllocation.sales_order_id, PaymentAllocation.sales_invoice_id
+        ).where(PaymentAllocation.payment_id == p.id)
+    ).all()
+    oids = {o for o, _ in where if o}
+    iids = {i for _, i in where if i}
+    lock_docs(db, oids, iids)
+    alloc.lock_payments(db, [p.id])  # refreshes p
+    _active_receipt(p)
+    refunds = _refunds_from(db, p.id)
+    if refunds:
+        raise PaymentError(
+            f"Money from this payment was refunded ({', '.join(refunds)}); "
+            "cancel the refund first",
+            409,
+        )
+    rows = list(
+        db.scalars(
+            select(PaymentAllocation)
+            .where(PaymentAllocation.payment_id == p.id)
+            .order_by(PaymentAllocation.created_at, PaymentAllocation.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    if any(
+        (r.sales_order_id and r.sales_order_id not in oids)
+        or (r.sales_invoice_id and r.sales_invoice_id not in iids)
+        for r in rows
+    ):
+        raise PaymentError(CHANGED, 409)
+    alloc.spill(db, actor, rows, None, None, source="payment_cancel")
+    _mark_cancelled(db, actor, p, reason)
+    return p
+
+
+# --- refunds --------------------------------------------------------------------
+
+
+def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPayment:
+    """Pay money back out of the customer's credit (at most all of it):
+    credit rows shrink oldest payment first; `refund_sources` records how
+    much came from each receipt. Takes the next `RFND` number."""
+    if db.get(Customer, data.customer_id) is None:
+        raise PaymentError("Customer not found", 422, ["body", "customer_id"])
+    _check_date(data.payment_date)
+    rows = alloc.lock_for(db, credit_of=data.customer_id).credit
+    credit = sum((r.amount for r in rows), ZERO)
+    if data.amount > credit:
+        raise PaymentError(
+            f"More than the customer's credit of ₹{credit}", 422, ["body", "amount"]
+        )
+    r = CustomerPayment(
+        number=next_number(db, "customer_refund", data.payment_date),
+        kind="refund",
+        customer_id=data.customer_id,
+        payment_date=data.payment_date,
+        mode=data.mode,
+        reference=data.reference,
+        amount=data.amount,
+        notes=data.notes,
+        status="active",
+        created_by=actor.id if actor else None,
+    )
+    db.add(r)
+    db.flush()
+    drawn: dict[uuid.UUID, Decimal] = {}
+    need = data.amount
+    for row in rows:
+        if need <= 0:
+            break
+        take = min(row.amount, need)
+        drawn[row.payment_id] = drawn.get(row.payment_id, ZERO) + take
+        alloc.move(db, actor, row, take, None, source="refund")
+        need -= take
+    for pid, amount in drawn.items():
+        db.add(RefundSource(refund_id=r.id, payment_id=pid, amount=amount))
+    db.flush()
+    _audit(
+        db,
+        actor,
+        r,
+        "create",
+        after={
+            "number": r.number,
+            "kind": "refund",
+            "customer_id": str(r.customer_id),
+            "payment_date": r.payment_date.isoformat(),
+            "mode": r.mode,
+            "reference": r.reference,
+            "amount": str(r.amount),
+            "drawn": {str(k): str(v) for k, v in drawn.items()},
+        },
+    )
+    return r
+
+
+def cancel_refund(
+    db: Session, actor: User | None, refund_id: uuid.UUID, reason: str | None
+) -> CustomerPayment:
+    """Credit goes back on the receipts the refund drew from (merged into
+    their credit rows, or new ones); the number stays used."""
+    reason = _reason(reason)
+    r = db.get(CustomerPayment, refund_id)
+    if r is None or r.kind != "refund":
+        raise PaymentError("Refund not found", 404)
+    sources = db.execute(
+        select(RefundSource.payment_id, RefundSource.amount).where(
+            RefundSource.refund_id == r.id
+        )
+    ).all()
+    locked = alloc.lock_payments(db, [r.id, *(pid for pid, _ in sources)])
+    if r.status != "active":
+        raise PaymentError(f"Refund is {r.status}", 409)
+    for pid, amount in sorted(sources):
+        alloc.add(db, actor, locked[pid], amount, "credit", source="refund_cancel")
+    _mark_cancelled(db, actor, r, reason)
+    return r
+
+
+# --- customer summary -----------------------------------------------------------
+
+
+def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
+    if db.get(Customer, customer_id) is None:
+        raise PaymentError("Customer not found", 404)
+    paid = (
+        select(
+            PaymentAllocation.sales_invoice_id.label("iid"),
+            func.sum(PaymentAllocation.amount).label("paid"),
+        )
+        .where(PaymentAllocation.target == "invoice")
+        .group_by(PaymentAllocation.sales_invoice_id)
+        .subquery()
+    )
+    got = func.coalesce(paid.c.paid, 0)
+    invoices = db.execute(
+        select(
+            SalesInvoice.id,
+            SalesInvoice.number,
+            SalesInvoice.invoice_date,
+            SalesInvoice.grand_total,
+            got,
+        )
+        .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .where(
+            SalesInvoice.customer_id == customer_id,
+            SalesInvoice.status == "issued",
+            SalesInvoice.grand_total > got,
+        )
+        .order_by(SalesInvoice.invoice_date, SalesInvoice.number)
+    ).all()
+    history = db.scalars(
+        select(CustomerPayment)
+        .where(CustomerPayment.customer_id == customer_id)
+        .order_by(
+            CustomerPayment.payment_date.desc(), CustomerPayment.created_at.desc()
+        )
+    )
+    return {
+        "outstanding": alloc.customer_outstanding(db, customer_id),
+        "advance_on_orders": alloc.customer_advance(db, customer_id),
+        "credit": alloc.customer_credit(db, customer_id),
+        "open_invoices": [
+            {
+                "id": iid,
+                "number": number,
+                "invoice_date": day,
+                "total": total,
+                "paid": Decimal(p).quantize(ZERO),
+                "due": (total - p).quantize(ZERO),
+            }
+            for iid, number, day, total, p in invoices
+        ],
+        "history": [
+            {
+                "id": p.id,
+                "number": p.number,
+                "kind": p.kind,
+                "payment_date": p.payment_date,
+                "mode": p.mode,
+                "reference": p.reference,
+                "amount": p.amount,
+                "status": p.status,
+                "proof_missing": is_proof_missing(p),
+            }
+            for p in history
+        ],
+    }
+
+
 # --- views ----------------------------------------------------------------------
 
 
@@ -312,6 +763,33 @@ def _numbers(
         else {}
     )
     return orders, invoices
+
+
+def _refund_links(db: Session, p: CustomerPayment) -> list[dict[str, Any]]:
+    """Refund: the receipts it drew from; receipt: the refunds that drew from
+    it (any status)."""
+    other = aliased(CustomerPayment)
+    mine, theirs = (
+        (RefundSource.refund_id, RefundSource.payment_id)
+        if p.kind == "refund"
+        else (RefundSource.payment_id, RefundSource.refund_id)
+    )
+    rows = db.execute(
+        select(
+            other.id,
+            other.number,
+            other.payment_date,
+            RefundSource.amount,
+            other.status,
+        )
+        .join(RefundSource, theirs == other.id)
+        .where(mine == p.id)
+        .order_by(other.payment_date, other.id)
+    ).all()
+    return [
+        {"id": i, "number": n, "payment_date": d, "amount": a, "status": st}
+        for i, n, d, a, st in rows
+    ]
 
 
 def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
@@ -412,6 +890,7 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
             }
             for m in moves
         ],
+        "refund_links": _refund_links(db, p),
     }
 
 

@@ -5,7 +5,6 @@ continues the global lock order (payments by id -> allocation rows). They
 need no payments permission; every move is audited by `allocations.move`.
 A rolled-back caller moves nothing."""
 
-from collections.abc import Sequence
 from decimal import Decimal
 from typing import Literal
 
@@ -15,47 +14,9 @@ from app.auth.models import User
 from app.invoices.models import SalesInvoice
 from app.payments import allocations as alloc
 from app.payments.allocations import ZERO
-from app.payments.models import PaymentAllocation
 from app.sales.models import OPEN_ORDER_STATUSES, SalesOrder
 
 OrderDoneSource = Literal["order_close", "order_cancel"]
-
-
-def _spill(
-    db: Session,
-    actor: User | None,
-    rows: Sequence[PaymentAllocation],
-    limit: Decimal | None,
-    to_target: str,
-    *,
-    source: str,
-    order_id=None,
-    invoice_id=None,
-) -> list[PaymentAllocation]:
-    """Move money from `rows` in their order onto one target, up to `limit`
-    (None = all of it). Returns the rows that still hold money."""
-    left: list[PaymentAllocation] = []
-    for r in rows:
-        take = r.amount if limit is None else min(r.amount, limit)
-        if take <= 0:
-            left.append(r)
-            continue
-        whole = take == r.amount
-        alloc.move(
-            db,
-            actor,
-            r,
-            take,
-            to_target,
-            order_id=order_id,
-            invoice_id=invoice_id,
-            source=source,
-        )
-        if limit is not None:
-            limit -= take
-        if not whole:
-            left.append(r)
-    return left
 
 
 def on_invoice_issued(db: Session, actor: User | None, inv: SalesInvoice) -> None:
@@ -65,7 +26,7 @@ def on_invoice_issued(db: Session, actor: User | None, inv: SalesInvoice) -> Non
     o = db.get(SalesOrder, inv.sales_order_id)
     assert o is not None
     rows = alloc.lock_for(db, order_ids=(o.id,)).on_order(o.id)
-    left = _spill(
+    left = alloc.spill(
         db,
         actor,
         rows,
@@ -75,7 +36,7 @@ def on_invoice_issued(db: Session, actor: User | None, inv: SalesInvoice) -> Non
         source="auto_issue",
     )
     if o.status == "invoiced":
-        _spill(db, actor, left, None, "credit", source="order_close")
+        alloc.spill(db, actor, left, None, "credit", source="order_close")
 
 
 def on_invoice_cancelled(
@@ -97,7 +58,7 @@ def on_invoice_cancelled(
         return
     still_open = was in (*OPEN_ORDER_STATUSES, "invoiced")
     if still_open and order.status in OPEN_ORDER_STATUSES:
-        rows = _spill(
+        rows = alloc.spill(
             db,
             actor,
             rows,
@@ -106,7 +67,7 @@ def on_invoice_cancelled(
             order_id=order.id,
             source="invoice_cancel",
         )
-    _spill(db, actor, rows, None, "credit", source="invoice_cancel")
+    alloc.spill(db, actor, rows, None, "credit", source="invoice_cancel")
 
 
 def on_order_closed_or_done(
@@ -115,7 +76,7 @@ def on_order_closed_or_done(
     """Closed (Close remaining), cancelled or fully invoiced: the order's
     remaining advance becomes customer credit."""
     rows = alloc.lock_for(db, order_ids=(order.id,)).on_order(order.id)
-    _spill(db, actor, rows, None, "credit", source=source)
+    alloc.spill(db, actor, rows, None, "credit", source=source)
 
 
 def on_order_edited(db: Session, actor: User | None, order: SalesOrder) -> Decimal:
@@ -129,5 +90,5 @@ def on_order_edited(db: Session, actor: User | None, order: SalesOrder) -> Decim
     if over <= 0:
         return ZERO
     rows = alloc.lock_for(db, order_ids=(order.id,)).on_order(order.id)
-    _spill(db, actor, rows[::-1], over, "credit", source="order_edit")
+    alloc.spill(db, actor, rows[::-1], over, "credit", source="order_edit")
     return over

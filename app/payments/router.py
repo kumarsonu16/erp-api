@@ -21,17 +21,25 @@ from app.files.service import FileError
 from app.files.storage import Storage, StorageError, get_storage
 from app.payments import service as svc
 from app.payments.schemas import (
+    ApplyCreditIn,
+    ApplyCreditOut,
+    CancelIn,
+    CustomerPaymentSummary,
     PaymentKind,
     PaymentMode,
     PaymentOut,
     PaymentPage,
     PaymentStatusName,
+    ReallocateIn,
     ReceiptIn,
+    RefundIn,
 )
 from app.rbac.deps import require
 from app.sales.http import KNOWN_ERRORS, http_error
 
 router = APIRouter(prefix="/api/crm/customer-payments", tags=["customer-payments"])
+# apply credit on invoices / orders, refunds, the customer summary
+crm_router = APIRouter(prefix="/api/crm", tags=["customer-payments"])
 
 _ERRORS = {
     403: {"description": "Missing permission"},
@@ -166,3 +174,126 @@ def delete_proof(
         db.rollback()
         raise http_error(e) from e
     return _out(db, p)
+
+
+def _run(db: Session, fn, *args):
+    """Run a service call and commit; known errors -> rollback + HTTP."""
+    try:
+        out = fn(db, *args)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    return out
+
+
+@router.post("/{payment_id}/reallocate", response_model=PaymentOut, responses=_ERRORS)
+def post_reallocate(
+    payment_id: uuid.UUID,
+    body: ReallocateIn,
+    user: Annotated[User, Depends(require("payments.create"))],
+    db: Db,
+) -> PaymentOut:
+    """Move part of a credit / order allocation to another open order
+    (advance, within its room), issued invoice (within its due) of the same
+    customer, or to credit. Money on an invoice can't be moved (422)."""
+    return _out(db, _run(db, svc.reallocate, user, payment_id, body))
+
+
+@router.post("/{payment_id}/cancel", response_model=PaymentOut, responses=_ERRORS)
+def post_cancel(
+    payment_id: uuid.UUID,
+    body: CancelIn,
+    user: Annotated[User, Depends(require("payments.delete"))],
+    db: Db,
+) -> PaymentOut:
+    """Cancel a receipt (reason required): all its money leaves its orders,
+    invoices and credit; history is kept and the number stays used. 409 if
+    a refund drew from it (cancel the refund first) or it's a refund."""
+    return _out(db, _run(db, svc.cancel_payment, user, payment_id, body.reason))
+
+
+@crm_router.post(
+    "/sales-invoices/{invoice_id}/apply-credit",
+    response_model=ApplyCreditOut,
+    responses={**_ERRORS, 404: {"description": "Invoice not found"}},
+)
+def post_invoice_apply_credit(
+    invoice_id: uuid.UUID,
+    user: Annotated[User, Depends(require("payments.create"))],
+    db: Db,
+    body: ApplyCreditIn | None = None,
+) -> ApplyCreditOut:
+    """Customer credit pays the issued invoice, oldest credit first; `amount`
+    defaults to min(credit, due)."""
+    amount = body.amount if body else None
+    got = _run(db, svc.apply_credit_to_invoice, user, invoice_id, amount)
+    return ApplyCreditOut.model_validate(got)
+
+
+@crm_router.post(
+    "/sales-orders/{order_id}/apply-credit",
+    response_model=ApplyCreditOut,
+    responses={**_ERRORS, 404: {"description": "Order not found"}},
+)
+def post_order_apply_credit(
+    order_id: uuid.UUID,
+    user: Annotated[User, Depends(require("payments.create"))],
+    db: Db,
+    body: ApplyCreditIn | None = None,
+) -> ApplyCreditOut:
+    """Customer credit becomes advance on the open order, oldest credit
+    first; `amount` defaults to min(credit, the order's room for advance)."""
+    amount = body.amount if body else None
+    got = _run(db, svc.apply_credit_to_order, user, order_id, amount)
+    return ApplyCreditOut.model_validate(got)
+
+
+@crm_router.post(
+    "/customer-refunds", response_model=PaymentOut, status_code=201, responses=_ERRORS
+)
+def post_refund(
+    body: RefundIn,
+    user: Annotated[User, Depends(require("payments.create"))],
+    db: Db,
+) -> PaymentOut:
+    """Pay money back from the customer's credit (amount ≤ credit, else 422),
+    oldest credit first. Takes the next `RFND` number. Proof: the
+    `/customer-payments/{id}/proof` routes."""
+    return _out(db, _run(db, svc.record_refund, user, body))
+
+
+@crm_router.post(
+    "/customer-refunds/{refund_id}/cancel",
+    response_model=PaymentOut,
+    responses={**_ERRORS, 404: {"description": "Refund not found"}},
+)
+def post_cancel_refund(
+    refund_id: uuid.UUID,
+    body: CancelIn,
+    user: Annotated[User, Depends(require("payments.delete"))],
+    db: Db,
+) -> PaymentOut:
+    """Cancel a refund (reason required): the credit goes back on the
+    receipts it drew from."""
+    return _out(db, _run(db, svc.cancel_refund, user, refund_id, body.reason))
+
+
+@crm_router.get(
+    "/customers/{customer_id}/payment-summary",
+    response_model=CustomerPaymentSummary,
+    responses={404: {"description": "Customer not found"}},
+)
+def get_customer_summary(
+    customer_id: uuid.UUID,
+    _: Annotated[User, Depends(require("payments.view"))],
+    db: Db,
+) -> CustomerPaymentSummary:
+    """Outstanding, advance on orders, credit, open invoices (oldest first)
+    and receipts + refunds (newest first)."""
+    try:
+        return CustomerPaymentSummary.model_validate(
+            svc.customer_summary(db, customer_id)
+        )
+    except KNOWN_ERRORS as e:
+        raise http_error(e) from e

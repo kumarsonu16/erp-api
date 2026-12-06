@@ -229,7 +229,10 @@
               "order_cancel",
               "apply_credit",
               "reallocate",
-              "order_edit"
+              "order_edit",
+              "refund",
+              "refund_cancel",
+              "payment_cancel"
             ],
             "title": "Source",
             "type": "string"
@@ -291,6 +294,47 @@
           "amount"
         ],
         "title": "AppliedOut",
+        "type": "object"
+      },
+      "ApplyCreditIn": {
+        "additionalProperties": false,
+        "description": "`amount` defaults to the most that can go: min(customer credit, the\ninvoice's due / the order's room for advance).",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "title": "ApplyCreditIn",
+        "type": "object"
+      },
+      "ApplyCreditOut": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "string"
+          },
+          "credit_left": {
+            "title": "Credit Left",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied",
+          "credit_left"
+        ],
+        "title": "ApplyCreditOut",
         "type": "object"
       },
       "AuditLogList": {
@@ -600,25 +644,6 @@
           }
         },
         "title": "BrandUpdate",
-        "type": "object"
-      },
-      "CancelIn": {
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          }
-        },
-        "title": "CancelIn",
         "type": "object"
       },
       "CancelRequest": {
@@ -1885,6 +1910,46 @@
           "total"
         ],
         "title": "CustomerPage",
+        "type": "object"
+      },
+      "CustomerPaymentSummary": {
+        "description": "`outstanding`: \u03a3 due over issued invoices; `advance_on_orders`: money\non the customer's orders; `credit`: unapplied money. `open_invoices`:\nissued with due > 0, oldest first; `history`: receipts and refunds,\nnewest first.",
+        "properties": {
+          "advance_on_orders": {
+            "title": "Advance On Orders",
+            "type": "string"
+          },
+          "credit": {
+            "title": "Credit",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "open_invoices": {
+            "items": {
+              "$ref": "#/components/schemas/OpenInvoiceOut"
+            },
+            "title": "Open Invoices",
+            "type": "array"
+          },
+          "outstanding": {
+            "title": "Outstanding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outstanding",
+          "advance_on_orders",
+          "credit",
+          "open_invoices",
+          "history"
+        ],
+        "title": "CustomerPaymentSummary",
         "type": "object"
       },
       "CustomerUpdate": {
@@ -3421,6 +3486,82 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "receipt",
+              "refund"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "cash",
+              "upi",
+              "bank_transfer",
+              "cheque"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "proof_missing": {
+            "title": "Proof Missing",
+            "type": "boolean"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "payment_date",
+          "mode",
+          "reference",
+          "amount",
+          "status",
+          "proof_missing"
+        ],
+        "title": "HistoryOut",
         "type": "object"
       },
       "HsnCreate": {
@@ -6569,7 +6710,7 @@
         "type": "object"
       },
       "MoveOut": {
-        "description": "`from_target` null = the money arrived with this payment.",
+        "description": "`from_target` null = money arriving (recorded with the payment, or\ncredit given back by a cancelled refund); `to_target` null = money\nleaving (payment cancelled, or paid out by a refund).",
         "properties": {
           "amount": {
             "title": "Amount",
@@ -6668,7 +6809,10 @@
               "order_cancel",
               "apply_credit",
               "reallocate",
-              "order_edit"
+              "order_edit",
+              "refund",
+              "refund_cancel",
+              "payment_cancel"
             ],
             "title": "Source",
             "type": "string"
@@ -6720,13 +6864,20 @@
             "title": "To Order Number"
           },
           "to_target": {
-            "enum": [
-              "order",
-              "invoice",
-              "credit"
+            "anyOf": [
+              {
+                "enum": [
+                  "order",
+                  "invoice",
+                  "credit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "To Target",
-            "type": "string"
+            "title": "To Target"
           }
         },
         "required": [
@@ -6766,6 +6917,46 @@
           "name"
         ],
         "title": "NameMatch",
+        "type": "object"
+      },
+      "OpenInvoiceOut": {
+        "properties": {
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "invoice_date",
+          "total",
+          "paid",
+          "due"
+        ],
+        "title": "OpenInvoiceOut",
         "type": "object"
       },
       "OpenOrderRow": {
@@ -7049,6 +7240,13 @@
             ],
             "title": "Reference"
           },
+          "refund_links": {
+            "items": {
+              "$ref": "#/components/schemas/RefundLinkOut"
+            },
+            "title": "Refund Links",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "active",
@@ -7080,7 +7278,8 @@
           "created_at",
           "created_by",
           "allocations",
-          "moves"
+          "moves",
+          "refund_links"
         ],
         "title": "PaymentOut",
         "type": "object"
@@ -8883,6 +9082,57 @@
         "title": "QuotationRow",
         "type": "object"
       },
+      "ReallocateIn": {
+        "additionalProperties": false,
+        "description": "Move `amount` of one of the payment's credit / order allocations to\nan open order (advance), an issued invoice or credit. `id`: the order /\ninvoice; none for credit.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "from_allocation_id": {
+            "format": "uuid",
+            "title": "From Allocation Id",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "target": {
+            "enum": [
+              "order",
+              "invoice",
+              "credit"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_allocation_id",
+          "amount",
+          "target"
+        ],
+        "title": "ReallocateIn",
+        "type": "object"
+      },
       "ReceiptIn": {
         "additionalProperties": false,
         "description": "POST body. Whatever `allocations` leave of `amount` becomes customer\ncredit. `payment_date`: not in the future, this or the previous financial\nyear. `cheque_date` / `bank_name` are kept for cheques only.",
@@ -9003,6 +9253,116 @@
           "name"
         ],
         "title": "Ref",
+        "type": "object"
+      },
+      "RefundIn": {
+        "additionalProperties": false,
+        "description": "Money paid back out of the customer's credit (at most the credit).\n`payment_date`: as for receipts.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "cash",
+              "upi",
+              "bank_transfer",
+              "cheque"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "customer_id",
+          "payment_date",
+          "mode",
+          "amount"
+        ],
+        "title": "RefundIn",
+        "type": "object"
+      },
+      "RefundLinkOut": {
+        "description": "On a refund: a receipt it drew credit from; on a receipt: a refund\nthat drew from it. `amount` drawn; `status` of the linked record.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "payment_date",
+          "amount",
+          "status"
+        ],
+        "title": "RefundLinkOut",
         "type": "object"
       },
       "RoleCreate": {
@@ -11693,6 +12053,45 @@
         ],
         "title": "Warning",
         "type": "object"
+      },
+      "app__opening_stock__schemas__CancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CancelIn",
+        "type": "object"
+      },
+      "app__payments__schemas__CancelIn": {
+        "additionalProperties": false,
+        "description": "`reason` is required (422 when missing or blank).",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CancelIn",
+        "type": "object"
       }
     }
   },
@@ -13248,6 +13647,78 @@
         ]
       }
     },
+    "/api/crm/customer-payments/{payment_id}/cancel": {
+      "post": {
+        "description": "Cancel a receipt (reason required): all its money leaves its orders,\ninvoices and credit; history is kept and the number stays used. 409 if\na refund drew from it (cancel the refund first) or it's a refund.",
+        "operationId": "post_cancel_api_crm_customer_payments__payment_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__payments__schemas__CancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Cancel",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
     "/api/crm/customer-payments/{payment_id}/proof": {
       "delete": {
         "description": "Remove the proof (the stored file is kept). Active payments only.",
@@ -13381,6 +13852,212 @@
           }
         },
         "summary": "Put Proof",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
+    "/api/crm/customer-payments/{payment_id}/reallocate": {
+      "post": {
+        "description": "Move part of a credit / order allocation to another open order\n(advance, within its room), issued invoice (within its due) of the same\ncustomer, or to credit. Money on an invoice can't be moved (422).",
+        "operationId": "post_reallocate_api_crm_customer_payments__payment_id__reallocate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReallocateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Reallocate",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
+    "/api/crm/customer-refunds": {
+      "post": {
+        "description": "Pay money back from the customer's credit (amount \u2264 credit, else 422),\noldest credit first. Takes the next `RFND` number. Proof: the\n`/customer-payments/{id}/proof` routes.",
+        "operationId": "post_refund_api_crm_customer_refunds_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Refund",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
+    "/api/crm/customer-refunds/{refund_id}/cancel": {
+      "post": {
+        "description": "Cancel a refund (reason required): the credit goes back on the\nreceipts it drew from.",
+        "operationId": "post_cancel_refund_api_crm_customer_refunds__refund_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__payments__schemas__CancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Refund not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Cancel Refund",
         "tags": [
           "customer-payments"
         ]
@@ -13739,6 +14416,69 @@
         "summary": "Patch Customer",
         "tags": [
           "customers"
+        ]
+      }
+    },
+    "/api/crm/customers/{customer_id}/payment-summary": {
+      "get": {
+        "description": "Outstanding, advance on orders, credit, open invoices (oldest first)\nand receipts + refunds (newest first).",
+        "operationId": "get_customer_summary_api_crm_customers__customer_id__payment_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Customer not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Customer Summary",
+        "tags": [
+          "customer-payments"
         ]
       }
     },
@@ -15054,7 +15794,7 @@
               "schema": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/CancelIn"
+                    "$ref": "#/components/schemas/app__opening_stock__schemas__CancelIn"
                   },
                   {
                     "type": "null"
@@ -18035,6 +18775,85 @@
         ]
       }
     },
+    "/api/crm/sales-invoices/{invoice_id}/apply-credit": {
+      "post": {
+        "description": "Customer credit pays the issued invoice, oldest credit first; `amount`\ndefaults to min(credit, due).",
+        "operationId": "post_invoice_apply_credit_api_crm_sales_invoices__invoice_id__apply_credit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApplyCreditIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyCreditOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Invoice not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Invoice Apply Credit",
+        "tags": [
+          "customer-payments"
+        ]
+      }
+    },
     "/api/crm/sales-invoices/{invoice_id}/cancel": {
       "post": {
         "description": "Cancel an issued invoice (reason required; number kept). Stock,\nserials and the order's reservation are restored.",
@@ -18778,6 +19597,85 @@
         "summary": "Put Order",
         "tags": [
           "sales-orders"
+        ]
+      }
+    },
+    "/api/crm/sales-orders/{order_id}/apply-credit": {
+      "post": {
+        "description": "Customer credit becomes advance on the open order, oldest credit\nfirst; `amount` defaults to min(credit, the order's room for advance).",
+        "operationId": "post_order_apply_credit_api_crm_sales_orders__order_id__apply_credit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApplyCreditIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyCreditOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Order not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Order Apply Credit",
+        "tags": [
+          "customer-payments"
         ]
       }
     },

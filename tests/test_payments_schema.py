@@ -42,6 +42,9 @@ def test_constants():
         "apply_credit",
         "reallocate",
         "order_edit",
+        "refund",
+        "refund_cancel",
+        "payment_cancel",
     )
 
 
@@ -153,6 +156,27 @@ def test_payment_tables_and_checks(db):
             to_target="credit",
             amount=D(1),
             source="manual",
+        ),
+    )
+    # "to nothing" (money leaving: cancel / refund): no to target, no to ids
+    db.add(
+        PaymentAllocationMove(
+            payment_id=p.id,
+            from_target="credit",
+            to_target=None,
+            amount=D(1),
+            source="refund",
+        )
+    )
+    db.flush()
+    _rejects(
+        db,
+        PaymentAllocationMove(
+            payment_id=p.id,
+            from_target="credit",
+            to_order_id=o.id,
+            amount=D(1),
+            source="payment_cancel",
         ),
     )
     _rejects(db, RefundSource(refund_id=refund.id, payment_id=p.id, amount=D(1)))

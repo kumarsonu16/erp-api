@@ -35,6 +35,9 @@ ALLOC_SOURCES = (
     "apply_credit",
     "reallocate",
     "order_edit",
+    "refund",
+    "refund_cancel",
+    "payment_cancel",
 )
 
 
@@ -46,13 +49,15 @@ def _target_check(target: str, order: str, invoice: str) -> str:
     )
 
 
-def _from_check() -> str:
-    """A move's source: NULL (new money, e.g. a receipt being recorded) with
-    no ids, or a target with exactly its id."""
+def _end_check(end: str) -> str:
+    """One end of a move: NULL with no ids (from: new money arriving with a
+    receipt or a cancelled refund; to: money leaving - a cancelled payment or
+    a refund), or a target with exactly its id."""
     return (
-        "(from_target IS NULL AND from_order_id IS NULL AND from_invoice_id IS NULL)"
-        " OR (from_target IS NOT NULL AND ("
-        + _target_check("from_target", "from_order_id", "from_invoice_id")
+        f"({end}_target IS NULL AND {end}_order_id IS NULL"
+        f" AND {end}_invoice_id IS NULL)"
+        f" OR ({end}_target IS NOT NULL AND ("
+        + _target_check(f"{end}_target", f"{end}_order_id", f"{end}_invoice_id")
         + "))"
     )
 
@@ -133,7 +138,9 @@ class PaymentAllocation(UUIDPk, Base):
 
 class PaymentAllocationMove(UUIDPk, Base):
     """Append-only history of money moving between targets. `from_target`
-    NULL = new money arriving (a receipt's first allocation)."""
+    NULL = money arriving (a receipt's first allocation, a cancelled refund
+    giving credit back); `to_target` NULL = money leaving (payment cancelled,
+    refund paid out)."""
 
     __tablename__ = "payment_allocation_moves"
     __table_args__ = (
@@ -145,11 +152,8 @@ class PaymentAllocationMove(UUIDPk, Base):
         ),
         CheckConstraint(_in("source", ALLOC_SOURCES), name="ck_payment_moves_source"),
         CheckConstraint("amount > 0", name="ck_payment_moves_amount"),
-        CheckConstraint(_from_check(), name="ck_payment_moves_from_fks"),
-        CheckConstraint(
-            _target_check("to_target", "to_order_id", "to_invoice_id"),
-            name="ck_payment_moves_to_fks",
-        ),
+        CheckConstraint(_end_check("from"), name="ck_payment_moves_from_fks"),
+        CheckConstraint(_end_check("to"), name="ck_payment_moves_to_fks"),
     )
 
     # insertion order (history is listed by it; created_at is the
@@ -161,7 +165,7 @@ class PaymentAllocationMove(UUIDPk, Base):
     from_target: Mapped[str | None] = mapped_column(String(10))
     from_order_id: Mapped[uuid.UUID | None] = _fk("sales_orders.id")
     from_invoice_id: Mapped[uuid.UUID | None] = _fk("sales_invoices.id")
-    to_target: Mapped[str] = mapped_column(String(10), nullable=False)
+    to_target: Mapped[str | None] = mapped_column(String(10))
     to_order_id: Mapped[uuid.UUID | None] = _fk("sales_orders.id")
     to_invoice_id: Mapped[uuid.UUID | None] = _fk("sales_invoices.id")
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)

@@ -15,7 +15,7 @@ raise ValueError unless the payment is locked in the current transaction
 Functions flush; routers commit."""
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
@@ -171,6 +171,17 @@ def customer_credit(db: Session, customer_id: uuid.UUID) -> Decimal:
     return _sum(
         db,
         PaymentAllocation.target == "credit",
+        PaymentAllocation.payment_id.in_(
+            select(CustomerPayment.id).where(CustomerPayment.customer_id == customer_id)
+        ),
+    )
+
+
+def customer_advance(db: Session, customer_id: uuid.UUID) -> Decimal:
+    """Σ order allocations of the customer's payments."""
+    return _sum(
+        db,
+        PaymentAllocation.target == "order",
         PaymentAllocation.payment_id.in_(
             select(CustomerPayment.id).where(CustomerPayment.customer_id == customer_id)
         ),
@@ -499,7 +510,7 @@ def move(
     actor: User | None,
     alloc: PaymentAllocation,
     amount: Decimal,
-    to_target: str,
+    to_target: str | None,
     *,
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
@@ -507,9 +518,16 @@ def move(
 ) -> None:
     """Move `amount` of `alloc` (locked by the caller) to another target of
     the same payment: the source row shrinks (deleted at 0), the destination
-    row grows or is created; history and audit rows are written."""
+    row grows or is created; history and audit rows are written.
+    `to_target` None = the money leaves (payment cancelled, refund paid out):
+    no destination row, a history row with no `to` end."""
     _require_locked(db, alloc.payment_id)  # source and destination: one payment
-    oid, iid = _target_ids(to_target, order_id, invoice_id)
+    if to_target is None:
+        if order_id is not None or invoice_id is not None:
+            raise ValueError("money leaving has no target ids")
+        oid = iid = None
+    else:
+        oid, iid = _target_ids(to_target, order_id, invoice_id)
     if amount <= 0 or amount > alloc.amount:
         raise ValueError("amount must be positive and at most the allocation")
     src = (alloc.target, alloc.sales_order_id, alloc.sales_invoice_id)
@@ -522,7 +540,8 @@ def move(
     else:
         alloc.amount = remaining
     db.flush()
-    _land(db, actor, alloc.payment_id, amount, to_target, oid, iid, source)
+    if to_target is not None:
+        _land(db, actor, alloc.payment_id, amount, to_target, oid, iid, source)
     db.add(
         PaymentAllocationMove(
             payment_id=alloc.payment_id,
@@ -546,8 +565,46 @@ def move(
         entity_id=alloc.payment_id,
         before=before,
         after={
-            **_where(to_target, oid, iid),
+            **(_where(to_target, oid, iid) if to_target else {"target": None}),
             "amount": str(amount),
             "source": source,
         },
     )
+
+
+def spill(
+    db: Session,
+    actor: User | None,
+    rows: Sequence[PaymentAllocation],
+    limit: Decimal | None,
+    to_target: str | None,
+    *,
+    source: str,
+    order_id: uuid.UUID | None = None,
+    invoice_id: uuid.UUID | None = None,
+) -> list[PaymentAllocation]:
+    """Move money from `rows` (locked) in their order onto one target (None:
+    out of the payments), up to `limit` (None = all of it). Returns the rows
+    that still hold money."""
+    left: list[PaymentAllocation] = []
+    for r in rows:
+        take = r.amount if limit is None else min(r.amount, limit)
+        if take <= 0:
+            left.append(r)
+            continue
+        whole = take == r.amount
+        move(
+            db,
+            actor,
+            r,
+            take,
+            to_target,
+            order_id=order_id,
+            invoice_id=invoice_id,
+            source=source,
+        )
+        if limit is not None:
+            limit -= take
+        if not whole:
+            left.append(r)
+    return left
