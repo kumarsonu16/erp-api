@@ -152,5 +152,15 @@
 - Rehearse 0022 on a copy of the dev DB (backup first), run the full flow on a copy (bank details, partial invoice of a serialized and a quantity product, PDF copies, cancel, close remaining), then migrate the dev DB, update STATUS.md (uncommitted), fill Execution notes and Follow-ups below.
 
 ## Execution notes
+- Built subagent-driven, 7 tasks with a review after each, then a whole-branch review per side (API, then CRM + seams) and one fix wave each. API: 66b93c3, ae639ab, 6319184, c6d667e, 2fa3d9e, 310ce20 (review fixes), 9bc633f (movement invoice refs, clearer GSTIN message). CRM: 8511eaf, f43a4ed, 3c37845, f52d3f1, 70d2940, 22fcd4e.
+- Rulings beyond the spec: draft `invoice_date` is nullable and is sent only when chosen (issue uses body date, else stored date, else today); customer snapshot/ship-to refreshed from the master at draft and at issue, GSTIN state ≠ place of supply → 422; invoice date limited to the current or previous FY; `seller_snapshot` stored at issue and used by the PDF; serial edits/deletes blocked on units on issued or draft invoices; reference edits split onto `PUT /sales-invoices/{id}/references`; PDF available for drafts (original only) and cancelled invoices.
+- Owner approved the five screen mockups before the CRM tasks.
+- 0022 rehearsed on a copy, dev DB migrated (backup `devdb-pre-0022.dump`). Full flow run on a throwaway copy: bank details, partial invoice of a serialized (2 of 3) and a quantity product (4 of 10), draft/second-draft/HSN guards, issue (INV numbering, serials sold, stock and reservations), three PDF copies, references, cancel (stock and serials back, order back to confirmed), second invoice, close remaining (reservation released). Copy dropped.
+- Tests at the end: API 902 passed, 2 skipped; CRM 472 (every file green; the full run times out randomly on a busy machine).
 
 ## Follow-ups
+- Customer payments next (advances against orders, applied to invoices).
+- Credit notes for invoices already reported in GSTR-1; e-invoice/e-way generation (IRN fields are manual now).
+- CRM minors: editor's order link and inventory detail links ignore sales.view/invoices.view; preview error "Line N" not mapped to order line numbers; open-draft redirect reads the cached order only.
+- A partly invoiced order whose customer GSTIN state changed can only be closed and re-ordered (message says so).
+- Customer bill-to shows no address when the customer master has none — nothing warns at invoice time.
