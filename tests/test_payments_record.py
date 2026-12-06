@@ -399,6 +399,40 @@ def test_proof_missing_flag(client, db, ctx):
     assert put_proof(client, ctx, uuid.uuid4(), PNG).status_code == 404
 
 
+def test_get_proof_streams_inline_with_payments_view_only(client, db, ctx):
+    c = cust(db)
+    upi = post(client, ctx, body(c, "100", mode="upi")).json()
+    assert client.get(f"{PAY}/{upi['id']}/proof", headers=ctx.hdr).status_code == 404
+    assert put_proof(client, ctx, upi["id"], PNG, name="slip.png").status_code == 200
+    _make(db, "se-proof@x.com", ["Sales Executive"])  # payments.view, no files.*
+    se = _hdr(client, "se-proof@x.com")
+    r = client.get(f"{PAY}/{upi['id']}/proof", headers=se)
+    assert r.status_code == 200, r.text
+    assert r.content == PNG and r.headers["content-type"] == "image/png"
+    assert r.headers["content-disposition"].startswith("inline;")
+    assert "slip.png" in r.headers["content-disposition"]
+    # refunds share the route
+    post(client, ctx, body(c, "500"))
+    rf = client.post(
+        "/api/crm/customer-refunds",
+        headers=ctx.hdr,
+        json={
+            "customer_id": str(c.id),
+            "payment_date": "2026-12-01",
+            "mode": "upi",
+            "amount": "50",
+        },
+    )
+    assert rf.status_code == 201, rf.text
+    rid = rf.json()["id"]
+    assert put_proof(client, ctx, rid, PNG).status_code == 200
+    assert client.get(f"{PAY}/{rid}/proof", headers=se).content == PNG
+    assert client.get(f"{PAY}/{uuid.uuid4()}/proof", headers=se).status_code == 404
+    _make(db, "emp-proof@x.com", ["Employee"])
+    none = _hdr(client, "emp-proof@x.com")
+    assert client.get(f"{PAY}/{upi['id']}/proof", headers=none).status_code == 403
+
+
 def test_proof_bad_type_or_too_big_422_payment_unchanged(client, db, ctx, monkeypatch):
     c = cust(db)
     upi = post(client, ctx, body(c, "100", mode="upi")).json()

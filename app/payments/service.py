@@ -869,6 +869,14 @@ def _refund_links(db: Session, p: CustomerPayment) -> list[dict[str, Any]]:
     ]
 
 
+_TARGET_RANK = {"invoice": 0, "order": 1}
+
+
+def applied_sort_key(target: str, number: str | None) -> tuple[int, str]:
+    """Invoices first (by number), then order advances, credit last."""
+    return (_TARGET_RANK.get(target, 2), number or "")
+
+
 def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
     allocs = list(
         db.scalars(
@@ -944,7 +952,17 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
                 "source": a.source,
                 "created_at": a.created_at,
             }
-            for a in allocs
+            for a in sorted(
+                allocs,
+                key=lambda a: applied_sort_key(
+                    a.target,
+                    inum.get(a.sales_invoice_id)
+                    if a.sales_invoice_id
+                    else onum.get(a.sales_order_id)
+                    if a.sales_order_id
+                    else None,
+                ),
+            )
         ],
         "moves": [
             {
@@ -1089,6 +1107,9 @@ def _applied(
         .where(PaymentAllocation.payment_id.in_(pids))
         .order_by(PaymentAllocation.created_at, PaymentAllocation.id)
     ).all()
+    rows = sorted(
+        rows, key=lambda r: applied_sort_key(r[0].target, r[1] or r[2])
+    )  # stable: same document keeps its allocation order
     for a, onum, inum in rows:
         out.setdefault(a.payment_id, []).append(
             {"target": a.target, "number": onum or inum, "amount": a.amount}

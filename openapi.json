@@ -14181,6 +14181,59 @@
           "customer-payments"
         ]
       },
+      "get": {
+        "description": "Stream the proof file inline (receipts and refunds); gated by\n`payments.view`, not `files.download`.",
+        "operationId": "get_proof_api_crm_customer_payments__payment_id__proof_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment or its proof not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Get Proof",
+        "tags": [
+          "customer-payments"
+        ]
+      },
       "put": {
         "description": "Attach or replace the proof (PDF, PNG or JPEG, purchase upload size\nlimit). Active payments only. A bad file -> 422 at `body.file`.",
         "operationId": "put_proof_api_crm_customer_payments__payment_id__proof_put",

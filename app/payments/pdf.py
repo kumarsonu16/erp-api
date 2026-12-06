@@ -63,7 +63,11 @@ def _applied_before_cancel(view: dict[str, Any]) -> list[dict[str, Any]]:
             return
         row = held.setdefault(
             (target, oid, iid),
-            {"label": _label(target, order, invoice), "amount": Decimal(0)},
+            {
+                "label": _label(target, order, invoice),
+                "amount": Decimal(0),
+                "sort": svc.applied_sort_key(target, invoice or order),
+            },
         )
         row["amount"] += amount
 
@@ -86,7 +90,9 @@ def _applied_before_cancel(view: dict[str, Any]) -> list[dict[str, Any]]:
             m["to_invoice_number"],
             m["amount"],
         )
-    return [r for r in held.values() if r["amount"] > 0]
+    kept = [r for r in held.values() if r["amount"] > 0]
+    kept.sort(key=lambda r: r["sort"])
+    return [{"label": r["label"], "amount": r["amount"]} for r in kept]
 
 
 def payment_html(db: Session, p: CustomerPayment) -> str:
@@ -109,7 +115,7 @@ def payment_html(db: Session, p: CustomerPayment) -> str:
                 "label": _label(a["target"], a["order_number"], a["invoice_number"]),
                 "amount": a["amount"],
             }
-            for a in view["allocations"]
+            for a in view["allocations"]  # already invoices, orders, credit
         ]
         # money paid back out by active refunds: applied + refunded = amount
         rows += [

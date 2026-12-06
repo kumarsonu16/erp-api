@@ -134,3 +134,29 @@ def test_dashboard_outstanding_receivables(client, db, ctx):
     _make(db, "emp3@x.com", ["Employee"])
     h = _hdr(client, "emp3@x.com")
     assert client.get(f"{PAY}/summary", headers=h).status_code == 403
+
+
+def test_applied_to_order_invoices_then_orders_then_credit(client, db, ctx):
+    c = cust(db)
+    e = opened(client, db, ctx, c)
+    inv = issue_ok(client, ctx, e, "2")
+    p = pay(
+        client,
+        ctx,
+        c,
+        "3000",
+        [("order", e.o["id"], "100"), ("invoice", inv["id"], "1000")],
+    )
+    assert [a["target"] for a in p["allocations"]] == ["invoice", "order", "credit"]
+    (row,) = client.get(PAY, headers=ctx.hdr, params={"customer_id": str(c.id)}).json()[
+        "items"
+    ]
+    assert [a["target"] for a in row["applied_to"]] == ["invoice", "order", "credit"]
+    t = _flat(client.get(f"{PAY}/{p['id']}/pdf", headers=ctx.hdr))
+    adv = t.index("Advance on")
+    assert t.index(inv["number"]) < adv < t.rindex("Credit")
+    # a cancelled receipt's "Applied before cancel" keeps the same order
+    r = client.post(f"{PAY}/{p['id']}/cancel", headers=ctx.hdr, json={"reason": "x"})
+    assert r.status_code == 200, r.text
+    t = _flat(client.get(f"{PAY}/{p['id']}/pdf", headers=ctx.hdr))
+    assert t.index(inv["number"]) < t.index("Advance on") < t.rindex("Credit")

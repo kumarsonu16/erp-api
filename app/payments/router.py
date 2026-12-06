@@ -1,6 +1,7 @@
 import uuid
 from datetime import date
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -18,6 +19,7 @@ from app.auth.models import User
 from app.config import get_settings
 from app.db import get_db
 from app.files.errors import STORAGE_ERROR_RESPONSES, storage_http_error
+from app.files.models import StoredFile
 from app.files.service import FileError
 from app.files.storage import Storage, StorageError, get_storage
 from app.payments import pdf as pdf_svc
@@ -187,6 +189,42 @@ def get_one(
         return _out(db, svc.get_payment(db, payment_id))
     except KNOWN_ERRORS as e:
         raise http_error(e) from e
+
+
+@router.get(
+    "/{payment_id}/proof",
+    response_class=Response,
+    responses={**_ERRORS, 404: {"description": "Payment or its proof not found"}},
+)
+def get_proof(
+    payment_id: uuid.UUID,
+    _: Annotated[User, Depends(require("payments.view"))],
+    db: Db,
+    storage: Annotated[Storage, Depends(get_storage)],
+) -> Response:
+    """Stream the proof file inline (receipts and refunds); gated by
+    `payments.view`, not `files.download`."""
+    try:
+        p = svc.get_payment(db, payment_id)
+    except KNOWN_ERRORS as e:
+        raise http_error(e) from e
+    f = db.get(StoredFile, p.proof_file_id) if p.proof_file_id else None
+    if f is None:
+        raise HTTPException(404, "Payment has no proof")
+    try:
+        content = storage.get(f.key)
+    except FileNotFoundError as e:
+        raise HTTPException(404, "File content not found") from e
+    name = quote(f.original_name, safe="")
+    return Response(
+        content=content,
+        media_type=f.content_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f"inline; filename*=UTF-8''{name}",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.put(
