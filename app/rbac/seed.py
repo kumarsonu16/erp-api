@@ -29,6 +29,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
         "inventory.view",
         *_c("quotations", "view", "create", "edit", "download"),
         *_c("sales", "view", "create"),
+        *_c("payments", "view", "create"),
         *_c("leads", "view", "create", "edit"),
     ],
     "Purchase Manager": [
