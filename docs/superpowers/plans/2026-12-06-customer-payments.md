@@ -161,5 +161,19 @@
 - Back up the dev DB, then migrate it to 0023. Update `docs/STATUS.md` (uncommitted), fill Execution notes and Follow-ups below.
 
 ## Execution notes
+- Built subagent-driven, 2026-12-06: API Tasks 1–5 (586fac2..53ac9e7), CRM Tasks 6–7 (d7dabd3..143368f), each task reviewed; review fix rounds on Tasks 2, 3, 4, 6, 7.
+- Owner waived the screen-mockup gate ("once backend is done then do the frontend as well"); the controller wrote the screen layouts from the spec and the CRM followed them.
+- Final API review (owner scenario walked end to end, every figure reconciled) → fix wave 274c638: oldest-first is (payment_date, created_at, number), not the random uuid; payment fields on invoice/order views are null without `payments.view` (and the invoice `payment_status` filter is 403 without it); system Purchase Manager loses `payments.view` in 0023 (customer receipts aren't theirs; vendor payments get their own codes in R1c); `test_owner_scenario`; API additions for the screens: customer summary `open_orders` with `room_for_advance` (history capped at 50 + `history_total`), order `room_for_advance` / `unpaid_invoices_due` / `customer_credit`, invoice `customer_credit`, apply-credit responses with the new due/advance, user names on payments and moves, `refunds_this_month`, refund cheque fields; PDF view+download.
+- Final CRM review → fix wave b82ef5b (API) + 3f62c7f (CRM): `GET /customer-payments/{id}/proof` behind `payments.view` (files.download is admin-only), applied-to rows ordered invoices → advances → credit, dashboard tile clickable only with `invoices.view`, payment queries refreshed after invoice/order actions, Record payment blocks Save if open items fail to load, cheque fields on refunds, Use credit behind a confirm.
+- Rulings: ₹1 round-off between order and invoice totals accepted (shows as ₹1 due or ₹1 credit); invoice cancel on a closed order goes to credit, per the spec, and the order's Use credit puts it back; the Payments list shows refunds as "Refund of credit" (detail lists the receipts drawn from).
+- Manual check on a copy of the dev DB: the owner scenario (₹1,82,900 UPI advance, two invoices auto-paid, Close remaining → ₹59,000 credit, credit applied to a new order's invoice, refund, invoice cancel, refused payment cancel, refund cancel, payment cancel) matched at every step; receipt, cancelled receipt and refund voucher PDFs checked by eye. Dev DB backed up and migrated to 0023.
+- Final: API 984 passed / 2 skipped, CRM 577 passed.
 
 ## Follow-ups
+- ₹1 round-off: a customer who paid the exact order total can end with ₹1 due or ₹1 credit; consider letting the last invoice of a fully paid order absorb it.
+- Proof and file reads return 500 on a Drive error (writes map to 502/503); map `StorageError` via `storage_http_error` on `/customer-payments/{id}/proof` and `/files/{id}/content`.
+- Customer payment summary runs 2 queries per open order; batch them if customers get many open orders.
+- A merged credit row keeps its first `source`; the move history is the true record (the CRM doesn't show the row source).
+- No journals yet: receipts/refunds don't post to accounts (Option A); journals and ledgers come in a later round.
+- Vendor payments (R1c) need their own permission codes, not `payments.*`.
+- The customer summary history shows the newest 50; "View all" goes to the Payments list filtered by customer.
