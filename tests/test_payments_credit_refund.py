@@ -1,21 +1,27 @@
 """Apply credit (invoice / order), re-allocate, cancel payment, refunds and
 cancel refund, the customer payment summary, permissions."""
 
+import uuid
+from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.audit.models import AuditLog
+from app.customers.models import Customer
 from app.invoices import service as isvc
+from app.numbering.models import DocumentSequence
 from app.payments import allocations as alloc
 from app.payments import service as psvc
 from app.payments.models import (
     CustomerPayment,
     PaymentAllocation,
+    PaymentAllocationMove,
     RefundSource,
 )
+from app.payments.schemas import ReceiptIn, RefundIn
 from tests.helpers_sales import make_ctx
 from tests.test_payments_hooks import (
     CREDIT,
@@ -547,3 +553,143 @@ def test_permissions_create_vs_delete(client, db, ctx):
     assert cancel_refund(client, ctx, rf.json()["id"]).status_code == 200
     assert cancel(client, ctx, p["id"]).status_code == 200
     assert_invariant(db)
+
+
+# --- review fixes -----------------------------------------------------------------
+
+
+def test_lock_for_skips_credit_of_payments_committed_after_read(engine, monkeypatch):
+    """A receipt committed between reading the customer's payment ids and
+    locking them adds credit on an unlocked payment: it is left alone this
+    time (no KeyError / ValueError)."""
+    when = date(2025, 6, 2)  # previous FY: its own receipt / refund series
+    tag = uuid.uuid4().hex[:8]
+    with Session(engine) as s:
+        c = Customer(
+            client_id=f"C{tag}",
+            customer_type="company",
+            company_name="Race Credit Co",
+            gst_registration_type="regular",
+            place_of_supply="27",
+        )
+        s.add(c)
+        s.commit()
+        cid = c.id
+
+    def receipt(s, amount):
+        data = ReceiptIn.model_validate(
+            {
+                "customer_id": str(cid),
+                "payment_date": when.isoformat(),
+                "mode": "cash",
+                "amount": amount,
+            }
+        )
+        p = psvc.record_receipt(s, None, data)
+        s.commit()
+        return p.id
+
+    real = alloc.lock_payments
+    late: list[uuid.UUID] = []
+
+    def racing(db_, ids):
+        if not late:
+            late.append(uuid.uuid4())  # guard: inject once
+            with Session(engine) as other:
+                late[0] = receipt(other, "500")
+        return real(db_, ids)
+
+    try:
+        with Session(engine) as s:
+            first = receipt(s, "1000")
+        monkeypatch.setattr(alloc, "lock_payments", racing)
+        with Session(engine) as s:
+            r = psvc.record_refund(
+                s,
+                None,
+                RefundIn.model_validate(
+                    {
+                        "customer_id": str(cid),
+                        "payment_date": when.isoformat(),
+                        "mode": "cash",
+                        "amount": "1000",
+                    }
+                ),
+            )
+            s.commit()
+            assert r.number == "RFND/25-26/00001"
+        monkeypatch.setattr(alloc, "lock_payments", real)
+        with Session(engine) as s:
+            left = {
+                a.payment_id: (a.target, a.amount)
+                for a in s.scalars(
+                    select(PaymentAllocation).where(
+                        PaymentAllocation.payment_id.in_([first, late[0]])
+                    )
+                )
+            }
+            assert left == {late[0]: ("credit", D(500))}
+    finally:
+        monkeypatch.setattr(alloc, "lock_payments", real)
+        with Session(engine) as s:
+            pids = list(
+                s.scalars(
+                    select(CustomerPayment.id).where(CustomerPayment.customer_id == cid)
+                )
+            )
+        with Session(engine) as s:  # audit_logs are append-only
+            s.execute(text("SET LOCAL session_replication_role = replica"))
+            s.execute(delete(AuditLog).where(AuditLog.entity_id.in_(pids)))
+            s.commit()
+        with Session(engine) as s:
+            s.execute(delete(RefundSource).where(RefundSource.refund_id.in_(pids)))
+            s.execute(
+                delete(PaymentAllocationMove).where(
+                    PaymentAllocationMove.payment_id.in_(pids)
+                )
+            )
+            s.execute(
+                delete(PaymentAllocation).where(PaymentAllocation.payment_id.in_(pids))
+            )
+            s.execute(delete(CustomerPayment).where(CustomerPayment.id.in_(pids)))
+            s.execute(delete(Customer).where(Customer.id == cid))
+            s.execute(
+                delete(DocumentSequence).where(
+                    DocumentSequence.doc_type.in_(
+                        ("payment_received", "customer_refund")
+                    ),
+                    DocumentSequence.fiscal_year == "2025-26",
+                )
+            )
+            s.commit()
+
+
+def test_cancel_refund_source_not_active_receipt_409(client, db, ctx):
+    c = cust(db)
+    p = pay(client, ctx, c, "1000")
+    rf = refund(client, ctx, c, "300").json()
+    # simulate a source that is no longer an active receipt
+    db.expire_all()
+    db.get(CustomerPayment, p["id"]).status = "cancelled"
+    db.commit()
+    r = cancel_refund(client, ctx, rf["id"])
+    assert r.status_code == 409, r.text
+    db.expire_all()
+    assert db.get(CustomerPayment, rf["id"]).status == "active"
+
+
+def test_cancel_payment_locks_invoice_parent_orders(client, db, ctx, monkeypatch):
+    c = cust(db)
+    a = opened(client, db, ctx, c)
+    ia = issue_ok(client, ctx, a, "1")
+    p = pay(client, ctx, c, "1000", [("invoice", ia["id"], "1000")])
+    calls = []
+    real = psvc.lock_docs
+
+    def spy(db_, oids, iids):
+        calls.append(({str(x) for x in oids}, {str(x) for x in iids}))
+        return real(db_, oids, iids)
+
+    monkeypatch.setattr(psvc, "lock_docs", spy)
+    assert cancel(client, ctx, p["id"]).status_code == 200
+    assert calls == [({a.o["id"]}, {ia["id"]})]

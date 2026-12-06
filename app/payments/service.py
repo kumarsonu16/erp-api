@@ -547,9 +547,9 @@ def cancel_payment(
             PaymentAllocation.sales_order_id, PaymentAllocation.sales_invoice_id
         ).where(PaymentAllocation.payment_id == p.id)
     ).all()
-    oids = {o for o, _ in where if o}
     iids = {i for _, i in where if i}
-    lock_docs(db, oids, iids)
+    oids = {o for o, _ in where if o} | _orders_of(db, iids)
+    lock_docs(db, oids, iids)  # orders (incl. the invoices'), then invoices
     alloc.lock_payments(db, [p.id])  # refreshes p
     _active_receipt(p)
     refunds = _refunds_from(db, p.id)
@@ -658,7 +658,13 @@ def cancel_refund(
     if r.status != "active":
         raise PaymentError(f"Refund is {r.status}", 409)
     for pid, amount in sorted(sources):
-        alloc.add(db, actor, locked[pid], amount, "credit", source="refund_cancel")
+        src = locked.get(pid)
+        if src is None or src.kind != "receipt" or src.status != "active":
+            raise PaymentError(
+                "A payment this refund drew from is no longer an active receipt",
+                409,
+            )
+        alloc.add(db, actor, src, amount, "credit", source="refund_cancel")
     _mark_cancelled(db, actor, r, reason)
     return r
 

@@ -313,7 +313,9 @@ def lock_for(
 
     Callers lock the order / invoice rows first (lock order), so no row can
     appear on them from an unlocked payment meanwhile; for credit, every
-    payment of the customer is locked. Call it once per transaction step —
+    payment of the customer read beforehand is locked, and only rows of
+    locked payments are returned (credit on a receipt committed after that
+    read is left out). Call it once per transaction step —
     see `lock_payments` on calling twice."""
     oids, iids = sorted(set(order_ids)), sorted(set(invoice_ids))
     conds = []
@@ -350,10 +352,12 @@ def lock_for(
         db.scalars(select(PaymentAllocation.payment_id).where(or_(*conds)).distinct())
     )
     payments = lock_payments(db, sorted(pids))
+    # only rows of the payments just locked: a receipt committed after the
+    # ids were read may add credit on an unlocked payment - not used now
     rows = list(
         db.scalars(
             select(PaymentAllocation)
-            .where(or_(*conds))
+            .where(or_(*conds), PaymentAllocation.payment_id.in_(list(payments)))
             .order_by(PaymentAllocation.id)
             .with_for_update()
             .execution_options(populate_existing=True)
