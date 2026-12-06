@@ -137,6 +137,23 @@ def test_payment_tables_and_checks(db):
             source="reallocate",
         ),
     )
+    # "from nothing" (new money) moves: no from target, and then no from ids
+    db.add(
+        PaymentAllocationMove(
+            payment_id=p.id, to_target="credit", amount=D(1), source="manual"
+        )
+    )
+    db.flush()
+    _rejects(
+        db,
+        PaymentAllocationMove(
+            payment_id=p.id,
+            from_order_id=o.id,
+            to_target="credit",
+            amount=D(1),
+            source="manual",
+        ),
+    )
     _rejects(db, RefundSource(refund_id=refund.id, payment_id=p.id, amount=D(1)))
     other = _pay(o.customer_id)
     db.add(other)
@@ -157,6 +174,7 @@ def test_payment_indexes_match_models(engine):
         "ix_payment_allocations_payment_id",
         "ix_payment_allocations_sales_order_id",
         "ix_payment_allocations_sales_invoice_id",
+        "ix_payment_allocations_credit",
     } <= {i["name"] for i in insp.get_indexes("payment_allocations")}
 
 

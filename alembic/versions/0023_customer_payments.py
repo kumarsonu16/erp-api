@@ -48,6 +48,15 @@ def _target_check(target: str, order: str, invoice: str) -> str:
     )
 
 
+def _from_check() -> str:
+    return (
+        "(from_target IS NULL AND from_order_id IS NULL AND from_invoice_id IS NULL)"
+        " OR (from_target IS NOT NULL AND ("
+        + _target_check("from_target", "from_order_id", "from_invoice_id")
+        + "))"
+    )
+
+
 def _created_at() -> sa.Column:
     return sa.Column(
         "created_at",
@@ -136,6 +145,12 @@ def upgrade() -> None:
         "payment_allocations",
         ["sales_invoice_id"],
     )
+    op.create_index(
+        "ix_payment_allocations_credit",
+        "payment_allocations",
+        ["payment_id"],
+        postgresql_where=sa.text("target = 'credit'"),
+    )
 
     op.create_table(
         "payment_allocation_moves",
@@ -146,7 +161,7 @@ def upgrade() -> None:
             sa.ForeignKey("customer_payments.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("from_target", sa.String(10), nullable=False),
+        sa.Column("from_target", sa.String(10)),  # NULL = new money
         sa.Column("from_order_id", uid, sa.ForeignKey("sales_orders.id")),
         sa.Column("from_invoice_id", uid, sa.ForeignKey("sales_invoices.id")),
         sa.Column("to_target", sa.String(10), nullable=False),
@@ -164,10 +179,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(_in("source", SOURCES), name="ck_payment_moves_source"),
         sa.CheckConstraint("amount > 0", name="ck_payment_moves_amount"),
-        sa.CheckConstraint(
-            _target_check("from_target", "from_order_id", "from_invoice_id"),
-            name="ck_payment_moves_from_fks",
-        ),
+        sa.CheckConstraint(_from_check(), name="ck_payment_moves_from_fks"),
         sa.CheckConstraint(
             _target_check("to_target", "to_order_id", "to_invoice_id"),
             name="ck_payment_moves_to_fks",
@@ -201,7 +213,7 @@ def upgrade() -> None:
     # existing Sales Executive role gets view/create (idempotent)
     conn = op.get_bind()
     role_id = conn.execute(
-        sa.text("SELECT id FROM roles WHERE name = :n"), {"n": ROLE}
+        sa.text("SELECT id FROM roles WHERE name = :n AND is_system"), {"n": ROLE}
     ).scalar()
     if role_id is None:
         return
@@ -230,7 +242,7 @@ def downgrade() -> None:
     conn.execute(
         sa.text(
             "DELETE FROM role_permissions WHERE role_id = "
-            "(SELECT id FROM roles WHERE name = :n) AND permission_id IN "
+            "(SELECT id FROM roles WHERE name = :n AND is_system) AND permission_id IN "
             "(SELECT id FROM permissions WHERE code IN :codes)"
         ).bindparams(sa.bindparam("codes", expanding=True)),
         {"n": ROLE, "codes": list(CODES)},

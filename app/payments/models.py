@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -39,6 +40,17 @@ def _target_check(target: str, order: str, invoice: str) -> str:
         f"({target} = 'order' AND {order} IS NOT NULL AND {invoice} IS NULL) OR "
         f"({target} = 'invoice' AND {invoice} IS NOT NULL AND {order} IS NULL) OR "
         f"({target} = 'credit' AND {order} IS NULL AND {invoice} IS NULL)"
+    )
+
+
+def _from_check() -> str:
+    """A move's source: NULL (new money, e.g. a receipt being recorded) with
+    no ids, or a target with exactly its id."""
+    return (
+        "(from_target IS NULL AND from_order_id IS NULL AND from_invoice_id IS NULL)"
+        " OR (from_target IS NOT NULL AND ("
+        + _target_check("from_target", "from_order_id", "from_invoice_id")
+        + "))"
     )
 
 
@@ -94,6 +106,12 @@ class PaymentAllocation(UUIDPk, Base):
             _target_check("target", "sales_order_id", "sales_invoice_id"),
             name="ck_payment_allocations_target_fks",
         ),
+        # a customer's credit rows, oldest first (apply credit, refunds)
+        Index(
+            "ix_payment_allocations_credit",
+            "payment_id",
+            postgresql_where=text("target = 'credit'"),
+        ),
     )
 
     payment_id: Mapped[uuid.UUID] = _fk(
@@ -111,7 +129,8 @@ class PaymentAllocation(UUIDPk, Base):
 
 
 class PaymentAllocationMove(UUIDPk, Base):
-    """Append-only history of money moving between targets."""
+    """Append-only history of money moving between targets. `from_target`
+    NULL = new money arriving (a receipt's first allocation)."""
 
     __tablename__ = "payment_allocation_moves"
     __table_args__ = (
@@ -123,10 +142,7 @@ class PaymentAllocationMove(UUIDPk, Base):
         ),
         CheckConstraint(_in("source", ALLOC_SOURCES), name="ck_payment_moves_source"),
         CheckConstraint("amount > 0", name="ck_payment_moves_amount"),
-        CheckConstraint(
-            _target_check("from_target", "from_order_id", "from_invoice_id"),
-            name="ck_payment_moves_from_fks",
-        ),
+        CheckConstraint(_from_check(), name="ck_payment_moves_from_fks"),
         CheckConstraint(
             _target_check("to_target", "to_order_id", "to_invoice_id"),
             name="ck_payment_moves_to_fks",
@@ -136,7 +152,7 @@ class PaymentAllocationMove(UUIDPk, Base):
     payment_id: Mapped[uuid.UUID] = _fk(
         "customer_payments.id", index=True, ondelete="CASCADE"
     )
-    from_target: Mapped[str] = mapped_column(String(10), nullable=False)
+    from_target: Mapped[str | None] = mapped_column(String(10))
     from_order_id: Mapped[uuid.UUID | None] = _fk("sales_orders.id")
     from_invoice_id: Mapped[uuid.UUID | None] = _fk("sales_invoices.id")
     to_target: Mapped[str] = mapped_column(String(10), nullable=False)
