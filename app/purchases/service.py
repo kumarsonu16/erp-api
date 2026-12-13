@@ -9,6 +9,7 @@ from sqlalchemy import Column, Date, and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.accounting.posting import post_purchase_invoice, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import fiscal_year
@@ -1016,6 +1017,7 @@ def _apply_confirm(
         after=draft.corrected or {"data": data.model_dump(mode="json")},
     )
     db.flush()
+    post_purchase_invoice(db, draft, actor)
 
 
 def confirm_draft(
@@ -1399,6 +1401,9 @@ def _apply_cancel(
         },
     )
     db.flush()
+    reverse_source(
+        db, "purchase_invoice", inv.id, actor=actor, reason=reason or "Cancelled"
+    )
 
 
 def cancel_invoice(

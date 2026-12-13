@@ -4,6 +4,7 @@ source-linked entries. Runs in the caller's transaction."""
 import logging
 import uuid
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +12,9 @@ from sqlalchemy.orm import Session
 from app.accounting.models import JournalEntry
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
+from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
+from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
+from app.vendors.models import Vendor
 
 log = logging.getLogger(__name__)
 
@@ -111,4 +115,78 @@ def reverse_source(
         actor=actor or system_actor(db),
         reason=reason,
         entry_date=entry_date,
+    )
+
+
+_PAISE = Decimal("0.01")
+
+
+def post_purchase_invoice(
+    db: Session, inv: PurchaseInvoice, actor: User | None
+) -> JournalEntry:
+    """Dr inventory, input taxes, cess, purchase charges / Cr payables. Any gap
+    between the stored grand total and the sum of its parts goes to 4900."""
+    rows = db.execute(
+        select(PurchaseInvoiceLine.taxable, PurchaseInvoiceLine.cess).where(
+            PurchaseInvoiceLine.purchase_invoice_id == inv.id
+        )
+    ).all()
+    zero = Decimal(0)
+    taxable = sum((r.taxable or zero for r in rows), zero)
+    cess = sum((r.cess or zero for r in rows), zero)
+    debits = [
+        ("1200", taxable),
+        ("1300", inv.cgst or zero),
+        ("1301", inv.sgst or zero),
+        ("1302", inv.igst or zero),
+        ("1303", cess),
+        ("5210", inv.other_charges or zero),
+    ]
+    lines = [LineIn(code, debit=amt) for code, amt in debits]
+    diff = inv.grand_total - sum((amt for _, amt in debits), zero)
+    if diff > 0:
+        lines.append(LineIn("4900", debit=diff))
+    elif diff < 0:
+        lines.append(LineIn("4900", credit=-diff))
+    lines.append(
+        LineIn(
+            "2000", credit=inv.grand_total, party_type="vendor", party_id=inv.vendor_id
+        )
+    )
+    vendor = db.get(Vendor, inv.vendor_id)
+    narration = f"Purchase {inv.number} \u2014 {vendor.name if vendor else '?'}"
+    if inv.vendor_invoice_no:
+        narration += f" (bill {inv.vendor_invoice_no})"
+    return post(
+        db,
+        entry_date=inv.invoice_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="purchase_invoice",
+        source_id=inv.id,
+    )
+
+
+def post_opening_stock(
+    db: Session, entry: OpeningStockEntry, actor: User | None
+) -> JournalEntry:
+    """Dr inventory / Cr opening balance equity for qty x unit cost."""
+    value = sum(
+        (
+            ln.qty * ln.unit_cost
+            for ln in db.scalars(
+                select(OpeningStockLine).where(OpeningStockLine.entry_id == entry.id)
+            )
+        ),
+        Decimal(0),
+    ).quantize(_PAISE)
+    return post(
+        db,
+        entry_date=entry.entry_date,
+        narration=f"Opening stock {entry.number}",
+        lines=[LineIn("1200", debit=value), LineIn("3200", credit=value)],
+        actor=actor,
+        source_type="opening_stock",
+        source_id=entry.id,
     )
