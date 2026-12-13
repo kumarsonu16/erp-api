@@ -189,10 +189,23 @@ Walks, oldest first: confirmed/cancelled purchase invoices, confirmed/cancelled 
 - [ ] Back up the dev DB, migrate to 0024, run the backfill. Update `docs/STATUS.md` (uncommitted), fill Execution notes and Follow-ups below.
 
 ## Execution notes
-(filled in during the build)
+- Built subagent-driven, 2026-12-13: API Tasks 1–6 (026e3fd..d328ee1), CRM Tasks 7–8 (21b25a8..aa9efe0), each task reviewed; review fix rounds on Tasks 2, 5, 6, 8.
+- Rulings: a zero-value opening stock / purchase / invoice posts no journal (a zero entry can't balance) and still confirms/cancels; the journals list pages with `limit`/`offset` (default 50, max 200) like the other document lists, not `page`/`page_size`; `GET /journals/{id}` carries `total` so the entry sheet shows a server figure; `journals` added to the in-use modules (roles screen); a review finding that invoice cancel could post a "None" reversal reason was rejected (cancel already refuses an empty reason with 422).
+- Receipts post their own entry before their allocation moves (the only locks after the journal counter are the new payment's own rows, so no deadlock); confirmed by the Task 4 review.
+- Backfill orders events by (date, phase: originals → moves → reversals); reversals are dated the IST date of `cancelled_at`; skip is per source, so partly posted history is completed without doubling.
+- Final review → fix wave 97d529d (API) + dc87b38 (CRM): every document action that posts or reverses entries refreshes the `journals` queries; purchase posting tolerates a missing grand total.
+- Manual check on a copy of the dev DB: migrated to 0024, `--dry-run` then real backfill (9 posted, 2 reversed, Σ Dr = Σ Cr = ₹1,12,044.00), second run posted nothing; Customer Advances ₹10,000 = advance + credit held; Receivable ₹0 = issued invoices ₹18,880 − money on invoices ₹18,880; Inventory ₹2,966.10 = stock value. Copy dropped.
+- Dev DB backed up to `var/backups/erp-before-0024-2026-12-13.dump`, migrated to 0024 and backfilled (same figures).
+- Final: API 1039 passed / 2 skipped, CRM 603 passed.
 
 ## Follow-ups
 - Purchase grand-total mismatch is posted to Round Off without a cap; consider blocking confirm when it exceeds ₹1.
 - Stock cost is `taxable/qty` rounded to 4 dp, so Inventory (1200) can differ from stock value by paise over time; a reconciliation check belongs in round 4 (stock report).
 - Other charges/freight go to 5210 and are not in stock cost; revisit if landed cost is wanted.
 - One bank account (1010) for all non-cash modes; multiple banks come with account management.
+- Advance-move journal rows can't be opened from the Journals list (`source_id` is the move id); return the payment id for move entries and link to the payment.
+- Journals date filter reuses the sales ranges; add "This month" and "This FY" for accountants.
+- The concurrency test covers invoice issue + receipt; add apply credit as the spec asked (same lock order by reading, low risk).
+- Two older committed-DB race tests (payments overpay, credit lock) and the serial race test run with posting switched off; the new posting-on concurrency test covers the journal counter.
+- Purchase mutations' journal refresh has no CRM test (the shared helpers do).
+- No manual journal entry screen, vendor payments or ledgers yet — next rounds.
