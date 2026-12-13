@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ party.name }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<table class="head"><tr>
+  <td>
+    {% if company.logo %}<img class="logo" src="{{ company.logo }}" alt=""><br>{% endif %}
+    <div class="co-name">{{ company.name }}</div>
+    {% if company.trade_name and company.trade_name != company.name %}<div class="muted">{{ company.trade_name }}</div>{% endif %}
+    {% for l in company.address %}<div>{{ l }}</div>{% endfor %}
+    {% if company.gstin %}<div>GSTIN: {{ company.gstin }}</div>{% endif %}
+    {% if company.phone %}<div>Phone: {{ company.phone }}</div>{% endif %}
+    {% if company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+  </td>
+  <td>
+    <h1 class="title">{{ title }}</h1>
+    <table class="meta">
+      <tr><td class="k">Period</td><td>{{ period_from }} to {{ period_to }}</td></tr>
+      <tr><td class="k">Generated</td><td>{{ generated }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<table class="parties"><tr>
+  <td>
+    <div class="label">{{ party_label }}</div>
+    <strong>{{ party.name }}</strong>
+    {% for l in party.address %}<div>{{ l }}</div>{% endfor %}
+    {% if party.gstin %}<div>GSTIN: {{ party.gstin }}</div>{% endif %}
+  </td>
+</tr></table>
+
+<table class="items">
+  <thead><tr>
+    <th>Date</th><th>Document</th>
+    <th class="r">{{ inc_label }}</th><th class="r">{{ dec_label }}</th><th class="r">Balance</th>
+  </tr></thead>
+  <tbody>
+  {% if opening != 0 %}
+  <tr><td>{{ period_from }}</td><td>Balance brought forward</td><td></td><td></td><td class="r">{{ opening | inr }}</td></tr>
+  {% endif %}
+  {% for r in rows %}
+  <tr>
+    <td>{{ r.date }}</td>
+    <td>{{ r.doc_type }}{% if r.doc_number %} {{ r.doc_number }}{% endif %}</td>
+    <td class="r">{% if r.increase != 0 %}{{ r.increase | inr }}{% endif %}</td>
+    <td class="r">{% if r.decrease != 0 %}{{ r.decrease | inr }}{% endif %}</td>
+    <td class="r">{{ r.balance | inr }}</td>
+  </tr>
+  {% endfor %}
+  {% if not rows %}
+  <tr><td colspan="5" class="muted">No entries in this period.</td></tr>
+  {% endif %}
+  <tr class="grand"><td colspan="4"><strong>Closing balance</strong></td><td class="r"><strong>{{ closing | inr }}</strong></td></tr>
+  </tbody>
+</table>
+
+<div class="words r" style="font-size:11pt">{{ footer }}</div>
+
+{% if open_documents %}
+<div class="block"><div class="label">Open {{ "bills" if party.kind == "vendor" else "invoices" }}</div></div>
+<table class="items">
+  <thead><tr><th>Document</th><th>Date</th><th>Due date</th><th class="r">Due</th></tr></thead>
+  <tbody>
+  {% for d in open_documents %}
+  <tr>
+    <td>{{ d.number }}</td>
+    <td>{{ d.date }}</td>
+    <td>{{ d.due_date }}{% if d.overdue %} <strong>(overdue)</strong>{% endif %}</td>
+    <td class="r">{{ d.due | inr }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</body>
+</html>

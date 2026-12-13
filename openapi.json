@@ -7067,6 +7067,225 @@
         "title": "JournalSummary",
         "type": "object"
       },
+      "Ledger": {
+        "properties": {
+          "closing_balance": {
+            "title": "Closing Balance",
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/LedgerCurrent"
+          },
+          "open_documents": {
+            "items": {
+              "$ref": "#/components/schemas/OpenDocument"
+            },
+            "title": "Open Documents",
+            "type": "array"
+          },
+          "opening_balance": {
+            "title": "Opening Balance",
+            "type": "string"
+          },
+          "party": {
+            "$ref": "#/components/schemas/LedgerParty"
+          },
+          "period": {
+            "$ref": "#/components/schemas/LedgerPeriod"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "party",
+          "period",
+          "opening_balance",
+          "rows",
+          "closing_balance",
+          "current",
+          "open_documents"
+        ],
+        "title": "Ledger",
+        "type": "object"
+      },
+      "LedgerCurrent": {
+        "properties": {
+          "advance": {
+            "title": "Advance",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "due",
+          "overdue",
+          "advance"
+        ],
+        "title": "LedgerCurrent",
+        "type": "object"
+      },
+      "LedgerParty": {
+        "properties": {
+          "address": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Address",
+            "type": "array"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "vendor",
+              "customer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "gstin",
+          "address"
+        ],
+        "title": "LedgerParty",
+        "type": "object"
+      },
+      "LedgerPeriod": {
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "LedgerPeriod",
+        "type": "object"
+      },
+      "LedgerRow": {
+        "properties": {
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "decrease": {
+            "title": "Decrease",
+            "type": "string"
+          },
+          "doc_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Id"
+          },
+          "doc_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "purchase_invoice",
+                  "sales_invoice",
+                  "vendor_payment",
+                  "customer_payment"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Kind"
+          },
+          "doc_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Number"
+          },
+          "doc_type": {
+            "title": "Doc Type",
+            "type": "string"
+          },
+          "increase": {
+            "title": "Increase",
+            "type": "string"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "doc_type",
+          "doc_kind",
+          "doc_number",
+          "doc_id",
+          "narration",
+          "increase",
+          "decrease",
+          "balance"
+        ],
+        "title": "LedgerRow",
+        "type": "object"
+      },
       "LineIn": {
         "additionalProperties": false,
         "properties": {
@@ -7373,6 +7592,86 @@
           "name"
         ],
         "title": "NameMatch",
+        "type": "object"
+      },
+      "OpenDocument": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "purchase_invoice",
+                  "sales_invoice",
+                  "vendor_payment",
+                  "customer_payment"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "number",
+          "date",
+          "due_date",
+          "due",
+          "overdue"
+        ],
+        "title": "OpenDocument",
         "type": "object"
       },
       "OpenInvoiceOut": {
@@ -12027,6 +12326,111 @@
           "serials_pending"
         ],
         "title": "StockRow",
+        "type": "object"
+      },
+      "SummaryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SummaryTotals"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "totals"
+        ],
+        "title": "SummaryPage",
+        "type": "object"
+      },
+      "SummaryRow": {
+        "properties": {
+          "advance": {
+            "title": "Advance",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_unpaid_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Unpaid Date"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "string"
+          },
+          "party_id": {
+            "format": "uuid",
+            "title": "Party Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "party_id",
+          "name",
+          "due",
+          "overdue",
+          "advance",
+          "oldest_unpaid_date"
+        ],
+        "title": "SummaryRow",
+        "type": "object"
+      },
+      "SummaryTotals": {
+        "properties": {
+          "advance": {
+            "title": "Advance",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "due",
+          "overdue",
+          "advance"
+        ],
+        "title": "SummaryTotals",
         "type": "object"
       },
       "TokenResponse": {
@@ -17049,6 +17453,205 @@
         ]
       }
     },
+    "/api/crm/customers/{customer_id}/ledger": {
+      "get": {
+        "description": "Needs payments.view. Same shape as the vendor ledger; positive\nbalance = the customer owes you.",
+        "operationId": "get_customer_ledger_api_crm_customers__customer_id__ledger_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date (default: start of this FY)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date (default: start of this FY)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "End date (default: today, IST)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End date (default: today, IST)",
+              "title": "To"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ledger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party not found"
+          },
+          "422": {
+            "description": "'from' is after 'to'"
+          }
+        },
+        "summary": "Get Customer Ledger",
+        "tags": [
+          "ledgers"
+        ]
+      }
+    },
+    "/api/crm/customers/{customer_id}/ledger/pdf": {
+      "get": {
+        "description": "Needs payments.view and payments.download.",
+        "operationId": "get_customer_ledger_pdf_api_crm_customers__customer_id__ledger_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date (default: start of this FY)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date (default: start of this FY)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "End date (default: today, IST)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End date (default: today, IST)",
+              "title": "To"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party not found"
+          },
+          "422": {
+            "description": "'from' is after 'to'"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Customer Ledger Pdf",
+        "tags": [
+          "ledgers"
+        ]
+      }
+    },
     "/api/crm/customers/{customer_id}/opening-balance": {
       "delete": {
         "description": "Remove the customer's opening balance (reverses its entry); 409 once\nmoney is applied to it or drawn from it.",
@@ -18850,6 +19453,121 @@
         "summary": "Confirm",
         "tags": [
           "opening-stock"
+        ]
+      }
+    },
+    "/api/crm/payables": {
+      "get": {
+        "description": "Needs vendor_payments.view. Vendors with a due or an advance: due,\noverdue, advance, oldest unpaid bill date; totals cover every match.",
+        "operationId": "get_payables_api_crm_payables_get",
+        "parameters": [
+          {
+            "description": "Only parties with a due / an overdue amount",
+            "in": "query",
+            "name": "only",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "due",
+                    "overdue"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only parties with a due / an overdue amount",
+              "title": "Only"
+            }
+          },
+          {
+            "description": "Party name contains",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Party name contains",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party not found"
+          },
+          "422": {
+            "description": "'from' is after 'to'"
+          }
+        },
+        "summary": "Get Payables",
+        "tags": [
+          "ledgers"
         ]
       }
     },
@@ -21174,6 +21892,121 @@
         "summary": "Post Send",
         "tags": [
           "quotations"
+        ]
+      }
+    },
+    "/api/crm/receivables": {
+      "get": {
+        "description": "Needs payments.view. Customers with a due or an advance / credit\n(advance = advance on orders + credit).",
+        "operationId": "get_receivables_api_crm_receivables_get",
+        "parameters": [
+          {
+            "description": "Only parties with a due / an overdue amount",
+            "in": "query",
+            "name": "only",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "due",
+                    "overdue"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only parties with a due / an overdue amount",
+              "title": "Only"
+            }
+          },
+          {
+            "description": "Party name contains",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Party name contains",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party not found"
+          },
+          "422": {
+            "description": "'from' is after 'to'"
+          }
+        },
+        "summary": "Get Receivables",
+        "tags": [
+          "ledgers"
         ]
       }
     },
@@ -25160,6 +25993,205 @@
         "summary": "Patch Vendor",
         "tags": [
           "vendors"
+        ]
+      }
+    },
+    "/api/crm/vendors/{vendor_id}/ledger": {
+      "get": {
+        "description": "Needs vendor_payments.view. Statement from journal lines: opening\nbalance at `from`, one row per document (moves between advance and bills\nare hidden), closing balance, current due / overdue / advance and the\nopen bills. Positive balance = you owe the vendor.",
+        "operationId": "get_vendor_ledger_api_crm_vendors__vendor_id__ledger_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date (default: start of this FY)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date (default: start of this FY)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "End date (default: today, IST)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End date (default: today, IST)",
+              "title": "To"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ledger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party not found"
+          },
+          "422": {
+            "description": "'from' is after 'to'"
+          }
+        },
+        "summary": "Get Vendor Ledger",
+        "tags": [
+          "ledgers"
+        ]
+      }
+    },
+    "/api/crm/vendors/{vendor_id}/ledger/pdf": {
+      "get": {
+        "description": "Needs vendor_payments.view and vendor_payments.download.",
+        "operationId": "get_vendor_ledger_pdf_api_crm_vendors__vendor_id__ledger_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date (default: start of this FY)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date (default: start of this FY)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "End date (default: today, IST)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End date (default: today, IST)",
+              "title": "To"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party not found"
+          },
+          "422": {
+            "description": "'from' is after 'to'"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Vendor Ledger Pdf",
+        "tags": [
+          "ledgers"
         ]
       }
     },
