@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.accounting.posting import post_sales_invoice, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
@@ -640,6 +641,7 @@ def issue(
     db.flush()
     # order advance -> this invoice; leftovers -> credit if now invoiced
     hooks.on_invoice_issued(db, actor, inv)
+    post_sales_invoice(db, inv, actor)  # journal counter is the last lock
     _audit(db, actor, inv, "issued", before=before, after=_audit_state(inv, lines))
     return inv
 
@@ -721,6 +723,8 @@ def cancel(
     db.flush()
     # its money -> back to the order as advance (credit if it was closed)
     hooks.on_invoice_cancelled(db, actor, inv, o, order_was=was)
+    for source in ("sales_invoice", "sales_invoice_cost"):
+        reverse_source(db, source, inv.id, actor=actor, reason=reason)
     _audit(
         db,
         actor,

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.accounting.models import JournalEntry
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
+from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.vendors.models import Vendor
@@ -194,3 +195,61 @@ def post_opening_stock(
         source_type="opening_stock",
         source_id=entry.id,
     )
+
+
+def post_sales_invoice(
+    db: Session, inv: SalesInvoice, actor: User | None
+) -> tuple[JournalEntry | None, JournalEntry | None]:
+    """Sale entry (Dr receivable / Cr sales, output taxes, round-off) and cost
+    entry (Dr COGS / Cr inventory), both dated the invoice date. Either is
+    None when its value is zero."""
+    zero = Decimal(0)
+    credits = [
+        ("4000", inv.taxable_total or zero),
+        ("2100", inv.cgst_total or zero),
+        ("2101", inv.sgst_total or zero),
+        ("2102", inv.igst_total or zero),
+    ]
+    grand = inv.grand_total or zero
+    lines = [LineIn(code, credit=amt) for code, amt in credits]
+    diff = grand - sum((amt for _, amt in credits), zero)
+    if diff > 0:
+        lines.append(LineIn("4900", credit=diff))
+    elif diff < 0:
+        lines.append(LineIn("4900", debit=-diff))
+    lines.append(
+        LineIn("1100", debit=grand, party_type="customer", party_id=inv.customer_id)
+    )
+    name = (inv.customer_snapshot or {}).get("name") or "?"
+    sale = None
+    if grand != 0 or any(amt for _, amt in credits):
+        sale = post(
+            db,
+            entry_date=inv.invoice_date,
+            narration=f"Sales invoice {inv.number} \u2014 {name}",
+            lines=lines,
+            actor=actor,
+            source_type="sales_invoice",
+            source_id=inv.id,
+        )
+    cost_value = sum(
+        (
+            ln.qty * (ln.unit_cost or zero)
+            for ln in db.scalars(
+                select(SalesInvoiceLine).where(SalesInvoiceLine.invoice_id == inv.id)
+            )
+        ),
+        zero,
+    ).quantize(_PAISE)
+    cost = None
+    if cost_value != 0:
+        cost = post(
+            db,
+            entry_date=inv.invoice_date,
+            narration=f"Cost of goods {inv.number}",
+            lines=[LineIn("5000", debit=cost_value), LineIn("1200", credit=cost_value)],
+            actor=actor,
+            source_type="sales_invoice_cost",
+            source_id=inv.id,
+        )
+    return sale, cost
