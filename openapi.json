@@ -2418,6 +2418,18 @@
           "data": {
             "$ref": "#/components/schemas/InvoiceData-Output"
           },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
           "duplicate_of": {
             "anyOf": [
               {
@@ -5531,6 +5543,19 @@
             "description": "grand total - paid; 0 unless issued",
             "title": "Due"
           },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Invoice date + customer payment terms, set at issue",
+            "title": "Due Date"
+          },
           "eway_bill_date": {
             "anyOf": [
               {
@@ -5837,6 +5862,7 @@
           "lines",
           "warnings",
           "id",
+          "due_date",
           "paid",
           "due",
           "payment_status",
@@ -6286,6 +6312,18 @@
             ],
             "title": "Due"
           },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
           "grand_total": {
             "title": "Grand Total",
             "type": "string"
@@ -6358,6 +6396,7 @@
           "number",
           "status",
           "invoice_date",
+          "due_date",
           "customer_id",
           "customer_name",
           "sales_order_id",
@@ -8501,6 +8540,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
           },
           "file_url": {
             "anyOf": [

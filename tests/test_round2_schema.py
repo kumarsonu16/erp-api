@@ -37,7 +37,7 @@ from app.vendor_payments.models import (
     VendorPaymentMove,
 )
 from app.vendors.models import Vendor
-from tests.purchase_fixtures import sample1, upload
+from tests.purchase_fixtures import URL, sample1, upload
 from tests.test_invoices_issue import (  # noqa: F401
     confirmed,
     draft,
@@ -326,9 +326,13 @@ def test_bill_due_date_from_terms(pclient, padmin, db, fake):
     _vendor(db, gstin="07AADCD9156G1ZJ", payment_terms_days=30)
     db.commit()
     iid = _upload_confirm(pclient, padmin, fake)
-    assert db.get(PurchaseInvoice, uuid.UUID(iid)).due_date == date(
-        2026, 11, 2
-    ).replace(month=12, day=2)
+    assert db.get(PurchaseInvoice, uuid.UUID(iid)).due_date == date(2026, 12, 2)
+    # the API returns it on the detail and the list
+    assert (
+        pclient.get(f"{URL}/{iid}", headers=padmin).json()["due_date"] == "2026-12-02"
+    )
+    rows = pclient.get(URL, headers=padmin).json()["items"]
+    assert {r["id"]: r["due_date"] for r in rows}[iid] == "2026-12-02"
 
 
 def _upload_confirm(pclient, padmin, fake, **kw):
@@ -344,11 +348,15 @@ def test_bill_due_date_extracted_wins_and_none(pclient, padmin, db, fake):
     db.commit()
     iid = _upload_confirm(pclient, padmin, fake, due_date="2026-11-20")
     assert db.get(PurchaseInvoice, uuid.UUID(iid)).due_date == date(2026, 11, 20)
+    assert (
+        pclient.get(f"{URL}/{iid}", headers=padmin).json()["due_date"] == "2026-11-20"
+    )
 
 
 def test_bill_due_date_null_without_terms(pclient, padmin, db, fake):
     iid = _upload_confirm(pclient, padmin, fake)
     assert db.get(PurchaseInvoice, uuid.UUID(iid)).due_date is None
+    assert pclient.get(f"{URL}/{iid}", headers=padmin).json()["due_date"] is None
 
 
 def test_invoice_due_date_from_terms(client, db, ctx, fixed_today):  # noqa: F811
@@ -363,6 +371,10 @@ def test_invoice_due_date_from_terms(client, db, ctx, fixed_today):  # noqa: F81
     inv = db.get(SalesInvoice, uuid.UUID(d["id"]))
     db.refresh(inv)
     assert inv.due_date == date(2026, 12, 16)
+    api = client.get(f"/api/crm/sales-invoices/{d['id']}", headers=ctx.hdr).json()
+    assert api["due_date"] == "2026-12-16"
+    rows = client.get("/api/crm/sales-invoices", headers=ctx.hdr).json()["items"]
+    assert {r["id"]: r["due_date"] for r in rows}[d["id"]] == "2026-12-16"
 
     e2 = confirmed(client, db, ctx)  # no terms
     d2 = draft(client, ctx, e2)
@@ -370,6 +382,8 @@ def test_invoice_due_date_from_terms(client, db, ctx, fixed_today):  # noqa: F81
     inv2 = db.get(SalesInvoice, uuid.UUID(d2["id"]))
     db.refresh(inv2)
     assert inv2.due_date is None
+    api2 = client.get(f"/api/crm/sales-invoices/{d2['id']}", headers=ctx.hdr).json()
+    assert api2["due_date"] is None
 
 
 @pytest.fixture
@@ -487,11 +501,12 @@ def test_migration_0025_up_down_up():
                 )
             }
 
-        pm, acc, custom = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        pm, acc, custom, adm = (uuid.uuid4() for _ in range(4))
         try:
             for rid, name, system in (
                 (pm, "Purchase Manager", True),
                 (acc, "Accountant", True),
+                (adm, "Admin", True),
                 (custom, "Purchase Manager", False),
             ):
                 one(
@@ -510,6 +525,19 @@ def test_migration_0025_up_down_up():
             assert role_codes("Purchase Manager") == want
             assert role_codes("Accountant") == want
             assert role_codes("Custom PM") == set()
+            all_vp = {
+                f"vendor_payments.{a}"
+                for a in (
+                    "view",
+                    "create",
+                    "edit",
+                    "delete",
+                    "approve",
+                    "export",
+                    "download",
+                )
+            }
+            assert role_codes("Admin") == all_vp
             assert {
                 r[0]
                 for r in one("SELECT code FROM accounts WHERE code IN ('4200','5300')")
@@ -526,6 +554,7 @@ def test_migration_0025_up_down_up():
             command.downgrade(cfg, "0024")
             assert not tables & set(inspect(engine).get_table_names())
             assert role_codes("Purchase Manager") == set()
+            assert role_codes("Admin") == set()
             assert not one("SELECT 1 FROM accounts WHERE code IN ('4200','5300')")
             assert not one(
                 "SELECT 1 FROM permissions WHERE code LIKE 'vendor\\_payments.%'"
@@ -536,5 +565,6 @@ def test_migration_0025_up_down_up():
             command.upgrade(cfg, "0025")
             assert tables <= set(inspect(engine).get_table_names())
             assert role_codes("Accountant") == want
+            assert role_codes("Admin") == all_vp
         finally:
             engine.dispose()

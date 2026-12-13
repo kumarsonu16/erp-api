@@ -88,6 +88,8 @@ class DraftOut(BaseModel):
     has_file: bool
     # Google Drive web link when the bill is stored there; null otherwise.
     file_url: str | None
+    # booked at confirm; null on drafts (the extracted one is in `data`)
+    due_date: date | None = None
     data: InvoiceData
     extracted: ExtractedInvoice | None
     extraction_error: str | None
@@ -130,6 +132,8 @@ class PurchaseInvoiceRow(BaseModel):
     vendor_name: str | None
     vendor_invoice_no: str | None
     invoice_date: date | None
+    # booked at confirm (extracted / entered date, else vendor terms); null on drafts
+    due_date: date | None = None
     grand_total: Decimal | None
     created_at: datetime
     has_file: bool

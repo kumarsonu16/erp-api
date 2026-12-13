@@ -532,6 +532,7 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         file_id=draft.file_id,
         has_file=f is not None,
         file_url=f.web_url if f is not None else None,
+        due_date=draft.due_date,
         data=data,
         extracted=(
             ExtractedInvoice.model_validate(draft.extracted)
@@ -1249,6 +1250,7 @@ def list_invoices(
                     vendor_name=vendor_name,
                     vendor_invoice_no=inv.vendor_invoice_no,
                     invoice_date=inv.invoice_date,
+                    due_date=inv.due_date,
                     grand_total=inv.grand_total,
                     created_at=inv.created_at,
                     has_file=has_file,

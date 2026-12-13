@@ -132,6 +132,9 @@ class InvoicePreview(BaseModel):
 
 class InvoiceOut(InvoicePreview):
     id: uuid.UUID
+    due_date: date | None = Field(
+        description="Invoice date + customer payment terms, set at issue"
+    )
     # payment figures: all null when the caller lacks payments.view
     paid: Decimal | None = Field(description="Σ money applied to this invoice")
     due: Decimal | None = Field(description="grand total - paid; 0 unless issued")
@@ -164,6 +167,7 @@ class InvoiceRow(BaseModel):
     number: str | None
     status: InvoiceStatus
     invoice_date: date | None
+    due_date: date | None  # invoice date + customer terms, set at issue
     customer_id: uuid.UUID
     customer_name: str
     sales_order_id: uuid.UUID

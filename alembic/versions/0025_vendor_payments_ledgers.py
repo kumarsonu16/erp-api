@@ -45,6 +45,8 @@ MODULE = "vendor_payments"
 ACTIONS = ("view", "create", "edit", "delete", "approve", "export", "download")
 GRANTED = ("view", "create", "delete", "download")
 ROLES = ("Purchase Manager", "Accountant")
+# the seed gives Admin every code, so an existing Admin role matches it
+ADMIN_ROLE = "Admin"
 ACCOUNTS = (
     ("4200", "Discount Received", "income"),
     ("5300", "Discount Allowed", "expense"),
@@ -380,17 +382,18 @@ def upgrade() -> None:
             ),
             {"c": f"{MODULE}.{action}"},
         )
-    for role in ROLES:
-        for action in GRANTED:
-            conn.execute(
-                sa.text(
-                    "INSERT INTO role_permissions (role_id, permission_id) "
-                    "SELECT r.id, p.id FROM roles r, permissions p "
-                    "WHERE r.name = :r AND r.is_system AND p.code = :c "
-                    "ON CONFLICT DO NOTHING"
-                ),
-                {"r": role, "c": f"{MODULE}.{action}"},
-            )
+    grants = [(role, a) for role in ROLES for a in GRANTED]
+    grants += [(ADMIN_ROLE, a) for a in ACTIONS]
+    for role, action in grants:
+        conn.execute(
+            sa.text(
+                "INSERT INTO role_permissions (role_id, permission_id) "
+                "SELECT r.id, p.id FROM roles r, permissions p "
+                "WHERE r.name = :r AND r.is_system AND p.code = :c "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"r": role, "c": f"{MODULE}.{action}"},
+        )
 
 
 def downgrade() -> None:
