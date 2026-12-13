@@ -581,6 +581,52 @@
         "title": "BrandUpdate",
         "type": "object"
       },
+      "BusinessSummary": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cash": {
+            "$ref": "#/components/schemas/CashBank"
+          },
+          "gst": {
+            "$ref": "#/components/schemas/GstMonth"
+          },
+          "gst_months": {
+            "items": {
+              "$ref": "#/components/schemas/GstMonth"
+            },
+            "title": "Gst Months",
+            "type": "array"
+          },
+          "payables": {
+            "$ref": "#/components/schemas/DueOverdue"
+          },
+          "receivables": {
+            "$ref": "#/components/schemas/DueOverdue"
+          },
+          "recent_cash": {
+            "items": {
+              "$ref": "#/components/schemas/CashRow"
+            },
+            "title": "Recent Cash",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "receivables",
+          "payables",
+          "gst",
+          "cash",
+          "gst_months",
+          "recent_cash"
+        ],
+        "title": "BusinessSummary",
+        "type": "object"
+      },
       "CancelRequest": {
         "properties": {
           "reason": {
@@ -596,6 +642,86 @@
           }
         },
         "title": "CancelRequest",
+        "type": "object"
+      },
+      "CashBank": {
+        "properties": {
+          "bank": {
+            "title": "Bank",
+            "type": "string"
+          },
+          "cash": {
+            "title": "Cash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash",
+          "bank"
+        ],
+        "title": "CashBank",
+        "type": "object"
+      },
+      "CashRow": {
+        "properties": {
+          "account": {
+            "enum": [
+              "cash",
+              "bank"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          }
+        },
+        "required": [
+          "date",
+          "label",
+          "source_type",
+          "source_id",
+          "account",
+          "money_in",
+          "money_out"
+        ],
+        "title": "CashRow",
         "type": "object"
       },
       "CatalogAction": {
@@ -2941,6 +3067,24 @@
         "title": "DueDateIn",
         "type": "object"
       },
+      "DueOverdue": {
+        "properties": {
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "due",
+          "overdue"
+        ],
+        "title": "DueOverdue",
+        "type": "object"
+      },
       "EntryIn": {
         "additionalProperties": false,
         "description": "POST body and PUT body (the PUT replaces all lines).",
@@ -3728,6 +3872,39 @@
           "purpose"
         ],
         "title": "FileOut",
+        "type": "object"
+      },
+      "GstMonth": {
+        "properties": {
+          "collected": {
+            "title": "Collected",
+            "type": "string"
+          },
+          "credit_carried": {
+            "title": "Credit Carried",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "to_pay": {
+            "title": "To Pay",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "collected",
+          "paid",
+          "to_pay",
+          "credit_carried"
+        ],
+        "title": "GstMonth",
         "type": "object"
       },
       "GstinLookupResult": {
@@ -15591,6 +15768,62 @@
         "summary": "Patch Brand",
         "tags": [
           "brands"
+        ]
+      }
+    },
+    "/api/crm/business-summary": {
+      "get": {
+        "description": "Needs reports.view. Receivables and payables totals, GST for this month\nand every month of the financial year (April onward, with any credit\ncarried forward), cash and bank balances, and the 20 latest cash and bank\nmovements. All figures come from the journals; amounts are rupees.",
+        "operationId": "get_business_summary_api_crm_business_summary_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Business Summary",
+        "tags": [
+          "business-summary"
         ]
       }
     },

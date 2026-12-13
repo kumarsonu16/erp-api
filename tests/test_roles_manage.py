@@ -183,7 +183,7 @@ def test_catalog_shape_labels_groups(client, db, seeded, root):
         "users", "roles", "audit", "vendors", "customers", "brands", "categories",
         "hsn", "products", "inventory", "purchases", "invoice_ai", "files",
         "settings", "quotations", "sales", "invoices", "payments",
-        "journals", "vendor_payments",
+        "journals", "vendor_payments", "reports",
     }  # fmt: skip
     assert all(s["group"] in ("in_use", "coming_soon") for s in secs)
     assert all(len(s["actions"]) == 7 for s in secs)

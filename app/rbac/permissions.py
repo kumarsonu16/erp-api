@@ -29,5 +29,5 @@ IN_USE_MODULES: frozenset[str] = frozenset(
     {"users", "roles", "audit", "vendors", "customers", "brands", "categories",
      "hsn", "products", "inventory", "purchases", "invoice_ai", "files",
      "settings", "quotations", "sales", "invoices", "payments", "journals",
-     "vendor_payments"}
+     "vendor_payments", "reports"}
 )  # fmt: skip
