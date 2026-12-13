@@ -296,6 +296,7 @@ def test_journal_route(client, db):
         "credit": "0.00",
         "party_type": None,
         "party_id": None,
+        "party_name": None,
     }
     assert (
         client.get(f"/api/crm/journals/{uuid.uuid4()}", headers=hdr).status_code == 404
