@@ -191,7 +191,6 @@ def test_backdated_previous_fy_issue(client, db, ctx):
         assert e.number.startswith("JV/25-26/")
 
 
-@pytest.mark.xfail(strict=True, reason="payment moves post in Task 4")
 def test_backdated_issue_advance_move_dated_invoice_date(client, db, ctx):
     _backdated(client, db, ctx)
     moves = db.scalars(

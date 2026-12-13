@@ -578,6 +578,10 @@ def test_lock_for_skips_credit_of_payments_committed_after_read(engine, monkeypa
     """A receipt committed between reading the customer's payment ids and
     locking them adds credit on an unlocked payment: it is left alone this
     time (no KeyError / ValueError)."""
+    # a committed-DB race on locks; the journals aren't seeded there
+    monkeypatch.setattr(psvc, "post_receipt", lambda *a, **kw: None)
+    monkeypatch.setattr(psvc, "post_refund", lambda *a, **kw: None)
+    monkeypatch.setattr(alloc, "post_move", lambda *a, **kw: None)
     when = date(2025, 6, 2)  # previous FY: its own receipt / refund series
     tag = uuid.uuid4().hex[:8]
     with Session(engine) as s:

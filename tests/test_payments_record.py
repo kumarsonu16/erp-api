@@ -635,6 +635,9 @@ def test_concurrent_payments_cannot_overpay_invoice(engine, monkeypatch):
     """Two receipts paying an invoice's full due at the same moment: the
     order / invoice locks make the second see the first's allocation."""
     monkeypatch.setattr(psvc, "today_ist", lambda: TODAY)
+    # a committed-DB race on allocations; the journals aren't seeded there
+    monkeypatch.setattr(psvc, "post_receipt", lambda *a, **kw: None)
+    monkeypatch.setattr(alloc, "post_move", lambda *a, **kw: None)
     when = date(2025, 6, 2)  # its own fiscal year's receipt series
     tag = uuid.uuid4().hex[:8]
     with Session(engine) as s:

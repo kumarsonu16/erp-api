@@ -12,9 +12,12 @@ from sqlalchemy.orm import Session
 from app.accounting.models import JournalEntry
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
+from app.customers.models import Customer
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
+from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
+from app.sales.quotations import customer_name
 from app.vendors.models import Vendor
 
 log = logging.getLogger(__name__)
@@ -253,3 +256,91 @@ def post_sales_invoice(
             source_id=inv.id,
         )
     return sale, cost
+
+
+def _customer_name(db: Session, customer_id: uuid.UUID) -> str:
+    c = db.get(Customer, customer_id)
+    return customer_name(c) if c else "?"
+
+
+def _money_entry(
+    db: Session, p: CustomerPayment, actor: User | None, *, refund: bool
+) -> JournalEntry:
+    amt, cid = p.amount, p.customer_id
+    if refund:  # Dr 2300 / Cr cash or bank
+        lines = [
+            LineIn("2300", debit=amt, party_type="customer", party_id=cid),
+            LineIn(cash_account(p.mode), credit=amt),
+        ]
+    else:  # Dr cash or bank / Cr 2300
+        lines = [
+            LineIn(cash_account(p.mode), debit=amt),
+            LineIn("2300", credit=amt, party_type="customer", party_id=cid),
+        ]
+    label = "Refund" if refund else "Receipt"
+    return post(
+        db,
+        entry_date=p.payment_date,
+        narration=f"{label} {p.number} \u2014 {_customer_name(db, cid)}",
+        lines=lines,
+        actor=actor,
+        source_type="customer_refund" if refund else "customer_payment",
+        source_id=p.id,
+    )
+
+
+def post_receipt(db: Session, p: CustomerPayment, actor: User | None) -> JournalEntry:
+    """Dr cash / bank (by mode) / Cr 2300 Customer Advances, the full amount,
+    dated the payment date."""
+    return _money_entry(db, p, actor, refund=False)
+
+
+def post_refund(db: Session, r: CustomerPayment, actor: User | None) -> JournalEntry:
+    """Dr 2300 Customer Advances / Cr cash / bank (by the refund's mode),
+    dated the refund's payment date."""
+    return _money_entry(db, r, actor, refund=True)
+
+
+def post_move(
+    db: Session,
+    mv: PaymentAllocationMove,
+    *,
+    customer_id: uuid.UUID,
+    entry_date: date,
+    actor: User | None,
+) -> JournalEntry | None:
+    """Money landing on an invoice: Dr 2300 / Cr 1100; leaving one (to an
+    order, credit or out of the payment): Dr 1100 / Cr 2300. Any move with
+    no invoice end, or invoice to invoice, posts nothing (same account, or
+    covered by the receipt / refund entry)."""
+    to_inv, from_inv = mv.to_target == "invoice", mv.from_target == "invoice"
+    if to_inv == from_inv:
+        return None
+    iid = mv.to_invoice_id if to_inv else mv.from_invoice_id
+    inv = db.get(SalesInvoice, iid)
+    pay = db.get(CustomerPayment, mv.payment_id)
+    inv_no = inv.number if inv else "?"
+    pay_no = pay.number if pay else "?"
+    party = {"party_type": "customer", "party_id": customer_id}
+    amt = mv.amount
+    if to_inv:
+        narration = f"Advance applied to {inv_no} ({pay_no})"
+        lines = [
+            LineIn("2300", debit=amt, **party),
+            LineIn("1100", credit=amt, **party),
+        ]
+    else:
+        narration = f"Advance returned from {inv_no} ({pay_no})"
+        lines = [
+            LineIn("1100", debit=amt, **party),
+            LineIn("2300", credit=amt, **party),
+        ]
+    return post(
+        db,
+        entry_date=entry_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="payment_move",
+        source_id=mv.id,
+    )

@@ -1,6 +1,7 @@
 """Where each rupee of a receipt sits (order advance / invoice / customer
 credit) and every move between those places. All money moves go through
-`add` (new money) or `move`; both write a `PaymentAllocationMove` row and an
+`add` (new money) or `move`; both write a `PaymentAllocationMove` row, its
+journal (`posting.post_move`: only moves on / off an invoice post) and an
 audit entry. Figures are computed from live allocation rows, never stored.
 
 Lock order, everywhere: order rows -> invoice rows -> customer_payments rows
@@ -17,6 +18,7 @@ Functions flush; routers commit."""
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 from weakref import WeakKeyDictionary
@@ -24,8 +26,10 @@ from weakref import WeakKeyDictionary
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, SessionTransaction, object_session
 
+from app.accounting.posting import post_move
 from app.audit.service import record
 from app.auth.models import User
+from app.common.time import today_ist
 from app.invoices.models import SalesInvoice
 from app.payments.models import (
     ALLOC_TARGETS,
@@ -475,6 +479,26 @@ def _land(
     return row
 
 
+def _post(
+    db: Session,
+    actor: User | None,
+    mv: PaymentAllocationMove,
+    entry_date: date | None,
+) -> None:
+    """Journal for a move just written (after every lock the caller needs:
+    the journal counter is the last lock). Customer from the locked
+    payment."""
+    payment = db.get(CustomerPayment, mv.payment_id)
+    assert payment is not None
+    post_move(
+        db,
+        mv,
+        customer_id=payment.customer_id,
+        entry_date=entry_date or today_ist(),
+        actor=actor,
+    )
+
+
 def add(
     db: Session,
     actor: User | None,
@@ -485,27 +509,29 @@ def add(
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
     source: str,
+    entry_date: date | None = None,
 ) -> PaymentAllocation:
     """New money from `payment` onto a target (a move from nothing). The
-    caller has checked the target and the caps under lock."""
+    caller has checked the target and the caps under lock. `entry_date`
+    dates the move's journal (default IST today)."""
     if amount <= 0:
         raise ValueError("amount must be positive")
     _require_locked(db, payment.id)
     oid, iid = _target_ids(target, order_id, invoice_id)
     row = _land(db, actor, payment.id, amount, target, oid, iid, source)
-    db.add(
-        PaymentAllocationMove(
-            payment_id=payment.id,
-            from_target=None,
-            to_target=target,
-            to_order_id=oid,
-            to_invoice_id=iid,
-            amount=amount,
-            source=source,
-            created_by=actor.id if actor else None,
-        )
+    mv = PaymentAllocationMove(
+        payment_id=payment.id,
+        from_target=None,
+        to_target=target,
+        to_order_id=oid,
+        to_invoice_id=iid,
+        amount=amount,
+        source=source,
+        created_by=actor.id if actor else None,
     )
+    db.add(mv)
     db.flush()
+    _post(db, actor, mv, entry_date)
     record(
         db,
         actor=actor,
@@ -527,12 +553,14 @@ def move(
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
     source: str,
+    entry_date: date | None = None,
 ) -> None:
     """Move `amount` of `alloc` (locked by the caller) to another target of
     the same payment: the source row shrinks (deleted at 0), the destination
-    row grows or is created; history and audit rows are written.
+    row grows or is created; history, journal and audit rows are written.
     `to_target` None = the money leaves (payment cancelled, refund paid out):
-    no destination row, a history row with no `to` end."""
+    no destination row, a history row with no `to` end. `entry_date` dates
+    the move's journal (default IST today)."""
     _require_locked(db, alloc.payment_id)  # source and destination: one payment
     if to_target is None:
         if order_id is not None or invoice_id is not None:
@@ -545,6 +573,7 @@ def move(
     src = (alloc.target, alloc.sales_order_id, alloc.sales_invoice_id)
     if src == (to_target, oid, iid):
         raise ValueError("source and destination are the same")
+    payment_id = alloc.payment_id  # alloc may be deleted below
     before = {**_where(*src), "amount": str(alloc.amount)}
     remaining = alloc.amount - amount
     if remaining == 0:
@@ -553,28 +582,28 @@ def move(
         alloc.amount = remaining
     db.flush()
     if to_target is not None:
-        _land(db, actor, alloc.payment_id, amount, to_target, oid, iid, source)
-    db.add(
-        PaymentAllocationMove(
-            payment_id=alloc.payment_id,
-            from_target=src[0],
-            from_order_id=src[1],
-            from_invoice_id=src[2],
-            to_target=to_target,
-            to_order_id=oid,
-            to_invoice_id=iid,
-            amount=amount,
-            source=source,
-            created_by=actor.id if actor else None,
-        )
+        _land(db, actor, payment_id, amount, to_target, oid, iid, source)
+    mv = PaymentAllocationMove(
+        payment_id=payment_id,
+        from_target=src[0],
+        from_order_id=src[1],
+        from_invoice_id=src[2],
+        to_target=to_target,
+        to_order_id=oid,
+        to_invoice_id=iid,
+        amount=amount,
+        source=source,
+        created_by=actor.id if actor else None,
     )
+    db.add(mv)
     db.flush()
+    _post(db, actor, mv, entry_date)
     record(
         db,
         actor=actor,
         action="customer_payment.move",
         entity_type="customer_payment",
-        entity_id=alloc.payment_id,
+        entity_id=payment_id,
         before=before,
         after={
             **(_where(to_target, oid, iid) if to_target else {"target": None}),
@@ -594,10 +623,11 @@ def spill(
     source: str,
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
+    entry_date: date | None = None,
 ) -> list[PaymentAllocation]:
     """Move money from `rows` (locked) in their order onto one target (None:
     out of the payments), up to `limit` (None = all of it). Returns the rows
-    that still hold money."""
+    that still hold money. `entry_date` dates the moves' journals."""
     left: list[PaymentAllocation] = []
     for r in rows:
         take = r.amount if limit is None else min(r.amount, limit)
@@ -614,6 +644,7 @@ def spill(
             order_id=order_id,
             invoice_id=invoice_id,
             source=source,
+            entry_date=entry_date,
         )
         if limit is not None:
             limit -= take

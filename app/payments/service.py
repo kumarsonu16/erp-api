@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from app.accounting.posting import post_receipt, post_refund, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
@@ -229,6 +230,9 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
     db.add(p)
     db.flush()
     alloc.lock_payments(db, [p.id])  # new row: lock order rule, no wait
+    # every contended lock is held: the journal counter comes last
+    post_receipt(db, p, actor)
+    day = data.payment_date  # money applied with the receipt: its date
     for a in data.allocations:
         alloc.add(
             db,
@@ -239,9 +243,18 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
             order_id=a.id if a.target == "order" else None,
             invoice_id=a.id if a.target == "invoice" else None,
             source="manual",
+            entry_date=day,
         )
     if data.amount > allocated:
-        alloc.add(db, actor, p, data.amount - allocated, "credit", source="manual")
+        alloc.add(
+            db,
+            actor,
+            p,
+            data.amount - allocated,
+            "credit",
+            source="manual",
+            entry_date=day,
+        )
     _audit(
         db,
         actor,
@@ -578,7 +591,9 @@ def cancel_payment(
         for r in rows
     ):
         raise PaymentError(CHANGED, 409)
+    # invoice money goes back into advances first, then the receipt leaves
     alloc.spill(db, actor, rows, None, None, source="payment_cancel")
+    reverse_source(db, "customer_payment", p.id, actor=actor, reason=reason)
     _mark_cancelled(db, actor, p, reason)
     return p
 
@@ -628,6 +643,7 @@ def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPa
     for pid, amount in drawn.items():
         db.add(RefundSource(refund_id=r.id, payment_id=pid, amount=amount))
     db.flush()
+    post_refund(db, r, actor)
     _audit(
         db,
         actor,
@@ -682,6 +698,7 @@ def cancel_refund(
     )
     for pid, amount in back:
         alloc.add(db, actor, locked[pid], amount, "credit", source="refund_cancel")
+    reverse_source(db, "customer_refund", r.id, actor=actor, reason=reason)
     _mark_cancelled(db, actor, r, reason)
     return r
 
