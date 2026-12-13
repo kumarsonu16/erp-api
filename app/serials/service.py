@@ -26,6 +26,7 @@ from app.serials.schemas import (
     UnitIn,
     normalise_serial,
 )
+from app.stock_adjustments.models import StockAdjustment, StockAdjustmentLine
 from app.vendors.models import Vendor
 
 __all__ = ["normalise_serial"]
@@ -155,6 +156,38 @@ def _lock_source(db: Session, source: SerialSource) -> _Source:
             inv.vendor_id,
             inv.invoice_date,
         )
+    if source.stock_adjustment_line_id is not None:
+        al = db.get(StockAdjustmentLine, source.stock_adjustment_line_id)
+        if al is None:
+            raise SerialError("Source line not found", 404)
+        adj = db.scalar(
+            select(StockAdjustment)
+            .where(StockAdjustment.id == al.adjustment_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        assert adj is not None
+        if adj.status != "confirmed":
+            raise SerialError(
+                "Serials can only be added to a confirmed stock adjustment", 422
+            )
+        if al.direction != "in":
+            raise SerialError(
+                "Serials are added to lines that bring stock in; "
+                "an out line takes the serials you picked at confirm",
+                422,
+            )
+        return _Source(
+            "stock_adjustment",
+            adj.id,
+            adj.number,
+            al.id,
+            al.position,
+            al.qty,
+            al.product_id,
+            None,
+            adj.adj_date,
+        )
     assert source.opening_stock_line_id is not None
     ol = db.get(OpeningStockLine, source.opening_stock_line_id)
     if ol is None:
@@ -192,7 +225,9 @@ def line_serial_counts(
     if not ids:
         return {}
     lid = func.coalesce(
-        SerialUnit.purchase_invoice_line_id, SerialUnit.opening_stock_line_id
+        SerialUnit.purchase_invoice_line_id,
+        SerialUnit.opening_stock_line_id,
+        SerialUnit.stock_adjustment_line_id,
     )
     return dict(
         db.execute(select(lid, func.count()).where(lid.in_(ids)).group_by(lid)).all()
@@ -301,6 +336,9 @@ def _out_query() -> Select:
             OpeningStockLine.line_no,
             OpeningStockEntry.id,
             OpeningStockEntry.number,
+            StockAdjustmentLine.position,
+            StockAdjustment.id,
+            StockAdjustment.number,
         )
         .join(Product, Product.id == SerialUnit.product_id)
         .outerjoin(Vendor, Vendor.id == SerialUnit.vendor_id)
@@ -316,6 +354,13 @@ def _out_query() -> Select:
             OpeningStockLine, OpeningStockLine.id == SerialUnit.opening_stock_line_id
         )
         .outerjoin(OpeningStockEntry, OpeningStockEntry.id == OpeningStockLine.entry_id)
+        .outerjoin(
+            StockAdjustmentLine,
+            StockAdjustmentLine.id == SerialUnit.stock_adjustment_line_id,
+        )
+        .outerjoin(
+            StockAdjustment, StockAdjustment.id == StockAdjustmentLine.adjustment_id
+        )
     )
 
 
@@ -328,6 +373,14 @@ def _to_out(row, today: date) -> SerialOut:
             line_id=u.purchase_invoice_line_id,
             number=row[5],
             line_no=row[3],
+        )
+    elif u.stock_adjustment_line_id is not None:
+        source = SourceRef(
+            type="stock_adjustment",
+            id=row[10],
+            line_id=u.stock_adjustment_line_id,
+            number=row[11],
+            line_no=row[9],
         )
     else:
         assert u.opening_stock_line_id is not None
@@ -412,6 +465,8 @@ def list_units(
         conds.append(SerialUnit.purchase_invoice_line_id.is_not(None))
     elif source_type == "opening_stock":
         conds.append(SerialUnit.opening_stock_line_id.is_not(None))
+    elif source_type == "stock_adjustment":
+        conds.append(SerialUnit.stock_adjustment_line_id.is_not(None))
     total = db.scalar(select(func.count()).select_from(SerialUnit).where(*conds))
     today = today_ist()
     rows = db.execute(
@@ -456,11 +511,11 @@ def create_units(
     todo = [u for u in units if u.serial is not None]
     if not todo:
         raise SerialError("Enter at least one serial", 422, "units")
-    lid_col = (
-        SerialUnit.purchase_invoice_line_id
-        if src.type == "purchase_invoice"
-        else SerialUnit.opening_stock_line_id
-    )
+    lid_col = {
+        "purchase_invoice": SerialUnit.purchase_invoice_line_id,
+        "opening_stock": SerialUnit.opening_stock_line_id,
+        "stock_adjustment": SerialUnit.stock_adjustment_line_id,
+    }[src.type]
     entered = (
         db.scalar(
             select(func.count()).select_from(SerialUnit).where(lid_col == src.line_id)
@@ -529,6 +584,9 @@ def create_units(
                 src.line_id if src.type == "purchase_invoice" else None
             ),
             opening_stock_line_id=src.line_id if src.type == "opening_stock" else None,
+            stock_adjustment_line_id=(
+                src.line_id if src.type == "stock_adjustment" else None
+            ),
             vendor_id=u.vendor_id if u.vendor_id is not None else src.vendor_id,
             purchase_date=src.purchase_date,
             vendor_warranty_until=(

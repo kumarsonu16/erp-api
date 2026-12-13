@@ -120,6 +120,310 @@
         "title": "Address",
         "type": "object"
       },
+      "AdjustmentIn": {
+        "additionalProperties": false,
+        "description": "POST body and PUT body (the PUT replaces all lines).",
+        "properties": {
+          "adj_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adj Date"
+          },
+          "lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/app__stock_adjustments__schemas__LineIn"
+            },
+            "maxItems": 500,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reason": {
+            "enum": [
+              "count_correction",
+              "damaged",
+              "lost",
+              "found",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "AdjustmentIn",
+        "type": "object"
+      },
+      "AdjustmentOut": {
+        "properties": {
+          "adj_date": {
+            "format": "date",
+            "title": "Adj Date",
+            "type": "string"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/app__stock_adjustments__schemas__LineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "reason": {
+            "enum": [
+              "count_correction",
+              "damaged",
+              "lost",
+              "found",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value_in": {
+            "title": "Value In",
+            "type": "string"
+          },
+          "value_out": {
+            "title": "Value Out",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "adj_date",
+          "reason",
+          "notes",
+          "value_in",
+          "value_out",
+          "line_count",
+          "lines",
+          "warnings",
+          "created_at",
+          "confirmed_at",
+          "cancelled_at",
+          "cancel_reason"
+        ],
+        "title": "AdjustmentOut",
+        "type": "object"
+      },
+      "AdjustmentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AdjustmentPage",
+        "type": "object"
+      },
+      "AdjustmentRow": {
+        "properties": {
+          "adj_date": {
+            "format": "date",
+            "title": "Adj Date",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line_count": {
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "reason": {
+            "enum": [
+              "count_correction",
+              "damaged",
+              "lost",
+              "found",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value_in": {
+            "title": "Value In",
+            "type": "string"
+          },
+          "value_out": {
+            "title": "Value Out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "adj_date",
+          "reason",
+          "notes",
+          "line_count",
+          "value_in",
+          "value_out",
+          "created_at"
+        ],
+        "title": "AdjustmentRow",
+        "type": "object"
+      },
       "ApplyAdvanceOut": {
         "properties": {
           "advance_left": {
@@ -1449,6 +1753,28 @@
           "updated_at"
         ],
         "title": "CompanyOut",
+        "type": "object"
+      },
+      "ConfirmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "serials": {
+            "additionalProperties": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Serials",
+            "type": "object"
+          }
+        },
+        "title": "ConfirmIn",
         "type": "object"
       },
       "CorrectOut": {
@@ -3104,7 +3430,7 @@
           "lines": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/LineIn"
+              "$ref": "#/components/schemas/app__opening_stock__schemas__LineIn"
             },
             "maxItems": 500,
             "title": "Lines",
@@ -3184,7 +3510,7 @@
           },
           "lines": {
             "items": {
-              "$ref": "#/components/schemas/LineOut"
+              "$ref": "#/components/schemas/app__opening_stock__schemas__LineOut"
             },
             "title": "Lines",
             "type": "array"
@@ -7462,151 +7788,6 @@
           "balance"
         ],
         "title": "LedgerRow",
-        "type": "object"
-      },
-      "LineIn": {
-        "additionalProperties": false,
-        "properties": {
-          "notes": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "product_id": {
-            "format": "uuid",
-            "title": "Product Id",
-            "type": "string"
-          },
-          "qty": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Qty"
-          },
-          "unit_cost": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Unit Cost"
-          },
-          "vendor_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Vendor Id"
-          }
-        },
-        "required": [
-          "product_id",
-          "qty",
-          "unit_cost"
-        ],
-        "title": "LineIn",
-        "type": "object"
-      },
-      "LineOut": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "line_no": {
-            "title": "Line No",
-            "type": "integer"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "product": {
-            "$ref": "#/components/schemas/ProductRef"
-          },
-          "qty": {
-            "title": "Qty",
-            "type": "string"
-          },
-          "serials_entered": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Serials Entered"
-          },
-          "serials_pending": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Serials Pending"
-          },
-          "unit_cost": {
-            "title": "Unit Cost",
-            "type": "string"
-          },
-          "vendor": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VendorRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "line_no",
-          "product",
-          "qty",
-          "unit_cost",
-          "vendor",
-          "notes",
-          "serials_entered",
-          "serials_pending"
-        ],
-        "title": "LineOut",
         "type": "object"
       },
       "LineSuggestion": {
@@ -11907,7 +12088,8 @@
               "in_stock",
               "sold",
               "returned",
-              "defective"
+              "defective",
+              "written_off"
             ],
             "title": "Status",
             "type": "string"
@@ -12055,6 +12237,18 @@
               }
             ],
             "title": "Purchase Invoice Line Id"
+          },
+          "stock_adjustment_line_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Adjustment Line Id"
           }
         },
         "title": "SerialSource",
@@ -12127,6 +12321,25 @@
           }
         },
         "title": "SerialUpdate",
+        "type": "object"
+      },
+      "SerialsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/UnitIn"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "title": "SerialsIn",
         "type": "object"
       },
       "SettleIn": {
@@ -12297,7 +12510,8 @@
           "type": {
             "enum": [
               "purchase_invoice",
-              "opening_stock"
+              "opening_stock",
+              "stock_adjustment"
             ],
             "title": "Type",
             "type": "string"
@@ -12358,7 +12572,8 @@
           "type": {
             "enum": [
               "purchase_invoice",
-              "opening_stock"
+              "opening_stock",
+              "stock_adjustment"
             ],
             "title": "Type",
             "type": "string"
@@ -14242,6 +14457,151 @@
         "title": "CancelIn",
         "type": "object"
       },
+      "app__opening_stock__schemas__LineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Cost"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          }
+        },
+        "required": [
+          "product_id",
+          "qty",
+          "unit_cost"
+        ],
+        "title": "LineIn",
+        "type": "object"
+      },
+      "app__opening_stock__schemas__LineOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ProductRef"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "serials_entered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serials Entered"
+          },
+          "serials_pending": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serials Pending"
+          },
+          "unit_cost": {
+            "title": "Unit Cost",
+            "type": "string"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "line_no",
+          "product",
+          "qty",
+          "unit_cost",
+          "vendor",
+          "notes",
+          "serials_entered",
+          "serials_pending"
+        ],
+        "title": "LineOut",
+        "type": "object"
+      },
       "app__payments__schemas__AllocIn": {
         "additionalProperties": false,
         "description": "Part of a receipt applied to one of the customer's open orders\n(advance) or issued invoices (`id` required), or to the customer's\nopening balance (no `id`).",
@@ -14711,6 +15071,194 @@
           "target"
         ],
         "title": "ReallocateIn",
+        "type": "object"
+      },
+      "app__stock_adjustments__schemas__CancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "CancelIn",
+        "type": "object"
+      },
+      "app__stock_adjustments__schemas__LineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "product_id",
+          "direction",
+          "qty"
+        ],
+        "title": "LineIn",
+        "type": "object"
+      },
+      "app__stock_adjustments__schemas__LineOut": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ProductRef"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "serials": {
+            "items": {
+              "$ref": "#/components/schemas/SerialRef"
+            },
+            "title": "Serials",
+            "type": "array"
+          },
+          "serials_entered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serials Entered"
+          },
+          "serials_pending": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serials Pending"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "line_no",
+          "product",
+          "direction",
+          "qty",
+          "unit_cost",
+          "value",
+          "note",
+          "serials",
+          "serials_entered",
+          "serials_pending"
+        ],
+        "title": "LineOut",
         "type": "object"
       },
       "app__vendor_payments__schemas__AllocIn": {
@@ -19038,6 +19586,23 @@
                 }
               ],
               "title": "Bill Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stock_adjustment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stock Adjustment Id"
             }
           },
           {
@@ -24513,7 +25078,8 @@
                     "in_stock",
                     "sold",
                     "returned",
-                    "defective"
+                    "defective",
+                    "written_off"
                   ],
                   "type": "string"
                 },
@@ -24533,7 +25099,8 @@
                 {
                   "enum": [
                     "purchase_invoice",
-                    "opening_stock"
+                    "opening_stock",
+                    "stock_adjustment"
                   ],
                   "type": "string"
                 },
@@ -25064,6 +25631,649 @@
         "summary": "List Stock",
         "tags": [
           "inventory"
+        ]
+      }
+    },
+    "/api/crm/stock-adjustments": {
+      "get": {
+        "operationId": "get_adjustments_api_crm_stock_adjustments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "confirmed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "count_correction",
+                    "damaged",
+                    "lost",
+                    "found",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Adjustments",
+        "tags": [
+          "stock-adjustments"
+        ]
+      },
+      "post": {
+        "operationId": "post_adjustment_api_crm_stock_adjustments_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock/serials block the change"
+          },
+          "422": {
+            "description": "Invalid lines or serial picks"
+          }
+        },
+        "summary": "Post Adjustment",
+        "tags": [
+          "stock-adjustments"
+        ]
+      }
+    },
+    "/api/crm/stock-adjustments/{adj_id}": {
+      "delete": {
+        "operationId": "delete_adjustment_api_crm_stock_adjustments__adj_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adj_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adj Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock/serials block the change"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Adjustment",
+        "tags": [
+          "stock-adjustments"
+        ]
+      },
+      "get": {
+        "operationId": "get_one_api_crm_stock_adjustments__adj_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adj_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adj Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "stock-adjustments"
+        ]
+      },
+      "put": {
+        "description": "Replace the date, reason, notes and all lines of a draft.",
+        "operationId": "put_adjustment_api_crm_stock_adjustments__adj_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adj_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adj Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock/serials block the change"
+          },
+          "422": {
+            "description": "Invalid lines or serial picks"
+          }
+        },
+        "summary": "Put Adjustment",
+        "tags": [
+          "stock-adjustments"
+        ]
+      }
+    },
+    "/api/crm/stock-adjustments/{adj_id}/cancel": {
+      "post": {
+        "description": "Reverse the stock moves and the journal; serials return to stock.",
+        "operationId": "cancel_api_crm_stock_adjustments__adj_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adj_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adj Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/app__stock_adjustments__schemas__CancelIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock/serials block the change"
+          },
+          "422": {
+            "description": "Invalid lines or serial picks"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "stock-adjustments"
+        ]
+      }
+    },
+    "/api/crm/stock-adjustments/{adj_id}/confirm": {
+      "post": {
+        "description": "Number the adjustment and move its stock as manual_adjustment movements.\n`serials` picks the units leaving for out lines of serial-tracked products.",
+        "operationId": "confirm_api_crm_stock_adjustments__adj_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adj_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adj Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfirmIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock/serials block the change"
+          },
+          "422": {
+            "description": "Invalid lines or serial picks"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "stock-adjustments"
+        ]
+      }
+    },
+    "/api/crm/stock-adjustments/{adj_id}/lines/{line_id}/serials": {
+      "post": {
+        "description": "Add serials to a confirmed in line, all or nothing. Blank serials are\nskipped.",
+        "operationId": "post_line_serials_api_crm_stock_adjustments__adj_id__lines__line_id__serials_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adj_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adj Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Line Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerialsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SerialOut"
+                  },
+                  "title": "Response Post Line Serials Api Crm Stock Adjustments  Adj Id  Lines  Line Id  Serials Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Stock adjustment not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock/serials block the change"
+          },
+          "422": {
+            "description": "Invalid lines or serial picks"
+          }
+        },
+        "summary": "Post Line Serials",
+        "tags": [
+          "stock-adjustments"
         ]
       }
     },

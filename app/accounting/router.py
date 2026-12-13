@@ -153,6 +153,7 @@ def list_journals(
     payment_id: uuid.UUID | None = None,
     vendor_payment_id: uuid.UUID | None = None,
     bill_id: uuid.UUID | None = None,
+    stock_adjustment_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -209,6 +210,10 @@ def list_journals(
                 (J.source_type == "settlement")
                 & J.source_id.in_(_settlement_ids("purchase_invoice", bill_id)),
             )
+        )
+    if stock_adjustment_id:
+        conds.append(
+            (J.source_type == "stock_adjustment") & (J.source_id == stock_adjustment_id)
         )
     if vendor_payment_id:
         vmoves = select(VendorPaymentMove.id).where(

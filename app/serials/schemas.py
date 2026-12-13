@@ -17,9 +17,9 @@ SERIAL_MAX = 100
 _WS = re.compile(r"\s+")
 _IMEI = re.compile(r"^[0-9]{15}$")
 
-SourceType = Literal["purchase_invoice", "opening_stock"]
+SourceType = Literal["purchase_invoice", "opening_stock", "stock_adjustment"]
 HandStatus = Literal["in_stock", "defective"]
-UnitStatus = Literal["in_stock", "sold", "returned", "defective"]
+UnitStatus = Literal["in_stock", "sold", "returned", "defective", "written_off"]
 
 
 def normalise_serial(raw: str | None) -> str | None:
@@ -61,14 +61,22 @@ class SerialSource(BaseModel):
 
     purchase_invoice_line_id: uuid.UUID | None = None
     opening_stock_line_id: uuid.UUID | None = None
+    stock_adjustment_line_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _exactly_one(self) -> "SerialSource":
-        if (self.purchase_invoice_line_id is None) == (
-            self.opening_stock_line_id is None
-        ):
+        given = [
+            v is not None
+            for v in (
+                self.purchase_invoice_line_id,
+                self.opening_stock_line_id,
+                self.stock_adjustment_line_id,
+            )
+        ]
+        if sum(given) != 1:
             raise ValueError(
-                "Give exactly one of purchase_invoice_line_id or opening_stock_line_id"
+                "Give exactly one of purchase_invoice_line_id, "
+                "opening_stock_line_id or stock_adjustment_line_id"
             )
         return self
 

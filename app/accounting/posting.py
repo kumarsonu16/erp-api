@@ -22,6 +22,7 @@ from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.sales.quotations import customer_name
 from app.settlements.models import DocumentSettlement
+from app.stock_adjustments.models import StockAdjustment, StockAdjustmentLine
 from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
@@ -206,6 +207,38 @@ def post_opening_stock(
         actor=actor,
         source_type="opening_stock",
         source_id=entry.id,
+    )
+
+
+def post_stock_adjustment(
+    db: Session, adj: StockAdjustment, actor: User | None
+) -> JournalEntry | None:
+    """Netted per document: stock in worth more than stock out is
+    Dr 1200 inventory / Cr 5200 adjustments; the other way round reverses the
+    sides. Nothing is posted when the lines net to zero."""
+    net = Decimal(0)
+    for ln in db.scalars(
+        select(StockAdjustmentLine).where(StockAdjustmentLine.adjustment_id == adj.id)
+    ):
+        v = ln.value or Decimal(0)
+        net += v if ln.direction == "in" else -v
+    net = net.quantize(_PAISE)
+    if net == 0:
+        return None
+    gain = abs(net)
+    inv, adjust = (
+        (LineIn("1200", debit=gain), LineIn("5200", credit=gain))
+        if net > 0
+        else (LineIn("5200", debit=gain), LineIn("1200", credit=gain))
+    )
+    return post(
+        db,
+        entry_date=adj.adj_date,
+        narration=f"Stock adjustment {adj.number}",
+        lines=[inv, adjust],
+        actor=actor,
+        source_type="stock_adjustment",
+        source_id=adj.id,
     )
 
 
@@ -728,6 +761,41 @@ def backfill(
                     os_.id,
                     actor=user,
                     reason=os_.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    for sa in db.scalars(
+        select(StockAdjustment)
+        .where(
+            StockAdjustment.status.in_(("confirmed", "cancelled")),
+            StockAdjustment.number.is_not(None),
+        )
+        .order_by(StockAdjustment.created_at, StockAdjustment.id)
+    ):
+        add(
+            sa.adj_date,
+            0,
+            lambda sa=sa: _post_once(
+                db,
+                report,
+                "stock_adjustment",
+                sa.id,
+                lambda: post_stock_adjustment(db, sa, user),
+            ),
+        )
+        if sa.status == "cancelled":
+            on = to_ist_date(sa.cancelled_at) if sa.cancelled_at else sa.adj_date
+            add(
+                max(on, sa.adj_date),
+                2,
+                lambda sa=sa, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "stock_adjustment",
+                    sa.id,
+                    actor=user,
+                    reason=sa.cancel_reason,
                     on=on,
                 ),
             )
