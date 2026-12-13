@@ -212,9 +212,27 @@
 - [ ] Back up the dev DB, migrate to 0025, run the backfill. Update `docs/STATUS.md` (uncommitted), fill Execution notes and Follow-ups below.
 
 ## Execution notes
-(filled in during the build)
+Built 2026-12-13/14, subagent-driven, each task reviewed; final whole-branch review → one fix wave (future opening dates refused; dashboard receivables include customer opening dues; wording; vacuous wait in the deadlock test; Payables/Receivables rows not clickable without the party view permission; bill due date editable without payments permission). API 1141 passed / 2 skipped; CRM 669 passed, build ok, lint 0 errors. Dev DB backed up (`var/backups/erp-before-0025-2026-12-14.dump`), trial on a copy (payments, advance, apply advance, settle, ledger PDF; 2000/1400/1100/2300 matched Payables/Receivables), then migrated to 0025 and backfilled (0 posted — no round-2 documents yet).
+
+Decisions taken during the build:
+- Customer `opening` allocation target and nullable `mode` (kind opening only) added in 0025; Admin gets all `vendor_payments.*`.
+- List payment status `overdue` is its own value (unpaid / partly paid exclude it) on purchases and, later, sales invoices; detail keeps 3 statuses + overdue flag.
+- Re-allocate takes one move at a time (mirrors customer payments).
+- Deadlock found in review: bill confirm now locks the vendor's advance rows before posting the purchase journal, then auto-pays (`_post_and_auto_pay`); covered by a two-thread test.
+- Cancel of a settled bill/invoice: settlements are undone after the money hooks and before the document reversal (journal counter stays last).
+- Opening advance/credit held by an OB-numbered `kind='opening'` payment; normal cancel refuses it ("Use the opening balance screen"); voucher/receipt PDFs 404 for it.
+- A replaced opening keeps its history live (old, reversal, new); backfill posts only the current state — balances equal.
+- Ledger rows are one per journal entry (net of the party's lines); zero-net entries (moves) hidden; extra labels "Settlement undone", "Opening balance changed"; zero closing reads "Nothing owed either way with {name}"; vendor advance footer is "{name} owes you ₹x" (no "(advance)").
+- CRM: open bills for the payment dialog come from the vendor ledger's `open_documents`; Vendor payments and Payables sit in the Main nav group; `?tab=ledger` opens the Ledger tab; dashboard receivables tile opens Sales → Receivables.
 
 ## Follow-ups
+- Journals rows for vendor advance moves, settlements and openings don't link to their document (API returns the record's own id).
+- Payables/Receivables aggregate in Python; sort is per page.
+- MoveDialog amount not capped client-side (server validates); a few CRM tests missing (undo settlement, voucher toast, Journals links, Sales opening rendering).
+- Invoice detail recomputes overdue client-side; OpeningBalanceCard shares a query key with the detail pages.
+- Held→held opening replace logs its moves with source `payment_cancel`.
+- Customer moves in backfill have no opening `as_of` sort floor (order only).
+- Dev DB has two "SHRI INFOTECH" vendors (one without GSTIN, PI/26-27/00005) — merge or deactivate.
 - Vendor refunds of an unused advance and purchase returns / debit notes — round 5.
 - TDS on vendor payments — TDS round.
 - Multiple bank accounts — account management.

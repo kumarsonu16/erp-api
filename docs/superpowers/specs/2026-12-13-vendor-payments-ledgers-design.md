@@ -251,7 +251,7 @@ are the net of the entry's party lines.
 Wording on screen and PDF:
 
 - Vendor: columns Date · Document · Bill · Paid · Balance; footer "You owe
-  SHRI INFOTECH ₹23,500" or "SHRI INFOTECH owes you ₹2,000 (advance)".
+  SHRI INFOTECH ₹23,500" or "SHRI INFOTECH owes you ₹2,000".
 - Customer: Date · Document · Invoice · Received · Balance; footer
   "Rahul Sharma owes you ₹770" or "You hold ₹10,000 for GST Individual".
 
