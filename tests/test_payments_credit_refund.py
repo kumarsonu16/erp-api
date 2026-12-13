@@ -511,6 +511,7 @@ def test_customer_summary_figures(client, db, ctx):
             "invoice_date": ia["invoice_date"],
             "total": "2000.00",
             "paid": "500.00",
+            "settled": "0.00",
             "due": "1500.00",
         }
     ]
