@@ -149,17 +149,16 @@ def post_purchase_invoice(
         ("5210", inv.other_charges or zero),
     ]
     lines = [LineIn(code, debit=amt) for code, amt in debits]
-    diff = inv.grand_total - sum((amt for _, amt in debits), zero)
-    if inv.grand_total == 0 and diff == 0 and not any(amt for _, amt in debits):
+    grand_total = inv.grand_total or zero
+    diff = grand_total - sum((amt for _, amt in debits), zero)
+    if grand_total == 0 and diff == 0 and not any(amt for _, amt in debits):
         return None  # fully zero bill: nothing to post
     if diff > 0:
         lines.append(LineIn("4900", debit=diff))
     elif diff < 0:
         lines.append(LineIn("4900", credit=-diff))
     lines.append(
-        LineIn(
-            "2000", credit=inv.grand_total, party_type="vendor", party_id=inv.vendor_id
-        )
+        LineIn("2000", credit=grand_total, party_type="vendor", party_id=inv.vendor_id)
     )
     vendor = db.get(Vendor, inv.vendor_id)
     narration = f"Purchase {inv.number} \u2014 {vendor.name if vendor else '?'}"

@@ -252,3 +252,50 @@ def test_zero_value_opening_stock_confirms_and_cancels(client, ctx, db, caplog):
     assert _entries(db, "opening_stock", d["id"]) == []
     assert _os_cancel(client, ctx, d["id"], "n/a").status_code == 200
     assert _entries(db, "opening_stock", d["id"]) == []
+
+
+def _legacy_purchase(db, *, taxable, grand_total):
+    from app.accounting.posting import post_purchase_invoice
+    from app.purchases.models import PurchaseInvoiceLine
+    from app.vendors.models import Vendor
+    from tests.test_opening_stock import _product
+    from tests.test_rbac import _make
+
+    admin = _make(db, "legacy@x.test", is_superadmin=True)
+    v = Vendor(name="Legacy")
+    db.add(v)
+    db.flush()
+    inv = PurchaseInvoice(
+        status="confirmed",
+        created_by=admin.id,
+        number="PI/26-27/90001",
+        vendor_id=v.id,
+        invoice_date=date(2026, 11, 2),
+        grand_total=grand_total,
+    )
+    db.add(inv)
+    db.flush()
+    db.add(
+        PurchaseInvoiceLine(
+            purchase_invoice_id=inv.id,
+            line_no=1,
+            product_id=_product(db).id,
+            description="x",
+            qty=Decimal(1),
+            rate=taxable,
+            taxable=taxable,
+        )
+    )
+    db.flush()
+    return post_purchase_invoice(db, inv, None)
+
+
+def test_purchase_posting_tolerates_null_grand_total(seeded, db):  # noqa: F811
+    e = _legacy_purchase(db, taxable=Decimal(100), grand_total=None)
+    assert e is not None
+    # payable is 0, the 100 of parts is balanced through 4900
+    assert _amounts(e) == {("1200", "Dr"): D("100"), ("4900", "Cr"): D("100")}
+
+
+def test_purchase_posting_null_grand_total_zero_bill_posts_nothing(seeded, db):  # noqa: F811
+    assert _legacy_purchase(db, taxable=Decimal(0), grand_total=None) is None
