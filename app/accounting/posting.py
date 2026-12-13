@@ -123,7 +123,7 @@ _PAISE = Decimal("0.01")
 
 def post_purchase_invoice(
     db: Session, inv: PurchaseInvoice, actor: User | None
-) -> JournalEntry:
+) -> JournalEntry | None:
     """Dr inventory, input taxes, cess, purchase charges / Cr payables. Any gap
     between the stored grand total and the sum of its parts goes to 4900."""
     rows = db.execute(
@@ -144,6 +144,8 @@ def post_purchase_invoice(
     ]
     lines = [LineIn(code, debit=amt) for code, amt in debits]
     diff = inv.grand_total - sum((amt for _, amt in debits), zero)
+    if inv.grand_total == 0 and diff == 0 and not any(amt for _, amt in debits):
+        return None  # fully zero bill: nothing to post
     if diff > 0:
         lines.append(LineIn("4900", debit=diff))
     elif diff < 0:
@@ -170,7 +172,7 @@ def post_purchase_invoice(
 
 def post_opening_stock(
     db: Session, entry: OpeningStockEntry, actor: User | None
-) -> JournalEntry:
+) -> JournalEntry | None:
     """Dr inventory / Cr opening balance equity for qty x unit cost."""
     value = sum(
         (
@@ -181,6 +183,8 @@ def post_opening_stock(
         ),
         Decimal(0),
     ).quantize(_PAISE)
+    if value == 0:
+        return None  # zero-cost stock: no journal
     return post(
         db,
         entry_date=entry.entry_date,

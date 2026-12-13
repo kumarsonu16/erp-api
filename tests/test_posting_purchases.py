@@ -243,3 +243,12 @@ def test_opening_stock_confirm_and_cancel(client, ctx, db):  # noqa: F811
     orig, rev = _entries(db, "opening_stock", d["id"])
     assert orig.reversed_by_id == rev.id and rev.entry_date == today_ist()
     assert _sum_inventory(db, "opening_stock", d["id"]) == 0
+
+
+def test_zero_value_opening_stock_confirms_and_cancels(client, ctx, db, caplog):  # noqa: F811
+    p = _product(db)
+    d = _draft(client, ctx, [{"product_id": str(p.id), "qty": "3", "unit_cost": "0"}])
+    assert _os_confirm(client, ctx, d["id"]).status_code == 200
+    assert _entries(db, "opening_stock", d["id"]) == []
+    assert _os_cancel(client, ctx, d["id"], "n/a").status_code == 200
+    assert _entries(db, "opening_stock", d["id"]) == []
