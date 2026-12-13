@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.payments.schemas import DocPayment, InvoicePaymentStatus
 from app.sales.schemas import DocWarning, QuotationLineOut
+from app.settlements.schemas import SettlementOut
 
 InvoiceStatus = Literal["draft", "issued", "cancelled"]
 
@@ -137,7 +138,15 @@ class InvoiceOut(InvoicePreview):
     )
     # payment figures: all null when the caller lacks payments.view
     paid: Decimal | None = Field(description="Σ money applied to this invoice")
-    due: Decimal | None = Field(description="grand total - paid; 0 unless issued")
+    settled: Decimal | None = Field(
+        description="Σ active settlements (settled for less)"
+    )
+    settlements: list[SettlementOut] | None = Field(
+        description="Active settlements, oldest first"
+    )
+    due: Decimal | None = Field(
+        description="grand total - paid - settled; 0 unless issued"
+    )
     payment_status: InvoicePaymentStatus | None = Field(
         description="Null unless issued (or without payments.view)"
     )

@@ -48,6 +48,8 @@ from app.sales.reservations import (
     set_line_reserved,
 )
 from app.serials.models import SerialUnit
+from app.settlements.models import DocumentSettlement
+from app.settlements.service import active_settlements, undo_all_for
 
 _ZERO = Decimal(0)
 DRAFT_EXISTS = "Finish or delete the draft invoice first"
@@ -728,6 +730,8 @@ def cancel(
     db.flush()
     # its money -> back to the order as advance (credit if it was closed)
     hooks.on_invoice_cancelled(db, actor, inv, o, order_was=was)
+    # its settlements are undone before its own journals (counter last)
+    undo_all_for(db, actor, "sales_invoice", inv.id, reason)
     for source in ("sales_invoice", "sales_invoice_cost"):
         reverse_source(db, source, inv.id, actor=actor, reason=reason)
     _audit(
@@ -884,16 +888,27 @@ def _view(
 def payment_block(db: Session, inv: SalesInvoice) -> dict[str, Any]:
     """The invoice's payment figures (shown with payments.view only)."""
     paid = palloc.invoice_paid(db, inv.id)
+    settled = palloc.invoice_settled(db, inv.id)
     return {
         "paid": paid,
-        "due": palloc.invoice_due(db, inv, paid),
-        "payment_status": palloc.payment_status(inv, paid),
+        "settled": settled,
+        "settlements": active_settlements(db, "sales_invoice", inv.id),
+        "due": palloc.invoice_due(db, inv, paid, settled),
+        "payment_status": palloc.payment_status(inv, paid, settled),
         "payments": palloc.invoice_payments(db, inv.id),
         "customer_credit": palloc.customer_credit(db, inv.customer_id),
     }
 
 
-PAYMENT_KEYS = ("paid", "due", "payment_status", "payments", "customer_credit")
+PAYMENT_KEYS = (
+    "paid",
+    "settled",
+    "settlements",
+    "due",
+    "payment_status",
+    "payments",
+    "customer_credit",
+)
 
 
 def invoice_view(
@@ -977,6 +992,17 @@ def list_invoices(
         .correlate(SalesInvoice)
         .scalar_subquery()
     )
+    settled = (
+        select(func.coalesce(func.sum(DocumentSettlement.amount), 0))
+        .where(
+            DocumentSettlement.doc_type == "sales_invoice",
+            DocumentSettlement.status == "active",
+            DocumentSettlement.doc_id == SalesInvoice.id,
+        )
+        .correlate(SalesInvoice)
+        .scalar_subquery()
+    )
+    got = paid + settled
     conds: list[Any] = []
     if status is not None:
         conds.append(SalesInvoice.status == status)
@@ -984,10 +1010,10 @@ def list_invoices(
         conds.append(SalesInvoice.status == "issued")
         conds.append(
             {
-                "unpaid": paid <= 0,
-                "partly_paid": (paid > 0) & (paid < SalesInvoice.grand_total),
-                # paid > 0: a ₹0 invoice is unpaid, never both
-                "paid": (paid > 0) & (paid >= SalesInvoice.grand_total),
+                "unpaid": got <= 0,
+                "partly_paid": (got > 0) & (got < SalesInvoice.grand_total),
+                # got > 0: a ₹0 invoice is unpaid, never both
+                "paid": (got > 0) & (got >= SalesInvoice.grand_total),
             }[payment_status]
         )
     if customer_id is not None:
@@ -1006,7 +1032,7 @@ def list_invoices(
                 SalesOrder.number.ilike(pat, escape="\\"),
             )
         )
-    base = select(SalesInvoice, SalesOrder.number, paid).join(
+    base = select(SalesInvoice, SalesOrder.number, paid, settled).join(
         SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id
     )
     total = (
@@ -1040,10 +1066,12 @@ def list_invoices(
             "sales_order_id": r.sales_order_id,
             "order_number": onum,
             "grand_total": r.grand_total,
-            "due": palloc.invoice_due(db, r, Decimal(p)) if payments else None,
-            "payment_status": palloc.payment_status(r, Decimal(p))
+            "due": palloc.invoice_due(db, r, Decimal(p), Decimal(st))
+            if payments
+            else None,
+            "payment_status": palloc.payment_status(r, Decimal(p), Decimal(st))
             if payments
             else None,
         }
-        for r, onum, p in rows
+        for r, onum, p, st in rows
     ], total

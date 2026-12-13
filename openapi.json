@@ -2503,6 +2503,20 @@
             ],
             "title": "Settled"
           },
+          "settlements": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlements"
+          },
           "status": {
             "enum": [
               "draft",
@@ -5542,7 +5556,7 @@
                 "type": "null"
               }
             ],
-            "description": "grand total - paid; 0 unless issued",
+            "description": "grand total - paid - settled; 0 unless issued",
             "title": "Due"
           },
           "due_date": {
@@ -5766,6 +5780,33 @@
             ],
             "title": "Seller State Code"
           },
+          "settled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\u03a3 active settlements (settled for less)",
+            "title": "Settled"
+          },
+          "settlements": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Active settlements, oldest first",
+            "title": "Settlements"
+          },
           "sgst_total": {
             "title": "Sgst Total",
             "type": "string"
@@ -5866,6 +5907,8 @@
           "id",
           "due_date",
           "paid",
+          "settled",
+          "settlements",
           "due",
           "payment_status",
           "payments",
@@ -11187,6 +11230,124 @@
         "title": "SerialUpdate",
         "type": "object"
       },
+      "SettleIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "reason": {
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "reason"
+        ],
+        "title": "SettleIn",
+        "type": "object"
+      },
+      "SettlementOut": {
+        "description": "A bill / invoice closed for less than it was worth.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "doc_id": {
+            "format": "uuid",
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "doc_type": {
+            "title": "Doc Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "reversed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "doc_type",
+          "doc_id",
+          "amount",
+          "reason",
+          "status",
+          "created_at",
+          "created_by"
+        ],
+        "title": "SettlementOut",
+        "type": "object"
+      },
       "SourceLineOut": {
         "properties": {
           "date": {
@@ -11462,6 +11623,23 @@
           "access_token"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "UndoIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "UndoIn",
         "type": "object"
       },
       "UnitIn": {
@@ -18826,6 +19004,78 @@
         ]
       }
     },
+    "/api/crm/purchase-invoices/{bill_id}/settle": {
+      "post": {
+        "description": "Close part of a confirmed bill's due that won't be paid, as a discount\nreceived (Dr 2000 / Cr 4200). 422 when above the due or nothing is due.",
+        "operationId": "post_settle_bill_api_crm_purchase_invoices__bill_id__settle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Document or settlement not found"
+          },
+          "409": {
+            "description": "The document's status doesn't allow this"
+          },
+          "422": {
+            "description": "Amount above the due, or no reason"
+          }
+        },
+        "summary": "Post Settle Bill",
+        "tags": [
+          "settlements"
+        ]
+      }
+    },
     "/api/crm/purchase-invoices/{invoice_id}": {
       "delete": {
         "description": "Delete a draft and its uploaded file.",
@@ -21529,6 +21779,78 @@
         ]
       }
     },
+    "/api/crm/sales-invoices/{invoice_id}/settle": {
+      "post": {
+        "description": "Close part of an issued invoice's due that won't be collected, as a\ndiscount allowed (Dr 5300 / Cr 1100). 422 when above the due or nothing\nis due.",
+        "operationId": "post_settle_invoice_api_crm_sales_invoices__invoice_id__settle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Document or settlement not found"
+          },
+          "409": {
+            "description": "The document's status doesn't allow this"
+          },
+          "422": {
+            "description": "Amount above the due, or no reason"
+          }
+        },
+        "summary": "Post Settle Invoice",
+        "tags": [
+          "settlements"
+        ]
+      }
+    },
     "/api/crm/sales-orders": {
       "get": {
         "description": "`shortfall=true`: confirmed orders with a line not fully reserved.",
@@ -22922,6 +23244,85 @@
         "summary": "Patch Serial",
         "tags": [
           "serials"
+        ]
+      }
+    },
+    "/api/crm/settlements/{settlement_id}/undo": {
+      "post": {
+        "description": "Undo an active settlement while its bill / invoice is still active:\nthe entry is reversed and the due returns. Needs `vendor_payments.create`\nfor a bill's, `payments.create` for an invoice's.",
+        "operationId": "post_undo_api_crm_settlements__settlement_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "settlement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Settlement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UndoIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Document or settlement not found"
+          },
+          "409": {
+            "description": "The document's status doesn't allow this"
+          },
+          "422": {
+            "description": "Amount above the due, or no reason"
+          }
+        },
+        "summary": "Post Undo",
+        "tags": [
+          "settlements"
         ]
       }
     },

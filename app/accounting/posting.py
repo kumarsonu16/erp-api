@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session
 from app.accounting.models import JournalEntry, JournalLine
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
-from app.common.time import to_ist_date
+from app.common.time import to_ist_date, today_ist
 from app.customers.models import Customer
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.sales.quotations import customer_name
+from app.settlements.models import DocumentSettlement
 from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
@@ -698,3 +699,32 @@ def backfill(
     if dry_run:
         db.rollback()
     return report
+
+
+def post_settlement(
+    db: Session,
+    s: DocumentSettlement,
+    *,
+    party_type: str,
+    party_id: uuid.UUID,
+    number: str,
+    actor: User | None,
+) -> JournalEntry:
+    """Settled for less, dated IST today. Vendor bill: Dr 2000 Accounts
+    Payable (vendor) / Cr 4200 Discount Received. Customer invoice: Dr 5300
+    Discount Allowed / Cr 1100 Receivable (customer)."""
+    party = {"party_type": party_type, "party_id": party_id}
+    amt = s.amount
+    if s.doc_type == "purchase_invoice":
+        lines = [LineIn("2000", debit=amt, **party), LineIn("4200", credit=amt)]
+    else:
+        lines = [LineIn("5300", debit=amt), LineIn("1100", credit=amt, **party)]
+    return post(
+        db,
+        entry_date=today_ist(),
+        narration=f"Settled for less \u2014 {number}",
+        lines=lines,
+        actor=actor,
+        source_type="settlement",
+        source_id=s.id,
+    )

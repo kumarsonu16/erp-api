@@ -750,7 +750,9 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
         .group_by(PaymentAllocation.sales_invoice_id)
         .subquery()
     )
+    settled = alloc.settled_by_invoice()
     got = func.coalesce(paid.c.paid, 0)
+    off = got + func.coalesce(settled.c.settled, 0)
     invoices = db.execute(
         select(
             SalesInvoice.id,
@@ -758,12 +760,14 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
             SalesInvoice.invoice_date,
             SalesInvoice.grand_total,
             got,
+            off,
         )
         .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(
             SalesInvoice.customer_id == customer_id,
             SalesInvoice.status == "issued",
-            SalesInvoice.grand_total > got,
+            SalesInvoice.grand_total > off,
         )
         .order_by(SalesInvoice.invoice_date, SalesInvoice.number)
     ).all()
@@ -796,9 +800,9 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
                 "invoice_date": day,
                 "total": total,
                 "paid": Decimal(p).quantize(ZERO),
-                "due": (total - p).quantize(ZERO),
+                "due": (total - off_total).quantize(ZERO),
             }
-            for iid, number, day, total, p in invoices
+            for iid, number, day, total, p, off_total in invoices
         ],
         "open_orders": _open_orders(db, customer_id),
         "history_total": history_total,
@@ -1146,10 +1150,18 @@ def payments_summary(db: Session) -> dict[str, Decimal]:
         .group_by(PaymentAllocation.sales_invoice_id)
         .subquery()
     )
+    settled = alloc.settled_by_invoice()
     outstanding = db.scalar(
-        select(func.sum(SalesInvoice.grand_total - func.coalesce(paid.c.paid, 0)))
+        select(
+            func.sum(
+                SalesInvoice.grand_total
+                - func.coalesce(paid.c.paid, 0)
+                - func.coalesce(settled.c.settled, 0)
+            )
+        )
         .select_from(SalesInvoice)
         .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(SalesInvoice.status == "issued")
     )
     credit = db.scalar(

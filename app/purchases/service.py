@@ -56,6 +56,7 @@ from app.purchases.schemas import (
 from app.purchases.validation import Issue, line_taxable, validate
 from app.serials.service import delete_units_for_invoice, line_serial_counts
 from app.settlements.models import DocumentSettlement
+from app.settlements.service import active_settlements, undo_all_for
 from app.vendor_payments import allocations as vp_alloc
 from app.vendor_payments.hooks import (
     lock_bill_advance,
@@ -582,6 +583,7 @@ def _payment_fields(
     return {
         "paid": paid,
         "settled": settled,
+        "settlements": active_settlements(db, "purchase_invoice", inv.id),
         "due": due,
         "payment_status": vp_alloc.bill_payment_status(inv, paid, settled),
         "overdue": due > 0 and inv.due_date is not None and inv.due_date < today_ist(),
@@ -1547,6 +1549,8 @@ def _apply_cancel(
     )
     db.flush()
     on_bill_cancelled(db, actor, inv)  # paid money back to advance first
+    # its settlements are undone before its own journal (counter last)
+    undo_all_for(db, actor, "purchase_invoice", inv.id, reason or "Cancelled")
     reverse_source(
         db, "purchase_invoice", inv.id, actor=actor, reason=reason or "Cancelled"
     )

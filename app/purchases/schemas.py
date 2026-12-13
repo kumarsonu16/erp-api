@@ -7,6 +7,7 @@ from pydantic import BaseModel, model_validator
 
 from app.invoice_ai.schema import ExtractedInvoice, InvoiceData
 from app.purchases.validation import Issue
+from app.settlements.schemas import SettlementOut
 
 
 class DraftUpdate(BaseModel):
@@ -144,6 +145,7 @@ class DraftOut(BaseModel):
     overdue: bool = False
     vendor_advance: Decimal | None = None
     payments: list[BillPaymentOut] | None = None
+    settlements: list[SettlementOut] | None = None
 
 
 class CorrectRequest(BaseModel):

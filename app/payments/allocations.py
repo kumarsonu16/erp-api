@@ -39,6 +39,7 @@ from app.payments.models import (
 )
 from app.sales.models import SalesOrder
 from app.sales.quotations import QuotationError
+from app.settlements.models import DocumentSettlement
 
 ZERO = Decimal("0.00")
 PaymentStatus = Literal["unpaid", "partly_paid", "paid"]
@@ -64,29 +65,68 @@ def invoice_paid(db: Session, invoice_id: uuid.UUID) -> Decimal:
     )
 
 
-def invoice_due(db: Session, inv: SalesInvoice, paid: Decimal | None = None) -> Decimal:
-    """grand total - paid for an issued invoice; 0 for drafts / cancelled.
-    `paid` defaults to the live figure."""
+def invoice_settled(db: Session, invoice_id: uuid.UUID) -> Decimal:
+    """Σ active settlements of the invoice ("settled for less")."""
+    total = db.scalar(
+        select(func.sum(DocumentSettlement.amount)).where(
+            DocumentSettlement.doc_type == "sales_invoice",
+            DocumentSettlement.doc_id == invoice_id,
+            DocumentSettlement.status == "active",
+        )
+    )
+    return Decimal(total or 0).quantize(ZERO)
+
+
+def settled_by_invoice():
+    """Subquery (iid, settled): Σ active settlements per sales invoice."""
+    return (
+        select(
+            DocumentSettlement.doc_id.label("iid"),
+            func.sum(DocumentSettlement.amount).label("settled"),
+        )
+        .where(
+            DocumentSettlement.doc_type == "sales_invoice",
+            DocumentSettlement.status == "active",
+        )
+        .group_by(DocumentSettlement.doc_id)
+        .subquery()
+    )
+
+
+def invoice_due(
+    db: Session,
+    inv: SalesInvoice,
+    paid: Decimal | None = None,
+    settled: Decimal | None = None,
+) -> Decimal:
+    """grand total - paid - settled for an issued invoice; 0 for drafts /
+    cancelled. `paid` / `settled` default to the live figures."""
     if inv.status != "issued":
         return ZERO
     if paid is None:
         paid = invoice_paid(db, inv.id)
-    return (inv.grand_total - paid).quantize(ZERO)
+    if settled is None:
+        settled = invoice_settled(db, inv.id)
+    return (inv.grand_total - paid - settled).quantize(ZERO)
 
 
 def payment_status(
-    inv: SalesInvoice, paid: Decimal | None = None
+    inv: SalesInvoice,
+    paid: Decimal | None = None,
+    settled: Decimal | None = None,
 ) -> PaymentStatus | None:
-    """None unless issued. `paid` defaults to the live figure."""
+    """None unless issued. `paid` / `settled` default to the live figures."""
     if inv.status != "issued":
         return None
-    if paid is None:
+    if paid is None or settled is None:
         db = object_session(inv)
         assert db is not None, "invoice must be attached to a session"
-        paid = invoice_paid(db, inv.id)
-    if paid <= 0:
+        paid = invoice_paid(db, inv.id) if paid is None else paid
+        settled = invoice_settled(db, inv.id) if settled is None else settled
+    got = paid + settled
+    if got <= 0:
         return "unpaid"
-    return "paid" if paid >= inv.grand_total else "partly_paid"
+    return "paid" if got >= inv.grand_total else "partly_paid"
 
 
 def order_advance(db: Session, order_id: uuid.UUID) -> Decimal:
@@ -209,10 +249,18 @@ def customer_outstanding(db: Session, customer_id: uuid.UUID) -> Decimal:
         .group_by(PaymentAllocation.sales_invoice_id)
         .subquery()
     )
+    settled = settled_by_invoice()
     total = db.scalar(
-        select(func.sum(SalesInvoice.grand_total - func.coalesce(paid.c.paid, 0)))
+        select(
+            func.sum(
+                SalesInvoice.grand_total
+                - func.coalesce(paid.c.paid, 0)
+                - func.coalesce(settled.c.settled, 0)
+            )
+        )
         .select_from(SalesInvoice)
         .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(
             SalesInvoice.customer_id == customer_id,
             SalesInvoice.status == "issued",
