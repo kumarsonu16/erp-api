@@ -3,15 +3,17 @@ source-linked entries. Runs in the caller's transaction."""
 
 import logging
 import uuid
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.accounting.models import JournalEntry
+from app.accounting.models import JournalEntry, JournalLine
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
+from app.common.time import to_ist_date
 from app.customers.models import Customer
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
@@ -201,11 +203,17 @@ def post_opening_stock(
 
 
 def post_sales_invoice(
-    db: Session, inv: SalesInvoice, actor: User | None
+    db: Session,
+    inv: SalesInvoice,
+    actor: User | None,
+    *,
+    sale_entry: bool = True,
+    cost_entry: bool = True,
 ) -> tuple[JournalEntry | None, JournalEntry | None]:
     """Sale entry (Dr receivable / Cr sales, output taxes, round-off) and cost
     entry (Dr COGS / Cr inventory), both dated the invoice date. Either is
-    None when its value is zero."""
+    None when its value is zero (or when switched off: the backfill posts
+    each source on its own)."""
     zero = Decimal(0)
     credits = [
         ("4000", inv.taxable_total or zero),
@@ -225,7 +233,7 @@ def post_sales_invoice(
     )
     name = (inv.customer_snapshot or {}).get("name") or "?"
     sale = None
-    if grand != 0 or any(amt for _, amt in credits):
+    if sale_entry and (grand != 0 or any(amt for _, amt in credits)):
         sale = post(
             db,
             entry_date=inv.invoice_date,
@@ -245,7 +253,7 @@ def post_sales_invoice(
         zero,
     ).quantize(_PAISE)
     cost = None
-    if cost_value != 0:
+    if cost_entry and cost_value != 0:
         cost = post(
             db,
             entry_date=inv.invoice_date,
@@ -344,3 +352,267 @@ def post_move(
         source_type="payment_move",
         source_id=mv.id,
     )
+
+
+# --- backfill -------------------------------------------------------------------
+
+
+@dataclass
+class BackfillReport:
+    posted: dict[str, int] = field(default_factory=dict)
+    reversed: dict[str, int] = field(default_factory=dict)
+    skipped: int = 0
+    total_debit: Decimal = Decimal(0)
+    total_credit: Decimal = Decimal(0)
+
+
+def _bump(counts: dict[str, int], key: str) -> None:
+    counts[key] = counts.get(key, 0) + 1
+
+
+def _reverse_if_open(
+    db: Session,
+    report: BackfillReport,
+    source_type: str,
+    source_id: uuid.UUID,
+    *,
+    actor: User,
+    reason: str | None,
+    on: date,
+) -> None:
+    orig = original_entry(db, source_type, source_id)
+    if orig is None or orig.reversed_by_id is not None:
+        return
+    reverse_source(
+        db,
+        source_type,
+        source_id,
+        actor=actor,
+        reason=reason or "Cancelled",
+        entry_date=on,
+    )
+    _bump(report.reversed, source_type)
+
+
+def _post_once(
+    db: Session, report: BackfillReport, source_type: str, source_id, poster
+) -> None:
+    """Run `poster()` unless the source already has its original entry."""
+    if original_entry(db, source_type, source_id) is not None or poster() is None:
+        report.skipped += 1
+    else:
+        _bump(report.posted, source_type)
+
+
+def backfill(
+    db: Session, actor: User | None, *, dry_run: bool = False
+) -> BackfillReport:
+    """Post journals for documents created before live posting existed.
+
+    Events are ordered by date, then originals before moves before reversals
+    (so a reversal never precedes its original and a move never precedes its
+    receipt); within a date, by type then the document's insertion order. One
+    commit per document; a dry run flushes everything and rolls back at the
+    end. Sources that already have an original entry are skipped, so it is
+    safe to run again, and it completes partly posted history per source."""
+    user = actor or system_actor(db)
+    report = BackfillReport()
+    events: list[tuple[date, int, object]] = []
+
+    def add(on: date, phase: int, fn) -> None:
+        events.append((on, phase, fn))
+
+    for pi in db.scalars(
+        select(PurchaseInvoice)
+        .where(
+            PurchaseInvoice.status.in_(("confirmed", "cancelled")),
+            PurchaseInvoice.invoice_date.is_not(None),
+        )
+        .order_by(PurchaseInvoice.created_at, PurchaseInvoice.id)
+    ):
+        add(
+            pi.invoice_date,
+            0,
+            lambda pi=pi: _post_once(
+                db,
+                report,
+                "purchase_invoice",
+                pi.id,
+                lambda: post_purchase_invoice(db, pi, user),
+            ),
+        )
+        if pi.status == "cancelled":
+            on = to_ist_date(pi.cancelled_at) if pi.cancelled_at else pi.invoice_date
+            add(
+                max(on, pi.invoice_date),
+                2,
+                lambda pi=pi, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "purchase_invoice",
+                    pi.id,
+                    actor=user,
+                    reason=pi.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    for os_ in db.scalars(
+        select(OpeningStockEntry)
+        .where(
+            OpeningStockEntry.status.in_(("confirmed", "cancelled")),
+            OpeningStockEntry.number.is_not(None),
+        )
+        .order_by(OpeningStockEntry.created_at, OpeningStockEntry.id)
+    ):
+        add(
+            os_.entry_date,
+            0,
+            lambda os_=os_: _post_once(
+                db,
+                report,
+                "opening_stock",
+                os_.id,
+                lambda: post_opening_stock(db, os_, user),
+            ),
+        )
+        if os_.status == "cancelled":
+            on = to_ist_date(os_.cancelled_at) if os_.cancelled_at else os_.entry_date
+            add(
+                max(on, os_.entry_date),
+                2,
+                lambda os_=os_, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "opening_stock",
+                    os_.id,
+                    actor=user,
+                    reason=os_.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    def post_invoice(inv: SalesInvoice) -> None:
+        # the sale and cost entries are independent sources
+        need_sale = original_entry(db, "sales_invoice", inv.id) is None
+        need_cost = original_entry(db, "sales_invoice_cost", inv.id) is None
+        report.skipped += (not need_sale) + (not need_cost)
+        if not (need_sale or need_cost):
+            return
+        sale, cost = post_sales_invoice(
+            db, inv, user, sale_entry=need_sale, cost_entry=need_cost
+        )
+        for need, entry, src in (
+            (need_sale, sale, "sales_invoice"),
+            (need_cost, cost, "sales_invoice_cost"),
+        ):
+            if need and entry is None:
+                report.skipped += 1
+            elif need:
+                _bump(report.posted, src)
+
+    def reverse_invoice(inv: SalesInvoice, on: date) -> None:
+        for src in ("sales_invoice", "sales_invoice_cost"):
+            _reverse_if_open(
+                db, report, src, inv.id, actor=user, reason=inv.cancel_reason, on=on
+            )
+
+    for inv in db.scalars(
+        select(SalesInvoice)
+        .where(
+            SalesInvoice.status.in_(("issued", "cancelled")),
+            SalesInvoice.invoice_date.is_not(None),
+        )
+        .order_by(SalesInvoice.created_at, SalesInvoice.id)
+    ):
+        add(inv.invoice_date, 0, lambda inv=inv: post_invoice(inv))
+        if inv.status == "cancelled":
+            on = to_ist_date(inv.cancelled_at) if inv.cancelled_at else inv.invoice_date
+            add(
+                max(on, inv.invoice_date),
+                2,
+                lambda inv=inv, on=on: reverse_invoice(inv, on),
+            )
+
+    payments = db.scalars(
+        select(CustomerPayment).order_by(CustomerPayment.created_at, CustomerPayment.id)
+    ).all()
+    for p in payments:
+        refund = p.kind == "refund"
+        src = "customer_refund" if refund else "customer_payment"
+        poster = post_refund if refund else post_receipt
+        add(
+            p.payment_date,
+            0,
+            lambda p=p, src=src, poster=poster: _post_once(
+                db, report, src, p.id, lambda: poster(db, p, user)
+            ),
+        )
+        if p.status == "cancelled":
+            on = to_ist_date(p.cancelled_at) if p.cancelled_at else p.payment_date
+            add(
+                max(on, p.payment_date),
+                2,
+                lambda p=p, src=src, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    src,
+                    p.id,
+                    actor=user,
+                    reason=p.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    by_id = {p.id: p for p in payments}
+
+    def move_date(mv: PaymentAllocationMove) -> date:
+        if mv.source == "auto_issue":
+            inv = db.get(SalesInvoice, mv.to_invoice_id or mv.from_invoice_id)
+            if inv is not None and inv.invoice_date is not None:
+                return inv.invoice_date
+        elif mv.source == "manual" and mv.from_target is None:
+            return by_id[mv.payment_id].payment_date
+        return to_ist_date(mv.created_at)
+
+    for mv in db.scalars(
+        select(PaymentAllocationMove).order_by(PaymentAllocationMove.seq)
+    ):
+        on = move_date(mv)
+        add(
+            on,
+            1,
+            lambda mv=mv, on=on: _post_once(
+                db,
+                report,
+                "payment_move",
+                mv.id,
+                lambda: post_move(
+                    db,
+                    mv,
+                    customer_id=by_id[mv.payment_id].customer_id,
+                    entry_date=on,
+                    actor=user,
+                ),
+            ),
+        )
+
+    events.sort(key=lambda e: (e[0], e[1]))  # stable: insertion order inside
+    for _, _, fn in events:
+        try:
+            fn()
+            db.flush()
+        except Exception:
+            db.rollback()
+            raise
+        if not dry_run:
+            db.commit()
+
+    dr, cr = db.execute(
+        select(func.sum(JournalLine.debit), func.sum(JournalLine.credit))
+    ).one()
+    report.total_debit = Decimal(dr or 0)
+    report.total_credit = Decimal(cr or 0)
+    if dry_run:
+        db.rollback()
+    return report
