@@ -95,18 +95,18 @@ def test_invoice_and_payment_filters(client, db, world):
 
 def test_paging_and_order(client, db, world):
     ctx = world.ctx
-    allb = _get(client, ctx, page_size=200)
+    allb = _get(client, ctx, limit=200)
     keys = [(i["entry_date"], i["number"]) for i in allb["items"]]
     assert keys == sorted(keys, reverse=True)
     n = allb["total"]
-    p1 = _get(client, ctx, page_size=3, page=1)
-    p2 = _get(client, ctx, page_size=3, page=2)
+    p1 = _get(client, ctx, limit=3, offset=0)
+    p2 = _get(client, ctx, limit=3, offset=3)
     assert p1["total"] == p2["total"] == n
     assert [i["id"] for i in p1["items"] + p2["items"]] == [
         i["id"] for i in allb["items"][:6]
     ]
-    assert _get(client, ctx, page=99)["items"] == []
-    for bad in ({"page": 0}, {"page_size": 201}, {"page_size": 0}):
+    assert _get(client, ctx, offset=999)["items"] == []
+    for bad in ({"offset": -1}, {"limit": 201}, {"limit": 0}):
         assert client.get(J, headers=ctx.hdr, params=bad).status_code == 422
 
 

@@ -179,8 +179,8 @@ def list_journals(
     invoice_id: uuid.UUID | None = None,
     payment_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> JournalPage:
     """Newest first. `invoice_id` / `payment_id` return that document's entries
     (reversals included) and the entries of the allocation moves touching it."""
@@ -236,8 +236,8 @@ def list_journals(
             select(J)
             .where(*conds)
             .order_by(J.entry_date.desc(), J.number.desc())
-            .limit(page_size)
-            .offset((page - 1) * page_size)
+            .limit(limit)
+            .offset(offset)
         )
     )
     sums = _pairs(
