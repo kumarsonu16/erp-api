@@ -443,6 +443,7 @@ def backfill(
         )
         if pi.status == "cancelled":
             on = to_ist_date(pi.cancelled_at) if pi.cancelled_at else pi.invoice_date
+            # sort key: max(cancel date, doc date); the entry is dated `on`
             add(
                 max(on, pi.invoice_date),
                 2,
@@ -597,6 +598,7 @@ def backfill(
             ),
         )
 
+    # a reversal sorts at max(cancel date, doc date) but is dated the cancel date
     events.sort(key=lambda e: (e[0], e[1]))  # stable: insertion order inside
     for _, _, fn in events:
         try:
