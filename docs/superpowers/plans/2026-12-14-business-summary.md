@@ -68,6 +68,11 @@
 - [ ] Update `docs/STATUS.md` (uncommitted), fill Execution notes.
 
 ## Execution notes
-(filled in during the build)
+- API d5ef99c (10 tests), CRM d829ba7 (6 tests); both task reviews approved, no Important findings.
+- Built on branch `feat/accounting-rounds` (worktrees erp-api-rounds / erp-crm-rounds) because another session had uncommitted bank-accounts work (0026) in the main trees.
+- Checked on verification DB `erp_rounds` (restored from the pre-0026 backup): cash 12,700 / bank 0 match account balances; GST Nov input 3,905.70 → credit carried; Dec collected 3,330, paid −707.80 (a cancelled bill) → to pay 132.10 — matches journal sums by month.
 
 ## Follow-ups
+- `business_summary(today)` doesn't pass `today` into the ledger summary (overdue always uses real today).
+- Tiles show "—" without a message when the request fails (tables show the error).
+- GST payments to the government need an entry screen (round 6).
