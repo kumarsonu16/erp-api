@@ -30,6 +30,7 @@ from app.sales.pdf import PdfEngineUnavailable
 from app.vendor_payments import allocations as alloc
 from app.vendor_payments import pdf as pdf_svc
 from app.vendor_payments import service as svc
+from app.vendor_payments.allocations import PaymentError
 from app.vendor_payments.models import VendorPayment
 from app.vendor_payments.schemas import (
     ApplyAdvanceOut,
@@ -284,6 +285,8 @@ def get_voucher_pdf(
     its money sat before."""
     try:
         p = svc.get_payment(db, payment_id)
+        if p.kind != "payment":
+            raise PaymentError("Payment not found", 404)
     except KNOWN_ERRORS as e:
         raise http_error(e) from e
     try:

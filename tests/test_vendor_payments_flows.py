@@ -3,22 +3,34 @@ cancel & correct) returning money to advance, apply advance, re-allocate,
 cancel payment, voucher PDF, identities after every step."""
 
 import io
+import threading
+import time
 import uuid
 from datetime import date
 from decimal import Decimal
 
 import pytest
 from pypdf import PdfReader
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy.orm import Session
 
-from app.accounting.models import JournalLine
+from app.accounting.models import Account, JournalEntry, JournalLine
+from app.accounting.seed import seed_chart_of_accounts
+from app.audit.models import AuditLog
+from app.auth.models import User
+from app.auth.service import create_user
+from app.numbering.models import DocumentSequence
 from app.payments import service as psvc
+from app.purchases import service as purchases_svc
+from app.purchases.models import PurchaseInvoice
 from app.vendor_payments import allocations as alloc
+from app.vendor_payments import service as vsvc
 from app.vendor_payments.models import (
     VendorPayment,
     VendorPaymentAllocation,
     VendorPaymentMove,
 )
+from app.vendor_payments.schemas import VendorPaymentIn
 from app.vendors.models import Vendor
 from tests.purchase_fixtures import URL, upload
 from tests.test_rbac import _hdr, _make, seeded  # noqa: F401
@@ -396,3 +408,162 @@ def test_due_date_before_bill_date_refused(pclient, padmin, db, fake):
         pclient.get(f"{URL}/{bill['id']}", headers=padmin).json()["due_date"]
         == "2026-11-02"
     )
+
+
+def test_voucher_pdf_404_for_opening_holder(pclient, padmin, db, fake):
+    bill = make_bill(pclient, padmin, fake)
+    vid = vendor_of(db, bill)
+    holder = VendorPayment(
+        vendor_id=vid,
+        kind="opening",
+        mode=None,
+        amount=D("100.00"),
+        number="OB/26-27/00001",
+        payment_date=TODAY,
+    )
+    db.add(holder)
+    db.commit()
+    r = pclient.get(f"{VP}/{holder.id}/pdf", headers=padmin)
+    assert r.status_code == 404
+
+
+def test_confirm_vs_cancel_payment_cannot_deadlock(engine, monkeypatch):
+    """Bill confirm (purchase journal, then auto-pay from the vendor's advance)
+    racing cancel of that advance payment: confirm must reach the payment rows
+    before it takes the journal counter, so neither waits on the other."""
+    monkeypatch.setattr(psvc, "today_ist", lambda: TODAY)
+    monkeypatch.setattr(alloc, "today_ist", lambda: TODAY)
+    monkeypatch.setattr(vsvc, "check_payment_date", lambda d: None)
+    tag = uuid.uuid4().hex[:8]
+    when = date(2026, 12, 1)  # same fiscal year as today: one journal counter
+    with Session(engine) as s:
+        had_accounts = set(s.scalars(select(Account.id)))
+        seed_chart_of_accounts(s)
+        su = create_user(
+            s, f"su{tag}@x.com", "Root", "correct horse battery", is_superadmin=True
+        )
+        su.created_at = su.created_at.replace(year=2000)  # the oldest: posts
+        v = Vendor(name=f"Dead Vendor {tag}")
+        s.add(v)
+        s.flush()
+        bill = PurchaseInvoice(
+            number=f"PI/DEAD-{tag}",
+            status="confirmed",
+            vendor_id=v.id,
+            invoice_date=when,
+            grand_total=D(1000),
+            created_by=su.id,
+        )
+        s.add(bill)
+        s.flush()
+        pay_in = VendorPaymentIn.model_validate(
+            {
+                "vendor_id": str(v.id),
+                "payment_date": when.isoformat(),
+                "mode": "cash",
+                "amount": "1500",
+            }
+        )
+        p = vsvc.record_payment(s, None, pay_in)
+        s.commit()
+        vid, bid, pid, suid = v.id, bill.id, p.id, su.id
+
+    real_post = purchases_svc.post_purchase_invoice
+    posted = threading.Event()
+
+    def slow_post(db, inv, actor):
+        out = real_post(db, inv, actor)
+        posted.set()  # the counter is now ours; give the other side time
+        time.sleep(1.0)
+        return out
+
+    monkeypatch.setattr(purchases_svc, "post_purchase_invoice", slow_post)
+    results: dict[str, object] = {}
+
+    def confirm_side():
+        try:
+            with Session(engine) as s:
+                b = s.get(PurchaseInvoice, bid)
+                purchases_svc._post_and_auto_pay(s, b, s.get(User, suid))
+                s.commit()
+                results["confirm"] = "ok"
+        except BaseException as e:  # noqa: BLE001
+            results["confirm"] = e
+
+    def cancel_side():
+        try:
+            with Session(engine) as s:
+                assert posted.wait(10) or True
+                time.sleep(0.2)
+                vsvc.cancel_payment(s, None, pid, "race")
+                s.commit()
+                results["cancel"] = "ok"
+        except BaseException as e:  # noqa: BLE001
+            results["cancel"] = e
+
+    threads = [
+        threading.Thread(target=confirm_side),
+        threading.Thread(target=cancel_side),
+    ]
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+        assert not any(t.is_alive() for t in threads), "hang"
+        # no deadlock: confirm finished; cancel either ran after it (ok) or
+        # saw the money land on the bill meanwhile and asked to retry (409)
+        assert results["confirm"] == "ok", results
+        c = results["cancel"]
+        assert c == "ok" or (isinstance(c, alloc.PaymentError) and c.status_code == 409)
+        with Session(engine) as s:
+            held = D(
+                s.scalar(
+                    select(
+                        func.coalesce(func.sum(VendorPaymentAllocation.amount), 0)
+                    ).where(VendorPaymentAllocation.payment_id == pid)
+                )
+            )
+            assert held == (0 if c == "ok" else 1500)
+            assert alloc.bill_paid(s, bid) == (0 if c == "ok" else 1000)
+    finally:
+        with Session(engine) as s:
+            jids = list(
+                s.scalars(
+                    select(JournalEntry.id).where(JournalEntry.posted_by_id == suid)
+                )
+            )
+        with Session(engine) as s:
+            s.execute(text("SET LOCAL session_replication_role = replica"))
+            s.execute(delete(JournalLine).where(JournalLine.entry_id.in_(jids)))
+            s.execute(delete(JournalEntry).where(JournalEntry.id.in_(jids)))
+            s.execute(
+                delete(AuditLog).where(
+                    or_(
+                        AuditLog.entity_id.in_([pid, *jids, bid, suid]),
+                        AuditLog.actor_id == suid,
+                    )
+                )
+            )
+            s.commit()
+        with Session(engine) as s:
+            s.execute(
+                delete(VendorPaymentMove).where(VendorPaymentMove.payment_id == pid)
+            )
+            s.execute(
+                delete(VendorPaymentAllocation).where(
+                    VendorPaymentAllocation.payment_id == pid
+                )
+            )
+            s.execute(delete(VendorPayment).where(VendorPayment.id == pid))
+            s.execute(delete(PurchaseInvoice).where(PurchaseInvoice.id == bid))
+            s.execute(delete(Vendor).where(Vendor.id == vid))
+            s.execute(delete(User).where(User.id == suid))
+            s.execute(delete(Account).where(Account.id.not_in(had_accounts)))
+            s.execute(
+                delete(DocumentSequence).where(
+                    DocumentSequence.doc_type.in_(["vendor_payment", "journal"]),
+                    DocumentSequence.fiscal_year.in_(["2025-26", "2026-27"]),
+                )
+            )
+            s.commit()

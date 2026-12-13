@@ -57,7 +57,11 @@ from app.purchases.validation import Issue, line_taxable, validate
 from app.serials.service import delete_units_for_invoice, line_serial_counts
 from app.settlements.models import DocumentSettlement
 from app.vendor_payments import allocations as vp_alloc
-from app.vendor_payments.hooks import on_bill_cancelled, on_bill_confirmed
+from app.vendor_payments.hooks import (
+    lock_bill_advance,
+    on_bill_cancelled,
+    on_bill_confirmed,
+)
 from app.vendor_payments.models import VendorPaymentAllocation
 from app.vendors.gstin import normalise_gstin
 from app.vendors.models import Vendor
@@ -1055,9 +1059,17 @@ def _apply_confirm(
         after=draft.corrected or {"data": data.model_dump(mode="json")},
     )
     db.flush()
-    post_purchase_invoice(db, draft, actor)
-    # after the payable exists: the vendor's advance pays the bill
-    on_bill_confirmed(db, actor, draft)
+    _post_and_auto_pay(db, draft, actor)
+
+
+def _post_and_auto_pay(db: Session, bill: PurchaseInvoice, actor: User) -> None:
+    """Post the purchase journal and let the vendor's advance pay the bill.
+    Lock order: the vendor's payment rows first (payment-side code locks them
+    and then takes the journal counter), then the purchase journal (the
+    counter), then the auto-pay moves, after the payable they reduce exists."""
+    advance = lock_bill_advance(db, bill)
+    post_purchase_invoice(db, bill, actor)
+    on_bill_confirmed(db, actor, bill, advance)
 
 
 def confirm_draft(
