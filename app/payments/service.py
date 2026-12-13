@@ -22,6 +22,7 @@ from app.files.storage import Storage
 from app.invoices.models import SalesInvoice
 from app.invoices.service import _fy_bounds
 from app.numbering.service import next_number
+from app.openings.due import get_opening
 from app.payments import allocations as alloc
 from app.payments.allocations import ZERO, PaymentError
 from app.payments.models import (
@@ -57,7 +58,7 @@ def customer_name_sql() -> Any:
 
 
 def is_proof_missing(p: CustomerPayment) -> bool:
-    return p.mode != "cash" and p.proof_file_id is None
+    return p.kind != "opening" and p.mode != "cash" and p.proof_file_id is None
 
 
 def check_payment_date(d: date) -> None:
@@ -165,7 +166,17 @@ def _validate(
         if (a.target, a.id) in seen:
             raise PaymentError("Listed twice", 422, [*here, "id"])
         seen.add((a.target, a.id))
-        if a.target == "invoice":
+        if a.target == "opening":
+            due = alloc.customer_opening_due(db, data.customer_id)
+            if due <= 0:
+                raise PaymentError("No opening balance due", 422, [*here, "amount"])
+            if a.amount > due:
+                raise PaymentError(
+                    f"More than the opening balance due of ₹{due}",
+                    422,
+                    [*here, "amount"],
+                )
+        elif a.target == "invoice":
             inv = invoices.get(a.id)
             if (
                 inv is None
@@ -210,6 +221,9 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
             ["body", "allocations"],
         )
     orders, invoices = _lock_targets(db, data)
+    if any(a.target == "opening" for a in data.allocations):
+        # orders -> invoices -> opening row -> payments
+        get_opening(db, "customer", data.customer_id, lock=True)
     _validate(db, data, orders, invoices)
 
     cheque = data.mode == "cheque"
@@ -278,6 +292,8 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
 def _require_active(p: CustomerPayment) -> None:
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}; proof can't be changed", 409)
+    if p.kind == "opening":
+        raise PaymentError("An opening balance has no proof", 409)
 
 
 def set_proof(
@@ -420,8 +436,15 @@ def apply_credit_to_order(
     return {**got, "due": None, "advance": alloc.order_advance(db, o.id)}
 
 
-def _active_receipt(p: CustomerPayment) -> None:
-    if p.kind != "receipt":
+OPENING_SCREEN = "Use the opening balance screen"
+
+
+def _active_receipt(p: CustomerPayment, *, allow_opening: bool = False) -> None:
+    """Receipts are active and real; an opening credit holder is allowed
+    only where its money may move (`allow_opening`), never cancelled."""
+    if p.kind == "opening" and not allow_opening:
+        raise PaymentError(OPENING_SCREEN, 409)
+    if p.kind == "refund":
         raise PaymentError("This is a refund; use the refund actions", 409)
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}", 409)
@@ -437,19 +460,20 @@ def reallocate(
     customer (up to its room), an issued invoice (up to its due) or credit.
     Money on an invoice only leaves by cancelling the payment."""
     p = get_payment(db, payment_id)  # unlocked: orders / invoices come first
-    _active_receipt(p)
+    _active_receipt(p, allow_opening=True)
     a = db.get(PaymentAllocation, data.from_allocation_id)
     here: list[str | int] = ["body", "from_allocation_id"]
     if a is None or a.payment_id != p.id:
         raise PaymentError("Not an allocation of this payment", 422, here)
-    if a.target == "invoice":
+    if a.target in ("invoice", "opening"):
         raise PaymentError(
-            "Money on an invoice can't be moved; cancel the payment instead",
+            "Money on an invoice or the opening balance can't be moved; "
+            "cancel the payment instead",
             422,
             here,
         )
-    if (data.target == "credit") != (data.id is None):
-        msg = "No id for credit" if data.target == "credit" else "Give the id"
+    if (data.target in ("credit", "opening")) != (data.id is None):
+        msg = "Give the id" if data.id is None else "No id needed"
         raise PaymentError(msg, 422, ["body", "id"])
     src = (a.target, a.sales_order_id)
     order_ids = {a.sales_order_id} if a.sales_order_id else set()
@@ -461,8 +485,10 @@ def reallocate(
     orders, invoices = lock_docs(
         db, order_ids | _orders_of(db, invoice_ids), invoice_ids
     )
+    if data.target == "opening":
+        get_opening(db, "customer", p.customer_id, lock=True)
     alloc.lock_payments(db, [p.id])  # refreshes p
-    _active_receipt(p)
+    _active_receipt(p, allow_opening=True)
     a = db.scalar(
         select(PaymentAllocation)
         .where(PaymentAllocation.id == data.from_allocation_id)
@@ -483,6 +509,12 @@ def reallocate(
         if data.amount > due:
             raise PaymentError(
                 f"More than the invoice's due of ₹{due}", 422, ["body", "amount"]
+            )
+    elif data.target == "opening":
+        due = alloc.customer_opening_due(db, p.customer_id)
+        if data.amount > due:
+            raise PaymentError(
+                f"More than the opening balance due of ₹{due}", 422, ["body", "amount"]
             )
     elif data.target == "order":
         o = orders.get(data.id)  # type: ignore[arg-type]
@@ -683,7 +715,7 @@ def cancel_refund(
     # validate every source before the first add: nothing moves on a refusal
     for pid, _ in sources:
         src = locked.get(pid)
-        if src is None or src.kind != "receipt" or src.status != "active":
+        if src is None or src.kind == "refund" or src.status != "active":
             raise PaymentError(
                 "A payment this refund drew from is no longer an active receipt",
                 409,
@@ -791,6 +823,7 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
     )
     return {
         "outstanding": alloc.customer_outstanding(db, customer_id),
+        "opening_due": alloc.customer_opening_due(db, customer_id),
         "advance_on_orders": alloc.customer_advance(db, customer_id),
         "credit": alloc.customer_credit(db, customer_id),
         "open_invoices": [
@@ -891,12 +924,13 @@ def _refund_links(db: Session, p: CustomerPayment) -> list[dict[str, Any]]:
     ]
 
 
-_TARGET_RANK = {"invoice": 0, "order": 1}
+_TARGET_RANK = {"invoice": 0, "opening": 1, "order": 2}
 
 
 def applied_sort_key(target: str, number: str | None) -> tuple[int, str]:
-    """Invoices first (by number), then order advances, credit last."""
-    return (_TARGET_RANK.get(target, 2), number or "")
+    """Invoices first (by number), then the opening balance, order advances,
+    credit last."""
+    return (_TARGET_RANK.get(target, 3), number or "")
 
 
 def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
@@ -1050,7 +1084,7 @@ def list_payments(
         conds.append(P.payment_date <= date_to)
     if status is not None:
         conds.append(P.status == status)
-    missing = (P.mode != "cash") & P.proof_file_id.is_(None)
+    missing = (P.kind != "opening") & (P.mode != "cash") & P.proof_file_id.is_(None)
     if proof_missing is True:
         conds.append(missing)
     elif proof_missing is False:

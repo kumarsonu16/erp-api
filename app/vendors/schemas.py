@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.openings.schemas import OpeningOut
+
 
 class VendorOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -40,9 +42,14 @@ class VendorInvoiceRow(BaseModel):
 
 
 class VendorDetail(VendorOut):
+    """`opening_balance`: the optional opening balance (null when none);
+    `opening_warning`: the vendor has bills dated before its `as_of`."""
+
     confirmed_invoice_count: int
     can_delete: bool
     recent_invoices: list[VendorInvoiceRow]
+    opening_balance: OpeningOut | None = None
+    opening_warning: bool = False
 
 
 class VendorUpdate(BaseModel):

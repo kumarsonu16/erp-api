@@ -29,6 +29,7 @@ from app.accounting.posting import post_vendor_move
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import today_ist
+from app.openings.due import opening_due
 from app.payments.allocations import (
     ZERO,
     PaymentError,
@@ -122,9 +123,9 @@ def vendor_advance(db: Session, vendor_id: uuid.UUID) -> Decimal:
 
 
 def vendor_opening_due(db: Session, vendor_id: uuid.UUID) -> Decimal:
-    """What is still owed on the vendor's opening balance. Opening balances
-    arrive with a later task; none exists yet."""
-    return ZERO
+    """What is still owed on the vendor's opening balance (0 when none, or
+    an advance)."""
+    return opening_due(db, "vendor", vendor_id)
 
 
 def _bill_dues(vendor_id: uuid.UUID):
@@ -167,10 +168,10 @@ def _bill_dues(vendor_id: uuid.UUID):
 
 
 def vendor_due(db: Session, vendor_id: uuid.UUID) -> Decimal:
-    """Σ due over the vendor's confirmed bills (opening balance excluded)."""
+    """Σ due over the vendor's confirmed bills plus the opening balance due."""
     d = _bill_dues(vendor_id)
     total = db.scalar(select(func.sum(d.c.due)).where(d.c.due > 0))
-    return Decimal(total or 0).quantize(ZERO)
+    return (Decimal(total or 0) + vendor_opening_due(db, vendor_id)).quantize(ZERO)
 
 
 def vendor_overdue(db: Session, vendor_id: uuid.UUID, today: date) -> Decimal:

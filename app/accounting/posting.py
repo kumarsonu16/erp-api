@@ -17,6 +17,7 @@ from app.common.time import to_ist_date, today_ist
 from app.customers.models import Customer
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
+from app.openings.models import PartyOpeningBalance
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.sales.quotations import customer_name
@@ -314,6 +315,16 @@ def post_refund(db: Session, r: CustomerPayment, actor: User | None) -> JournalE
     return _money_entry(db, r, actor, refund=True)
 
 
+_AR_TARGETS = ("invoice", "opening")
+
+
+def _ar_label(db: Session, target: str | None, invoice_id: uuid.UUID | None) -> str:
+    if target == "opening":
+        return "opening balance"
+    inv = db.get(SalesInvoice, invoice_id) if invoice_id else None
+    return inv.number if inv else "?"
+
+
 def post_move(
     db: Session,
     mv: PaymentAllocationMove,
@@ -322,18 +333,19 @@ def post_move(
     entry_date: date,
     actor: User | None,
 ) -> JournalEntry | None:
-    """Money landing on an invoice: Dr 2300 / Cr 1100; leaving one (to an
-    order, credit or out of the payment): Dr 1100 / Cr 2300. Any move with
-    no invoice end, or invoice to invoice, posts nothing (same account, or
-    covered by the receipt / refund entry)."""
-    to_inv, from_inv = mv.to_target == "invoice", mv.from_target == "invoice"
+    """Money landing on an invoice or the opening balance: Dr 2300 / Cr 1100;
+    leaving one (to an order, credit or out of the payment): Dr 1100 /
+    Cr 2300. Any move with no such end, or one such end to another, posts
+    nothing (same account, or covered by the receipt / refund entry)."""
+    to_inv, from_inv = mv.to_target in _AR_TARGETS, mv.from_target in _AR_TARGETS
     if to_inv == from_inv:
         return None
-    iid = mv.to_invoice_id if to_inv else mv.from_invoice_id
-    inv = db.get(SalesInvoice, iid)
     pay = db.get(CustomerPayment, mv.payment_id)
-    inv_no = inv.number if inv else "?"
     pay_no = pay.number if pay else "?"
+    if to_inv:
+        inv_no = _ar_label(db, mv.to_target, mv.to_invoice_id)
+    else:
+        inv_no = _ar_label(db, mv.from_target, mv.from_invoice_id)
     party = {"party_type": "customer", "party_id": customer_id}
     amt = mv.amount
     if to_inv:
@@ -727,4 +739,35 @@ def post_settlement(
         actor=actor,
         source_type="settlement",
         source_id=s.id,
+    )
+
+
+def post_party_opening(db: Session, o: PartyOpeningBalance, actor: User | None):
+    """The opening balance's entry, dated `as_of`. Vendor we_owe: Dr 3200
+    Opening Balance Equity / Cr 2000 (vendor); advance: Dr 1400 (vendor) /
+    Cr 3200. Customer they_owe: Dr 1100 (customer) / Cr 3200; credit: Dr
+    3200 / Cr 2300 (customer)."""
+    party = {"party_type": o.party_type, "party_id": o.party_id}
+    amt = o.amount
+    if o.party_type == "vendor":
+        v = db.get(Vendor, o.party_id)
+        name = v.name if v else "?"
+        if o.direction == "we_owe":
+            lines = [LineIn("3200", debit=amt), LineIn("2000", credit=amt, **party)]
+        else:
+            lines = [LineIn("1400", debit=amt, **party), LineIn("3200", credit=amt)]
+    else:
+        name = _customer_name(db, o.party_id)
+        if o.direction == "they_owe":
+            lines = [LineIn("1100", debit=amt, **party), LineIn("3200", credit=amt)]
+        else:
+            lines = [LineIn("3200", debit=amt), LineIn("2300", credit=amt, **party)]
+    return post(
+        db,
+        entry_date=o.as_of,
+        narration=f"Opening balance \u2014 {name}",
+        lines=lines,
+        actor=actor,
+        source_type="party_opening",
+        source_id=o.id,
     )

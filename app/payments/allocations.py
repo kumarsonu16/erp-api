@@ -31,6 +31,7 @@ from app.audit.service import record
 from app.auth.models import User
 from app.common.time import today_ist
 from app.invoices.models import SalesInvoice
+from app.openings.due import opening_due
 from app.payments.models import (
     ALLOC_TARGETS,
     CustomerPayment,
@@ -238,8 +239,15 @@ def customer_advance(db: Session, customer_id: uuid.UUID) -> Decimal:
     )
 
 
+def customer_opening_due(db: Session, customer_id: uuid.UUID) -> Decimal:
+    """What is still owed on the customer's opening balance (0 when none, or
+    a credit)."""
+    return opening_due(db, "customer", customer_id)
+
+
 def customer_outstanding(db: Session, customer_id: uuid.UUID) -> Decimal:
-    """Σ due over the customer's issued invoices."""
+    """Σ due over the customer's issued invoices plus the opening balance
+    due."""
     paid = (
         select(
             PaymentAllocation.sales_invoice_id.label("iid"),
@@ -266,7 +274,9 @@ def customer_outstanding(db: Session, customer_id: uuid.UUID) -> Decimal:
             SalesInvoice.status == "issued",
         )
     )
-    return Decimal(total or 0).quantize(ZERO)
+    return (Decimal(total or 0) + opening_due(db, "customer", customer_id)).quantize(
+        ZERO
+    )
 
 
 # --- locking --------------------------------------------------------------------
@@ -348,6 +358,7 @@ class LockedRows:
     order: list[PaymentAllocation] = field(default_factory=list)
     invoice: list[PaymentAllocation] = field(default_factory=list)
     credit: list[PaymentAllocation] = field(default_factory=list)
+    opening: list[PaymentAllocation] = field(default_factory=list)
     payments: dict[uuid.UUID, CustomerPayment] = field(default_factory=dict)
 
     def on_order(self, order_id: uuid.UUID) -> list[PaymentAllocation]:
@@ -363,11 +374,13 @@ def lock_for(
     order_ids: Iterable[uuid.UUID] = (),
     invoice_ids: Iterable[uuid.UUID] = (),
     credit_of: uuid.UUID | None = None,
+    opening_of: uuid.UUID | None = None,
 ) -> LockedRows:
     """One locking step for a money move. Collects every payment that has an
     allocation on the given orders / invoices, plus all of `credit_of`'s
-    payments, locks them in ONE `lock_payments` call (by id), then locks the
-    allocation rows on those orders / invoices / that customer's credit FOR
+    payments (and `opening_of`'s), locks them in ONE `lock_payments` call (by id),
+    then locks the allocation rows on those orders / invoices / that
+    customer's credit / opening balance FOR
     UPDATE (by id). Fresh values.
 
     Callers lock the order / invoice rows first (lock order), so no row can
@@ -389,22 +402,16 @@ def lock_for(
             & PaymentAllocation.sales_invoice_id.in_(iids)
         )
     pids: set[uuid.UUID] = set()
-    if credit_of is not None:
-        conds.append(
-            (PaymentAllocation.target == "credit")
-            & PaymentAllocation.payment_id.in_(
-                select(CustomerPayment.id).where(
-                    CustomerPayment.customer_id == credit_of
-                )
+    for customer_id, target in ((credit_of, "credit"), (opening_of, "opening")):
+        if customer_id is not None:
+            mine = select(CustomerPayment.id).where(
+                CustomerPayment.customer_id == customer_id
             )
-        )
-        pids.update(
-            db.scalars(
-                select(CustomerPayment.id).where(
-                    CustomerPayment.customer_id == credit_of
-                )
+            conds.append(
+                (PaymentAllocation.target == target)
+                & PaymentAllocation.payment_id.in_(mine)
             )
-        )
+            pids.update(db.scalars(mine))
     if not conds:
         return LockedRows()
     pids.update(

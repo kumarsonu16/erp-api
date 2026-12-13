@@ -1596,6 +1596,277 @@
         "title": "CustomerCreate",
         "type": "object"
       },
+      "CustomerDetail": {
+        "description": "`opening_balance`: the optional opening balance (null when none);\n`opening_warning`: the customer has invoices dated before its `as_of`.",
+        "properties": {
+          "billing_address": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "company_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Email"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "company_numbers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Company Numbers",
+            "type": "array"
+          },
+          "contact_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "contact_numbers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Contact Numbers",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_type": {
+            "title": "Customer Type",
+            "type": "string"
+          },
+          "gst_registration_type": {
+            "title": "Gst Registration Type",
+            "type": "string"
+          },
+          "gst_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst Status"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          },
+          "opening_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opening_warning": {
+            "default": false,
+            "title": "Opening Warning",
+            "type": "boolean"
+          },
+          "other_details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Details"
+          },
+          "pan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pan"
+          },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
+          "place_of_supply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply"
+          },
+          "place_of_supply_manual": {
+            "title": "Place Of Supply Manual",
+            "type": "boolean"
+          },
+          "registered_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered State Code"
+          },
+          "registration_type_manual": {
+            "title": "Registration Type Manual",
+            "type": "boolean"
+          },
+          "shipping_address": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shipping_same_as_billing": {
+            "title": "Shipping Same As Billing",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "trade_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Name"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client_id",
+          "customer_type",
+          "contact_name",
+          "company_name",
+          "legal_name",
+          "trade_name",
+          "gstin",
+          "pan",
+          "gst_registration_type",
+          "registration_type_manual",
+          "gst_status",
+          "registered_state_code",
+          "contact_numbers",
+          "company_numbers",
+          "contact_email",
+          "company_email",
+          "billing_address",
+          "shipping_address",
+          "shipping_same_as_billing",
+          "place_of_supply",
+          "place_of_supply_manual",
+          "other_details",
+          "payment_terms_days",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CustomerDetail",
+        "type": "object"
+      },
       "CustomerOut": {
         "properties": {
           "billing_address": {
@@ -1873,7 +2144,7 @@
         "type": "object"
       },
       "CustomerPaymentSummary": {
-        "description": "`outstanding`: \u03a3 due over issued invoices; `advance_on_orders`: money\non the customer's orders; `credit`: unapplied money. `open_invoices`:\nissued with due > 0, oldest first; `open_orders`: oldest first;\n`history`: the 50 newest receipts and refunds (`history_total`: all of\nthem).",
+        "description": "`outstanding`: \u03a3 due over issued invoices plus `opening_due` (what is\nstill owed on the opening balance); `advance_on_orders`: money\non the customer's orders; `credit`: unapplied money. `open_invoices`:\nissued with due > 0, oldest first; `open_orders`: oldest first;\n`history`: the 50 newest receipts and refunds (`history_total`: all of\nthem).",
         "properties": {
           "advance_on_orders": {
             "title": "Advance On Orders",
@@ -1908,6 +2179,10 @@
             "title": "Open Orders",
             "type": "array"
           },
+          "opening_due": {
+            "title": "Opening Due",
+            "type": "string"
+          },
           "outstanding": {
             "title": "Outstanding",
             "type": "string"
@@ -1915,6 +2190,7 @@
         },
         "required": [
           "outstanding",
+          "opening_due",
           "advance_on_orders",
           "credit",
           "open_invoices",
@@ -2182,14 +2458,21 @@
             "type": "string"
           },
           "mode": {
-            "enum": [
-              "cash",
-              "upi",
-              "bank_transfer",
-              "cheque"
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "title": "Mode"
           },
           "number": {
             "title": "Number",
@@ -3615,20 +3898,28 @@
           "kind": {
             "enum": [
               "receipt",
-              "refund"
+              "refund",
+              "opening"
             ],
             "title": "Kind",
             "type": "string"
           },
           "mode": {
-            "enum": [
-              "cash",
-              "upi",
-              "bank_transfer",
-              "cheque"
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "title": "Mode"
           },
           "number": {
             "title": "Number",
@@ -7211,6 +7502,116 @@
         "title": "OpenOrderRow",
         "type": "object"
       },
+      "OpeningIn": {
+        "additionalProperties": false,
+        "description": "PUT body. Vendor: `we_owe` | `advance`; customer: `they_owe` |\n`credit` (422 otherwise). `as_of` dates the journal entry.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "we_owe",
+              "advance",
+              "they_owe",
+              "credit"
+            ],
+            "title": "Direction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "amount",
+          "direction"
+        ],
+        "title": "OpeningIn",
+        "type": "object"
+      },
+      "OpeningOut": {
+        "description": "`due`: still owed on a `we_owe` / `they_owe` balance (0 for advance /\ncredit); `used`: money already applied to the due or drawn from the\nadvance / credit; `editable`: nothing used, so it may be replaced or\ndeleted; `holder_payment_id`: the 'opening' payment holding an advance /\ncredit; `warning`: the party has bills / invoices dated before `as_of`\n(the same debt may be counted twice).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "we_owe",
+              "advance",
+              "they_owe",
+              "credit"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "holder_payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holder Payment Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "string"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "as_of",
+          "amount",
+          "direction",
+          "due",
+          "used",
+          "editable",
+          "holder_payment_id",
+          "warning"
+        ],
+        "title": "OpeningOut",
+        "type": "object"
+      },
       "OrderInvoiceRef": {
         "properties": {
           "grand_total": {
@@ -7411,20 +7812,28 @@
           "kind": {
             "enum": [
               "receipt",
-              "refund"
+              "refund",
+              "opening"
             ],
             "title": "Kind",
             "type": "string"
           },
           "mode": {
-            "enum": [
-              "cash",
-              "upi",
-              "bank_transfer",
-              "cheque"
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "title": "Mode"
           },
           "moves": {
             "items": {
@@ -7575,20 +7984,28 @@
           "kind": {
             "enum": [
               "receipt",
-              "refund"
+              "refund",
+              "opening"
             ],
             "title": "Kind",
             "type": "string"
           },
           "mode": {
-            "enum": [
-              "cash",
-              "upi",
-              "bank_transfer",
-              "cheque"
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "title": "Mode"
           },
           "number": {
             "title": "Number",
@@ -11910,6 +12327,7 @@
         "type": "object"
       },
       "VendorDetail": {
+        "description": "`opening_balance`: the optional opening balance (null when none);\n`opening_warning`: the vendor has bills dated before its `as_of`.",
         "properties": {
           "address": {
             "anyOf": [
@@ -12037,6 +12455,21 @@
               }
             ],
             "title": "Notes"
+          },
+          "opening_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opening_warning": {
+            "default": false,
+            "title": "Opening Warning",
+            "type": "boolean"
           },
           "pan": {
             "anyOf": [
@@ -13229,7 +13662,7 @@
       },
       "app__payments__schemas__AllocIn": {
         "additionalProperties": false,
-        "description": "Part of a receipt applied to one of the customer's open orders\n(advance) or issued invoices.",
+        "description": "Part of a receipt applied to one of the customer's open orders\n(advance) or issued invoices (`id` required), or to the customer's\nopening balance (no `id`).",
         "properties": {
           "amount": {
             "anyOf": [
@@ -13244,14 +13677,22 @@
             "title": "Amount"
           },
           "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "target": {
             "enum": [
               "order",
-              "invoice"
+              "invoice",
+              "opening"
             ],
             "title": "Target",
             "type": "string"
@@ -13259,7 +13700,6 @@
         },
         "required": [
           "target",
-          "id",
           "amount"
         ],
         "title": "AllocIn",
@@ -13348,7 +13788,8 @@
             "enum": [
               "order",
               "invoice",
-              "credit"
+              "credit",
+              "opening"
             ],
             "title": "Target",
             "type": "string"
@@ -13392,7 +13833,8 @@
                 "enum": [
                   "order",
                   "invoice",
-                  "credit"
+                  "credit",
+                  "opening"
                 ],
                 "type": "string"
               },
@@ -13519,7 +13961,8 @@
                 "enum": [
                   "order",
                   "invoice",
-                  "credit"
+                  "credit",
+                  "opening"
                 ],
                 "type": "string"
               },
@@ -13603,7 +14046,8 @@
                 "enum": [
                   "order",
                   "invoice",
-                  "credit"
+                  "credit",
+                  "opening"
                 ],
                 "type": "string"
               },
@@ -13637,7 +14081,7 @@
       },
       "app__payments__schemas__ReallocateIn": {
         "additionalProperties": false,
-        "description": "Move `amount` of one of the payment's credit / order allocations to\nan open order (advance), an issued invoice or credit. `id`: the order /\ninvoice; none for credit.",
+        "description": "Move `amount` of one of the payment's credit / order allocations to\nan open order (advance), an issued invoice, the opening balance or\ncredit. `id`: the order / invoice; none for credit / opening.",
         "properties": {
           "amount": {
             "anyOf": [
@@ -13672,7 +14116,8 @@
             "enum": [
               "order",
               "invoice",
-              "credit"
+              "credit",
+              "opening"
             ],
             "title": "Target",
             "type": "string"
@@ -15266,7 +15711,8 @@
                 {
                   "enum": [
                     "receipt",
-                    "refund"
+                    "refund",
+                    "opening"
                   ],
                   "type": "string"
                 },
@@ -16517,7 +16963,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomerOut"
+                  "$ref": "#/components/schemas/CustomerDetail"
                 }
               }
             },
@@ -16600,6 +17046,131 @@
         "summary": "Patch Customer",
         "tags": [
           "customers"
+        ]
+      }
+    },
+    "/api/crm/customers/{customer_id}/opening-balance": {
+      "delete": {
+        "description": "Remove the customer's opening balance (reverses its entry); 409 once\nmoney is applied to it or drawn from it.",
+        "operationId": "delete_customer_opening_api_crm_customers__customer_id__opening_balance_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party (or, on delete, its opening balance) not found"
+          },
+          "409": {
+            "description": "Money is already applied to it or drawn from it"
+          },
+          "422": {
+            "description": "Direction doesn't fit the party, or invalid amount"
+          }
+        },
+        "summary": "Delete Customer Opening",
+        "tags": [
+          "opening-balances"
+        ]
+      },
+      "put": {
+        "description": "Set the customer's opening balance (`they_owe` | `credit`), or replace\nit while nothing is applied to it (409 otherwise).",
+        "operationId": "put_customer_opening_api_crm_customers__customer_id__opening_balance_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party (or, on delete, its opening balance) not found"
+          },
+          "409": {
+            "description": "Money is already applied to it or drawn from it"
+          },
+          "422": {
+            "description": "Direction doesn't fit the party, or invalid amount"
+          }
+        },
+        "summary": "Put Customer Opening",
+        "tags": [
+          "opening-balances"
         ]
       }
     },
@@ -24589,6 +25160,131 @@
         "summary": "Patch Vendor",
         "tags": [
           "vendors"
+        ]
+      }
+    },
+    "/api/crm/vendors/{vendor_id}/opening-balance": {
+      "delete": {
+        "description": "Remove the vendor's opening balance (reverses its entry); 409 once\nmoney is applied to it or drawn from it.",
+        "operationId": "delete_vendor_opening_api_crm_vendors__vendor_id__opening_balance_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party (or, on delete, its opening balance) not found"
+          },
+          "409": {
+            "description": "Money is already applied to it or drawn from it"
+          },
+          "422": {
+            "description": "Direction doesn't fit the party, or invalid amount"
+          }
+        },
+        "summary": "Delete Vendor Opening",
+        "tags": [
+          "opening-balances"
+        ]
+      },
+      "put": {
+        "description": "Set the vendor's opening balance (`we_owe` | `advance`), or replace it\nwhile nothing is applied to it (409 otherwise): the old entry is reversed\nand the new one posted, dated `as_of`.",
+        "operationId": "put_vendor_opening_api_crm_vendors__vendor_id__opening_balance_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vendor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Party (or, on delete, its opening balance) not found"
+          },
+          "409": {
+            "description": "Money is already applied to it or drawn from it"
+          },
+          "422": {
+            "description": "Direction doesn't fit the party, or invalid amount"
+          }
+        },
+        "summary": "Put Vendor Opening",
+        "tags": [
+          "opening-balances"
         ]
       }
     },

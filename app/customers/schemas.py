@@ -13,6 +13,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.customers.gst import STATES, CustomerType, RegistrationType
+from app.openings.schemas import OpeningOut
 from app.vendors.gstin import (
     is_valid_gstin,
     is_valid_pan,
@@ -247,6 +248,14 @@ class CustomerOut(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+class CustomerDetail(CustomerOut):
+    """`opening_balance`: the optional opening balance (null when none);
+    `opening_warning`: the customer has invoices dated before its `as_of`."""
+
+    opening_balance: OpeningOut | None = None
+    opening_warning: bool = False
 
 
 class CustomerPage(BaseModel):

@@ -19,6 +19,7 @@ from app.files.models import StoredFile
 from app.files.service import save_upload
 from app.files.storage import Storage
 from app.numbering.service import next_number
+from app.openings.due import get_opening
 from app.payments.service import check_payment_date
 from app.purchases.models import PurchaseInvoice
 from app.sales.quotations import escape_like
@@ -143,6 +144,10 @@ def record_payment(
             ["body", "allocations"],
         )
     bills = lock_bills(db, (a.id for a in data.allocations if a.target == "bill"))  # type: ignore[misc]
+    if any(a.target == "opening" for a in data.allocations):
+        # bills -> opening row -> payments: a replace / delete of the opening
+        # balance waits for this payment (and vice versa)
+        get_opening(db, "vendor", data.vendor_id, lock=True)
     _validate(db, data, bills)
 
     cheque = data.mode == "cheque"
@@ -240,9 +245,14 @@ def apply_advance(db: Session, actor: User | None, bill_id: uuid.UUID) -> Decima
     return applied
 
 
-def _active_payment(p: VendorPayment) -> None:
-    if p.kind != "payment":
-        raise PaymentError("An opening balance record can't be changed here", 409)
+OPENING_SCREEN = "Use the opening balance screen"
+
+
+def _active_payment(p: VendorPayment, *, allow_opening: bool = False) -> None:
+    """Payments are active and real; an opening advance holder is allowed
+    only where its money may move (`allow_opening`), never cancelled."""
+    if p.kind != "payment" and not (allow_opening and p.kind == "opening"):
+        raise PaymentError(OPENING_SCREEN, 409)
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}", 409)
 
@@ -254,7 +264,7 @@ def reallocate(
     vendor (up to its due) or the opening balance (up to what is due). Money
     on a bill or the opening balance only leaves by cancelling the payment."""
     p = get_payment(db, payment_id)  # unlocked: bills come first
-    _active_payment(p)
+    _active_payment(p, allow_opening=True)
     a = db.get(VendorPaymentAllocation, data.from_allocation_id)
     here: list[str | int] = ["body", "from_allocation_id"]
     if a is None or a.payment_id != p.id:
@@ -269,8 +279,10 @@ def reallocate(
     if data.target == "advance":
         raise PaymentError("It's already advance", 422, ["body", "target"])
     bills = lock_bills(db, [data.id] if data.id else [])
+    if data.target == "opening":
+        get_opening(db, "vendor", p.vendor_id, lock=True)
     alloc.lock_payments(db, [p.id])  # refreshes p
-    _active_payment(p)
+    _active_payment(p, allow_opening=True)
     a = db.scalar(
         select(VendorPaymentAllocation)
         .where(VendorPaymentAllocation.id == data.from_allocation_id)
