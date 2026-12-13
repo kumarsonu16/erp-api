@@ -30,6 +30,7 @@ from app.rbac.router import router as rbac_router
 from app.sales.router_orders import router as sales_orders_router
 from app.sales.router_quotations import router as quotations_router
 from app.serials.router import router as serials_router
+from app.vendor_payments.router import router as vendor_payments_router
 from app.vendors.router import router as vendors_router
 
 log = logging.getLogger(__name__)
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
     app.include_router(invoices_router)
     app.include_router(payments_router)
     app.include_router(payments_crm_router)
+    app.include_router(vendor_payments_router)
     app.include_router(brands_router)
     app.include_router(categories_router)
     app.include_router(hsn_router)

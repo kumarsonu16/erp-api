@@ -36,6 +36,7 @@ from app.purchases.schemas import (
     CorrectRequest,
     DraftOut,
     DraftUpdate,
+    DueDateIn,
     PurchaseInvoicePage,
 )
 from app.purchases.service import (
@@ -55,9 +56,11 @@ from app.purchases.service import (
     list_invoices,
     relocate_confirmed_file,
     rerun_extraction,
+    set_due_date,
     update_draft,
 )
 from app.rbac.deps import require, require_any
+from app.rbac.service import user_permissions
 
 router = APIRouter(prefix="/api/crm/purchase-invoices", tags=["purchases"])
 
@@ -174,10 +177,15 @@ def list_purchase_invoices(
     q: Annotated[str | None, Query(max_length=200)] = None,
     date_from: Annotated[date | None, Query()] = None,
     date_to: Annotated[date | None, Query()] = None,
+    payment_status: Annotated[
+        Literal["unpaid", "partly_paid", "paid", "overdue"] | None, Query()
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PurchaseInvoicePage:
-    """Purchase invoices, newest first. `active` = draft + confirmed."""
+    """Purchase invoices, newest first. `active` = draft + confirmed.
+    `payment_status` keeps confirmed bills only; "overdue" = due > 0 past the
+    due date, the other three exclude overdue bills."""
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(422, "date_from must not be after date_to")
     return list_invoices(
@@ -186,6 +194,7 @@ def list_purchase_invoices(
         q=q,
         date_from=date_from,
         date_to=date_to,
+        payment_status=payment_status,
         limit=limit,
         offset=offset,
     )
@@ -301,14 +310,40 @@ def delete_purchase_invoice(
 @router.get("/{invoice_id}", response_model=DraftOut)
 def get_invoice(
     invoice_id: uuid.UUID,
-    _: Annotated[User, Depends(can_view)],
+    user: Annotated[User, Depends(can_view)],
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[Storage, Depends(get_storage)],
 ) -> DraftOut:
+    """`payments` (vendor payments with money on the bill) is null without
+    vendor_payments.view."""
     inv = _get(db, invoice_id)
     # Best-effort retry of a Drive move that failed after confirm; never fails.
     relocate_confirmed_file(db, inv, storage)
-    return build_draft_out(db, inv)
+    show = "vendor_payments.view" in user_permissions(db, user)
+    return build_draft_out(db, inv, payments=show)
+
+
+@router.patch(
+    "/{invoice_id}/due-date",
+    response_model=DraftOut,
+    responses={
+        404: {"description": "Not found"},
+        422: {"description": "Not a confirmed bill"},
+    },
+)
+def patch_due_date(
+    invoice_id: uuid.UUID,
+    body: DueDateIn,
+    user: Annotated[User, Depends(require("purchases.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> DraftOut:
+    """Change a confirmed bill's due date (null clears it)."""
+    try:
+        inv = set_due_date(db, invoice_id, user, body.due_date)
+    except DraftError as e:
+        raise HTTPException(e.status_code, str(e)) from e
+    show = "vendor_payments.view" in user_permissions(db, user)
+    return build_draft_out(db, inv, payments=show)
 
 
 @router.put("/{invoice_id}", response_model=DraftOut)

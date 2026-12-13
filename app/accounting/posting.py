@@ -20,6 +20,7 @@ from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.sales.quotations import customer_name
+from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
 log = logging.getLogger(__name__)
@@ -355,6 +356,82 @@ def post_move(
         source_type="payment_move",
         source_id=mv.id,
     )
+
+
+def post_vendor_payment(
+    db: Session, p: VendorPayment, actor: User | None
+) -> JournalEntry:
+    """Dr 1400 Vendor Advances (vendor) / Cr cash or bank (by mode), the full
+    amount, dated the payment date."""
+    assert p.mode is not None, "an opening advance posts through party_opening"
+    vendor = db.get(Vendor, p.vendor_id)
+    return post(
+        db,
+        entry_date=p.payment_date,
+        narration=f"Payment {p.number} \u2014 {vendor.name if vendor else '?'}",
+        lines=[
+            LineIn("1400", debit=p.amount, party_type="vendor", party_id=p.vendor_id),
+            LineIn(cash_account(p.mode), credit=p.amount),
+        ],
+        actor=actor,
+        source_type="vendor_payment",
+        source_id=p.id,
+    )
+
+
+_AP_TARGETS = ("bill", "opening")
+
+
+def post_vendor_move(
+    db: Session,
+    mv: VendorPaymentMove,
+    *,
+    vendor_id: uuid.UUID,
+    entry_date: date,
+    actor: User | None,
+) -> JournalEntry | None:
+    """Money landing on a bill or the opening balance: Dr 2000 / Cr 1400;
+    leaving one (to advance, or out of the payment): Dr 1400 / Cr 2000. A move
+    with both or neither end on a bill / opening balance posts nothing (same
+    accounts, or covered by the payment entry)."""
+    to_ap = mv.to_target in _AP_TARGETS
+    from_ap = mv.from_target in _AP_TARGETS
+    if to_ap == from_ap:
+        return None
+    pay = db.get(VendorPayment, mv.payment_id)
+    pay_no = pay.number if pay else "?"
+    party = {"party_type": "vendor", "party_id": vendor_id}
+    amt = mv.amount
+    if to_ap:
+        what = _ap_label(db, mv.to_target, mv.to_bill_id)
+        narration = f"Advance applied to {what} ({pay_no})"
+        lines = [
+            LineIn("2000", debit=amt, **party),
+            LineIn("1400", credit=amt, **party),
+        ]
+    else:
+        what = _ap_label(db, mv.from_target, mv.from_bill_id)
+        narration = f"Advance returned from {what} ({pay_no})"
+        lines = [
+            LineIn("1400", debit=amt, **party),
+            LineIn("2000", credit=amt, **party),
+        ]
+    return post(
+        db,
+        entry_date=entry_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="vendor_payment_move",
+        source_id=mv.id,
+    )
+
+
+def _ap_label(db: Session, target: str | None, bill_id: uuid.UUID | None) -> str:
+    if target == "opening":
+        return "opening balance"
+    bill = db.get(PurchaseInvoice, bill_id) if bill_id else None
+    return (bill.number if bill else None) or "bill"
 
 
 # --- backfill -------------------------------------------------------------------

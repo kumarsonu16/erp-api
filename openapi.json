@@ -120,191 +120,6 @@
         "title": "Address",
         "type": "object"
       },
-      "AllocIn": {
-        "additionalProperties": false,
-        "description": "Part of a receipt applied to one of the customer's open orders\n(advance) or issued invoices.",
-        "properties": {
-          "amount": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Amount"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "target": {
-            "enum": [
-              "order",
-              "invoice"
-            ],
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target",
-          "id",
-          "amount"
-        ],
-        "title": "AllocIn",
-        "type": "object"
-      },
-      "AllocationOut": {
-        "properties": {
-          "amount": {
-            "title": "Amount",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "invoice_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Invoice Number"
-          },
-          "order_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Order Number"
-          },
-          "sales_invoice_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sales Invoice Id"
-          },
-          "sales_order_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sales Order Id"
-          },
-          "source": {
-            "enum": [
-              "manual",
-              "auto_issue",
-              "invoice_cancel",
-              "order_close",
-              "order_cancel",
-              "apply_credit",
-              "reallocate",
-              "order_edit",
-              "refund",
-              "refund_cancel",
-              "payment_cancel"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "target": {
-            "enum": [
-              "order",
-              "invoice",
-              "credit"
-            ],
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "target",
-          "sales_order_id",
-          "order_number",
-          "sales_invoice_id",
-          "invoice_number",
-          "amount",
-          "source",
-          "created_at"
-        ],
-        "title": "AllocationOut",
-        "type": "object"
-      },
-      "AppliedOut": {
-        "description": "A receipt's allocation (order / invoice / credit, with the document\nnumber), or on a refund a receipt it drew from (`receipt`, receipt\nnumber).",
-        "properties": {
-          "amount": {
-            "title": "Amount",
-            "type": "string"
-          },
-          "number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Number"
-          },
-          "target": {
-            "anyOf": [
-              {
-                "enum": [
-                  "order",
-                  "invoice",
-                  "credit"
-                ],
-                "type": "string"
-              },
-              {
-                "const": "receipt",
-                "type": "string"
-              }
-            ],
-            "title": "Target"
-          }
-        },
-        "required": [
-          "target",
-          "number",
-          "amount"
-        ],
-        "title": "AppliedOut",
-        "type": "object"
-      },
       "ApplyCreditIn": {
         "additionalProperties": false,
         "description": "`amount` defaults to the most that can go: min(customer credit, the\ninvoice's due / the order's room for advance).",
@@ -496,6 +311,55 @@
         "title": "AuditLogOut",
         "type": "object"
       },
+      "BillPaymentOut": {
+        "description": "Money from one vendor payment on the bill.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "payment_date",
+          "mode",
+          "amount"
+        ],
+        "title": "BillPaymentOut",
+        "type": "object"
+      },
       "Body_attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post": {
         "properties": {
           "file": {
@@ -536,6 +400,20 @@
           "file"
         ],
         "title": "Body_put_proof_api_crm_customer_payments__payment_id__proof_put",
+        "type": "object"
+      },
+      "Body_put_proof_api_crm_vendor_payments__payment_id__proof_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_put_proof_api_crm_vendor_payments__payment_id__proof_put",
         "type": "object"
       },
       "Body_upload_api_crm_files_post": {
@@ -2418,6 +2296,17 @@
           "data": {
             "$ref": "#/components/schemas/InvoiceData-Output"
           },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -2534,6 +2423,63 @@
             ],
             "title": "Number"
           },
+          "overdue": {
+            "default": false,
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "paid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid"
+          },
+          "payment_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unpaid",
+                  "partly_paid",
+                  "paid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Status"
+          },
+          "payments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BillPaymentOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payments"
+          },
+          "settled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled"
+          },
           "status": {
             "enum": [
               "draft",
@@ -2545,6 +2491,17 @@
           },
           "vendor": {
             "$ref": "#/components/schemas/VendorSuggestion"
+          },
+          "vendor_advance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Advance"
           },
           "warnings": {
             "items": {
@@ -2640,6 +2597,28 @@
           "data"
         ],
         "title": "DraftUpdate",
+        "type": "object"
+      },
+      "DueDateIn": {
+        "description": "`due_date` null clears it.",
+        "properties": {
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          }
+        },
+        "required": [
+          "due_date"
+        ],
+        "title": "DueDateIn",
         "type": "object"
       },
       "EntryIn": {
@@ -7020,209 +6999,6 @@
         "title": "MeResponse",
         "type": "object"
       },
-      "MoveOut": {
-        "description": "`from_target` null = money arriving (recorded with the payment, or\ncredit given back by a cancelled refund); `to_target` null = money\nleaving (payment cancelled, or paid out by a refund).",
-        "properties": {
-          "amount": {
-            "title": "Amount",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "created_by_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By Name"
-          },
-          "from_invoice_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Invoice Id"
-          },
-          "from_invoice_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Invoice Number"
-          },
-          "from_order_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Order Id"
-          },
-          "from_order_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Order Number"
-          },
-          "from_target": {
-            "anyOf": [
-              {
-                "enum": [
-                  "order",
-                  "invoice",
-                  "credit"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From Target"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "source": {
-            "enum": [
-              "manual",
-              "auto_issue",
-              "invoice_cancel",
-              "order_close",
-              "order_cancel",
-              "apply_credit",
-              "reallocate",
-              "order_edit",
-              "refund",
-              "refund_cancel",
-              "payment_cancel"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "to_invoice_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To Invoice Id"
-          },
-          "to_invoice_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To Invoice Number"
-          },
-          "to_order_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To Order Id"
-          },
-          "to_order_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To Order Number"
-          },
-          "to_target": {
-            "anyOf": [
-              {
-                "enum": [
-                  "order",
-                  "invoice",
-                  "credit"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To Target"
-          }
-        },
-        "required": [
-          "id",
-          "from_target",
-          "from_order_id",
-          "from_order_number",
-          "from_invoice_id",
-          "from_invoice_number",
-          "to_target",
-          "to_order_id",
-          "to_order_number",
-          "to_invoice_id",
-          "to_invoice_number",
-          "amount",
-          "source",
-          "created_at",
-          "created_by",
-          "created_by_name"
-        ],
-        "title": "MoveOut",
-        "type": "object"
-      },
       "NameMatch": {
         "properties": {
           "id": {
@@ -7441,7 +7217,7 @@
         "properties": {
           "allocations": {
             "items": {
-              "$ref": "#/components/schemas/AllocationOut"
+              "$ref": "#/components/schemas/app__payments__schemas__AllocationOut"
             },
             "title": "Allocations",
             "type": "array"
@@ -7581,7 +7357,7 @@
           },
           "moves": {
             "items": {
-              "$ref": "#/components/schemas/MoveOut"
+              "$ref": "#/components/schemas/app__payments__schemas__MoveOut"
             },
             "title": "Moves",
             "type": "array"
@@ -7706,7 +7482,7 @@
           },
           "applied_to": {
             "items": {
-              "$ref": "#/components/schemas/AppliedOut"
+              "$ref": "#/components/schemas/app__payments__schemas__AppliedOut"
             },
             "title": "Applied To",
             "type": "array"
@@ -8541,6 +8317,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -8606,6 +8393,23 @@
               }
             ],
             "title": "Number"
+          },
+          "payment_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unpaid",
+                  "partly_paid",
+                  "paid",
+                  "overdue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Status"
           },
           "status": {
             "enum": [
@@ -9574,7 +9378,7 @@
           "allocations": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/AllocIn"
+              "$ref": "#/components/schemas/app__payments__schemas__AllocIn"
             },
             "maxItems": 200,
             "title": "Allocations",
@@ -12468,6 +12272,471 @@
         "title": "VendorOut",
         "type": "object"
       },
+      "VendorPaymentIn": {
+        "additionalProperties": false,
+        "description": "POST body. Whatever `allocations` leave of `amount` becomes vendor\nadvance. `payment_date`: not in the future, this or the previous\nfinancial year. `cheque_date` / `bank_name` are kept for cheques only.",
+        "properties": {
+          "allocations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/app__vendor_payments__schemas__AllocIn"
+            },
+            "maxItems": 200,
+            "title": "Allocations",
+            "type": "array"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "cheque_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Date"
+          },
+          "mode": {
+            "enum": [
+              "cash",
+              "upi",
+              "bank_transfer",
+              "cheque"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "vendor_id": {
+            "format": "uuid",
+            "title": "Vendor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendor_id",
+          "payment_date",
+          "mode",
+          "amount"
+        ],
+        "title": "VendorPaymentIn",
+        "type": "object"
+      },
+      "VendorPaymentOut": {
+        "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/app__vendor_payments__schemas__AllocationOut"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "cancelled_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By Name"
+          },
+          "cheque_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Date"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "payment",
+              "opening"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/app__vendor_payments__schemas__MoveOut"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proof_missing": {
+            "title": "Proof Missing",
+            "type": "boolean"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_id": {
+            "format": "uuid",
+            "title": "Vendor Id",
+            "type": "string"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "vendor_id",
+          "vendor_name",
+          "payment_date",
+          "mode",
+          "reference",
+          "cheque_date",
+          "bank_name",
+          "amount",
+          "notes",
+          "status",
+          "cancel_reason",
+          "cancelled_at",
+          "cancelled_by",
+          "cancelled_by_name",
+          "proof",
+          "proof_missing",
+          "created_at",
+          "created_by",
+          "created_by_name",
+          "allocations",
+          "moves"
+        ],
+        "title": "VendorPaymentOut",
+        "type": "object"
+      },
+      "VendorPaymentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VendorPaymentRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "VendorPaymentPage",
+        "type": "object"
+      },
+      "VendorPaymentRow": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "applied_to": {
+            "items": {
+              "$ref": "#/components/schemas/app__vendor_payments__schemas__AppliedOut"
+            },
+            "title": "Applied To",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "payment",
+              "opening"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cash",
+                  "upi",
+                  "bank_transfer",
+                  "cheque"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "proof_missing": {
+            "title": "Proof Missing",
+            "type": "boolean"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_id": {
+            "format": "uuid",
+            "title": "Vendor Id",
+            "type": "string"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "vendor_id",
+          "vendor_name",
+          "payment_date",
+          "mode",
+          "reference",
+          "amount",
+          "status",
+          "proof_missing",
+          "applied_to"
+        ],
+        "title": "VendorPaymentRow",
+        "type": "object"
+      },
       "VendorRef": {
         "properties": {
           "id": {
@@ -12803,6 +13072,191 @@
         "title": "CancelIn",
         "type": "object"
       },
+      "app__payments__schemas__AllocIn": {
+        "additionalProperties": false,
+        "description": "Part of a receipt applied to one of the customer's open orders\n(advance) or issued invoices.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "order",
+              "invoice"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "id",
+          "amount"
+        ],
+        "title": "AllocIn",
+        "type": "object"
+      },
+      "app__payments__schemas__AllocationOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
+          "order_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Number"
+          },
+          "sales_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Invoice Id"
+          },
+          "sales_order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Order Id"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "auto_issue",
+              "invoice_cancel",
+              "order_close",
+              "order_cancel",
+              "apply_credit",
+              "reallocate",
+              "order_edit",
+              "refund",
+              "refund_cancel",
+              "payment_cancel"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "order",
+              "invoice",
+              "credit"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "target",
+          "sales_order_id",
+          "order_number",
+          "sales_invoice_id",
+          "invoice_number",
+          "amount",
+          "source",
+          "created_at"
+        ],
+        "title": "AllocationOut",
+        "type": "object"
+      },
+      "app__payments__schemas__AppliedOut": {
+        "description": "A receipt's allocation (order / invoice / credit, with the document\nnumber), or on a refund a receipt it drew from (`receipt`, receipt\nnumber).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "enum": [
+                  "order",
+                  "invoice",
+                  "credit"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "receipt",
+                "type": "string"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "target",
+          "number",
+          "amount"
+        ],
+        "title": "AppliedOut",
+        "type": "object"
+      },
       "app__payments__schemas__CancelIn": {
         "additionalProperties": false,
         "description": "`reason` is required (422 when missing or blank).",
@@ -12821,6 +13275,510 @@
           }
         },
         "title": "CancelIn",
+        "type": "object"
+      },
+      "app__payments__schemas__MoveOut": {
+        "description": "`from_target` null = money arriving (recorded with the payment, or\ncredit given back by a cancelled refund); `to_target` null = money\nleaving (payment cancelled, or paid out by a refund).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "from_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Invoice Id"
+          },
+          "from_invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Invoice Number"
+          },
+          "from_order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Order Id"
+          },
+          "from_order_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Order Number"
+          },
+          "from_target": {
+            "anyOf": [
+              {
+                "enum": [
+                  "order",
+                  "invoice",
+                  "credit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Target"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "auto_issue",
+              "invoice_cancel",
+              "order_close",
+              "order_cancel",
+              "apply_credit",
+              "reallocate",
+              "order_edit",
+              "refund",
+              "refund_cancel",
+              "payment_cancel"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "to_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Invoice Id"
+          },
+          "to_invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Invoice Number"
+          },
+          "to_order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Order Id"
+          },
+          "to_order_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Order Number"
+          },
+          "to_target": {
+            "anyOf": [
+              {
+                "enum": [
+                  "order",
+                  "invoice",
+                  "credit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Target"
+          }
+        },
+        "required": [
+          "id",
+          "from_target",
+          "from_order_id",
+          "from_order_number",
+          "from_invoice_id",
+          "from_invoice_number",
+          "to_target",
+          "to_order_id",
+          "to_order_number",
+          "to_invoice_id",
+          "to_invoice_number",
+          "amount",
+          "source",
+          "created_at",
+          "created_by",
+          "created_by_name"
+        ],
+        "title": "MoveOut",
+        "type": "object"
+      },
+      "app__vendor_payments__schemas__AllocIn": {
+        "additionalProperties": false,
+        "description": "Part of a payment applied to one of the vendor's confirmed bills, or\nto the vendor's opening balance (`id` is then ignored / omitted).",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "target": {
+            "enum": [
+              "bill",
+              "opening"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "amount"
+        ],
+        "title": "AllocIn",
+        "type": "object"
+      },
+      "app__vendor_payments__schemas__AllocationOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "purchase_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Invoice Id"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "auto_confirm",
+              "bill_cancel",
+              "apply_advance",
+              "reallocate",
+              "payment_cancel"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "bill",
+              "opening",
+              "advance"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "target",
+          "purchase_invoice_id",
+          "bill_number",
+          "amount",
+          "source",
+          "created_at"
+        ],
+        "title": "AllocationOut",
+        "type": "object"
+      },
+      "app__vendor_payments__schemas__AppliedOut": {
+        "description": "A payment's allocation: bill (with its number), opening balance or\nadvance.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "target": {
+            "enum": [
+              "bill",
+              "opening",
+              "advance"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "number",
+          "amount"
+        ],
+        "title": "AppliedOut",
+        "type": "object"
+      },
+      "app__vendor_payments__schemas__MoveOut": {
+        "description": "`from_target` null = money arriving (recorded with the payment);\n`to_target` null = money leaving (payment cancelled).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "from_bill_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Bill Id"
+          },
+          "from_bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Bill Number"
+          },
+          "from_target": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bill",
+                  "opening",
+                  "advance"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Target"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "auto_confirm",
+              "bill_cancel",
+              "apply_advance",
+              "reallocate",
+              "payment_cancel"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "to_bill_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Bill Id"
+          },
+          "to_bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Bill Number"
+          },
+          "to_target": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bill",
+                  "opening",
+                  "advance"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Target"
+          }
+        },
+        "required": [
+          "id",
+          "from_target",
+          "from_bill_id",
+          "from_bill_number",
+          "to_target",
+          "to_bill_id",
+          "to_bill_number",
+          "amount",
+          "source",
+          "created_at",
+          "created_by",
+          "created_by_name"
+        ],
+        "title": "MoveOut",
         "type": "object"
       }
     }
@@ -17458,7 +18416,7 @@
     },
     "/api/crm/purchase-invoices": {
       "get": {
-        "description": "Purchase invoices, newest first. `active` = draft + confirmed.",
+        "description": "Purchase invoices, newest first. `active` = draft + confirmed.\n`payment_status` keeps confirmed bills only; \"overdue\" = due > 0 past the\ndue date, the other three exclude overdue bills.",
         "operationId": "list_purchase_invoices_api_crm_purchase_invoices_get",
         "parameters": [
           {
@@ -17527,6 +18485,28 @@
                 }
               ],
               "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payment_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unpaid",
+                    "partly_paid",
+                    "paid",
+                    "overdue"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Payment Status"
             }
           },
           {
@@ -17769,6 +18749,7 @@
         ]
       },
       "get": {
+        "description": "`payments` (vendor payments with money on the bill) is null without\nvendor_payments.view.",
         "operationId": "get_invoice_api_crm_purchase_invoices__invoice_id__get",
         "parameters": [
           {
@@ -18116,6 +19097,72 @@
           }
         },
         "summary": "Confirm Invoice",
+        "tags": [
+          "purchases"
+        ]
+      }
+    },
+    "/api/crm/purchase-invoices/{invoice_id}/due-date": {
+      "patch": {
+        "description": "Change a confirmed bill's due date (null clears it).",
+        "operationId": "patch_due_date_api_crm_purchase_invoices__invoice_id__due_date_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DueDateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Not a confirmed bill"
+          }
+        },
+        "summary": "Patch Due Date",
         "tags": [
           "purchases"
         ]
@@ -22017,6 +23064,537 @@
         "summary": "Update User",
         "tags": [
           "rbac"
+        ]
+      }
+    },
+    "/api/crm/vendor-payments": {
+      "get": {
+        "description": "Newest first. `q` matches number, reference and vendor name.",
+        "operationId": "get_payments_api_crm_vendor_payments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "payment",
+                    "opening"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "cash",
+                    "upi",
+                    "bank_transfer",
+                    "cheque"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "proof_missing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Proof Missing"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Payments",
+        "tags": [
+          "vendor-payments"
+        ]
+      },
+      "post": {
+        "description": "Record money paid to a vendor. `allocations` put it on the vendor's\nconfirmed bills (up to the due) or the opening balance (up to what is\ndue; no `id`); the rest becomes vendor advance. Takes the next `VPAY`\nnumber.",
+        "operationId": "post_payment_api_crm_vendor_payments_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VendorPaymentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Payment",
+        "tags": [
+          "vendor-payments"
+        ]
+      }
+    },
+    "/api/crm/vendor-payments/{payment_id}": {
+      "get": {
+        "operationId": "get_one_api_crm_vendor_payments__payment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "vendor-payments"
+        ]
+      }
+    },
+    "/api/crm/vendor-payments/{payment_id}/proof": {
+      "delete": {
+        "description": "Remove the proof (the stored file is kept). Active payments only.",
+        "operationId": "delete_proof_api_crm_vendor_payments__payment_id__proof_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Delete Proof",
+        "tags": [
+          "vendor-payments"
+        ]
+      },
+      "get": {
+        "description": "Stream the proof file inline; gated by `vendor_payments.view`, not\n`files.download`.",
+        "operationId": "get_proof_api_crm_vendor_payments__payment_id__proof_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment or its proof not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Get Proof",
+        "tags": [
+          "vendor-payments"
+        ]
+      },
+      "put": {
+        "description": "Attach or replace the proof (PDF, PNG or JPEG, purchase upload size\nlimit). Active payments only. A bad file -> 422 at `body.file`.",
+        "operationId": "put_proof_api_crm_vendor_payments__payment_id__proof_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_put_proof_api_crm_vendor_payments__payment_id__proof_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          },
+          "502": {
+            "description": "Couldn't save the bill to Google Drive, please try again"
+          },
+          "503": {
+            "description": "Google Drive is disconnected \u2014 ask an admin to run scripts/gdrive_connect.py"
+          }
+        },
+        "summary": "Put Proof",
+        "tags": [
+          "vendor-payments"
         ]
       }
     },

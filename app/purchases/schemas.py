@@ -74,6 +74,25 @@ class LineSuggestion(BaseModel):
 
 
 InvoiceStatus = Literal["draft", "confirmed", "cancelled"]
+BillPaymentStatus = Literal["unpaid", "partly_paid", "paid"]
+BillRowPaymentStatus = Literal["unpaid", "partly_paid", "paid", "overdue"]
+PaymentModeName = Literal["cash", "upi", "bank_transfer", "cheque"]
+
+
+class BillPaymentOut(BaseModel):
+    """Money from one vendor payment on the bill."""
+
+    id: uuid.UUID
+    number: str
+    payment_date: date
+    mode: PaymentModeName | None
+    amount: Decimal
+
+
+class DueDateIn(BaseModel):
+    """`due_date` null clears it."""
+
+    due_date: date | None
 
 
 class CancelRequest(BaseModel):
@@ -114,6 +133,17 @@ class DraftOut(BaseModel):
     # Ids of the same two invoices, for linking.
     corrects_id: uuid.UUID | None
     corrected_by_id: uuid.UUID | None
+    # Payment figures, null on drafts: paid / settled so far, what is still
+    # due (0 once cancelled), status (confirmed only), and the vendor's
+    # unapplied advance. `payments`: null when not loaded or the caller lacks
+    # vendor_payments.view.
+    paid: Decimal | None = None
+    settled: Decimal | None = None
+    due: Decimal | None = None
+    payment_status: BillPaymentStatus | None = None
+    overdue: bool = False
+    vendor_advance: Decimal | None = None
+    payments: list[BillPaymentOut] | None = None
 
 
 class CorrectRequest(BaseModel):
@@ -135,6 +165,10 @@ class PurchaseInvoiceRow(BaseModel):
     # booked at confirm (extracted / entered date, else vendor terms); null on drafts
     due_date: date | None = None
     grand_total: Decimal | None
+    # confirmed bills only: what is still due, and the status ("overdue" =
+    # due > 0 past the due date)
+    due: Decimal | None = None
+    payment_status: BillRowPaymentStatus | None = None
     created_at: datetime
     has_file: bool
     file_url: str | None

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.accounting.posting import post_purchase_invoice, reverse_source
 from app.audit.service import record
 from app.auth.models import User
-from app.common.time import fiscal_year
+from app.common.time import fiscal_year, today_ist
 from app.files.models import StoredFile
 from app.files.service import ALLOWED_TYPES, new_file_key, save_upload
 from app.files.storage import Storage, get_storage
@@ -55,6 +55,9 @@ from app.purchases.schemas import (
 )
 from app.purchases.validation import Issue, line_taxable, validate
 from app.serials.service import delete_units_for_invoice, line_serial_counts
+from app.settlements.models import DocumentSettlement
+from app.vendor_payments import allocations as vp_alloc
+from app.vendor_payments.models import VendorPaymentAllocation
 from app.vendors.gstin import normalise_gstin
 from app.vendors.models import Vendor
 from app.vendors.service import create_vendor, match_vendor
@@ -502,7 +505,11 @@ def _confirmed_links(
     return vendor, lines
 
 
-def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
+def build_draft_out(
+    db: Session, draft: PurchaseInvoice, *, payments: bool = False
+) -> DraftOut:
+    """`payments`: also list the vendor payments with money on the bill (the
+    router passes it for callers holding vendor_payments.view)."""
     data = draft_data(draft)
     errors, warnings = validate(data)
     if draft.status == "draft":
@@ -555,7 +562,29 @@ def build_draft_out(db: Session, draft: PurchaseInvoice) -> DraftOut:
         corrected_by_number=_corrected_by_number(db, draft),
         corrects_id=draft.corrects_id,
         corrected_by_id=_corrected_by_id(db, draft),
+        **_payment_fields(db, draft, payments),
     )
+
+
+def _payment_fields(
+    db: Session, inv: PurchaseInvoice, with_payments: bool
+) -> dict[str, object]:
+    if inv.status == "draft":
+        return {}
+    paid = vp_alloc.bill_paid(db, inv.id)
+    settled = vp_alloc.bill_settled(db, inv.id)
+    due = vp_alloc.bill_due(db, inv, paid, settled)
+    return {
+        "paid": paid,
+        "settled": settled,
+        "due": due,
+        "payment_status": vp_alloc.bill_payment_status(inv, paid, settled),
+        "overdue": due > 0 and inv.due_date is not None and inv.due_date < today_ist(),
+        "vendor_advance": (
+            vp_alloc.vendor_advance(db, inv.vendor_id) if inv.vendor_id else None
+        ),
+        "payments": (vp_alloc.bill_payments(db, inv.id) if with_payments else None),
+    }
 
 
 def _corrects_number(db: Session, inv: PurchaseInvoice) -> str | None:
@@ -1187,11 +1216,53 @@ def list_invoices(
     q: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    payment_status: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> PurchaseInvoicePage:
-    """Newest first. Drafts show the (corrected or extracted) values under review."""
+    """Newest first. Drafts show the (corrected or extracted) values under review.
+    `payment_status` (unpaid | partly_paid | paid | overdue) keeps confirmed
+    bills only."""
     conds = []
+    paid_q = (
+        select(
+            VendorPaymentAllocation.purchase_invoice_id.label("bid"),
+            func.sum(VendorPaymentAllocation.amount).label("paid"),
+        )
+        .where(VendorPaymentAllocation.target == "bill")
+        .group_by(VendorPaymentAllocation.purchase_invoice_id)
+        .subquery()
+    )
+    settled_q = (
+        select(
+            DocumentSettlement.doc_id.label("bid"),
+            func.sum(DocumentSettlement.amount).label("settled"),
+        )
+        .where(
+            DocumentSettlement.doc_type == "purchase_invoice",
+            DocumentSettlement.status == "active",
+        )
+        .group_by(DocumentSettlement.doc_id)
+        .subquery()
+    )
+    got = func.coalesce(paid_q.c.paid, 0) + func.coalesce(settled_q.c.settled, 0)
+    due_sql = func.coalesce(PurchaseInvoice.grand_total, 0) - got
+    today = today_ist()
+    late = (
+        (due_sql > 0)
+        & PurchaseInvoice.due_date.is_not(None)
+        & (PurchaseInvoice.due_date < today)
+    )
+    if payment_status is not None:
+        conds.append(PurchaseInvoice.status == "confirmed")
+        if payment_status == "unpaid":
+            conds.append((got <= 0) & (due_sql > 0) & ~late)
+        elif payment_status == "partly_paid":
+            conds.append((got > 0) & (due_sql > 0) & ~late)
+        elif payment_status == "paid":
+            conds.append(due_sql <= 0)
+        else:  # overdue
+            conds.append(late)
     if status == "active":
         conds.append(PurchaseInvoice.status.in_(("draft", "confirmed")))
     elif status != "all":
@@ -1227,9 +1298,19 @@ def list_invoices(
             conds.append(eff <= date_to)
 
     base = (
-        select(PurchaseInvoice, Vendor.name, StoredFile.id, StoredFile.web_url)
+        select(
+            PurchaseInvoice,
+            Vendor.name,
+            StoredFile.id,
+            StoredFile.web_url,
+            due_sql,
+            got,
+            late,
+        )
         .outerjoin(Vendor, Vendor.id == PurchaseInvoice.vendor_id)
         .outerjoin(StoredFile, StoredFile.id == PurchaseInvoice.file_id)
+        .outerjoin(paid_q, paid_q.c.bid == PurchaseInvoice.id)
+        .outerjoin(settled_q, settled_q.c.bid == PurchaseInvoice.id)
         .where(*conds)
     )
     total = db.scalar(select(func.count()).select_from(base.order_by(None).subquery()))
@@ -1239,8 +1320,17 @@ def list_invoices(
         .offset(offset)
     ).all()
     out: list[PurchaseInvoiceRow] = []
-    for inv, vendor_name, file_id, web_url in rows:
+    for inv, vendor_name, file_id, web_url, due_now, got_now, is_late in rows:
         has_file = file_id is not None
+        due_v, status_v = None, None
+        if inv.status == "confirmed":
+            due_v = Decimal(due_now).quantize(Decimal("0.01"))
+            if due_v <= 0:
+                status_v = "paid"
+            elif is_late:
+                status_v = "overdue"
+            else:
+                status_v = "partly_paid" if got_now > 0 else "unpaid"
         if inv.status != "draft":  # confirmed or cancelled: the booked values
             out.append(
                 PurchaseInvoiceRow(
@@ -1252,6 +1342,8 @@ def list_invoices(
                     invoice_date=inv.invoice_date,
                     due_date=inv.due_date,
                     grand_total=inv.grand_total,
+                    due=due_v,
+                    payment_status=status_v,
                     created_at=inv.created_at,
                     has_file=has_file,
                     file_url=web_url,
@@ -1274,6 +1366,32 @@ def list_invoices(
             )
         )
     return PurchaseInvoicePage(items=out, total=total or 0)
+
+
+# --- Due date ---------------------------------------------------------------------
+
+
+def set_due_date(
+    db: Session, invoice_id: uuid.UUID, actor: User, due_date: date | None
+) -> PurchaseInvoice:
+    """Change a confirmed bill's due date (null clears it); audited."""
+    inv = _lock_invoice(db, invoice_id)
+    if inv.status != "confirmed":
+        db.rollback()
+        raise DraftError("Only a confirmed bill's due date can be changed", 422)
+    before = inv.due_date
+    inv.due_date = due_date
+    record(
+        db,
+        actor=actor,
+        action="purchase_invoice.due_date",
+        entity_type="purchase_invoice",
+        entity_id=inv.id,
+        before={"due_date": before.isoformat() if before else None},
+        after={"due_date": due_date.isoformat() if due_date else None},
+    )
+    db.commit()
+    return inv
 
 
 # --- Delete / cancel ------------------------------------------------------------

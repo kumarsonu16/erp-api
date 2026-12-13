@@ -299,7 +299,7 @@ def test_concurrent_issue_and_receipt_no_deadlock(engine, monkeypatch):
     applied to another invoice (receipt + move entries). Both commit."""
     monkeypatch.setattr(isvc, "require_profile_ready", lambda db: None)
     monkeypatch.setattr(isvc, "_check_fy_bound", lambda d, loc=None: None)
-    monkeypatch.setattr(psvc, "_check_date", lambda d: None)
+    monkeypatch.setattr(psvc, "check_payment_date", lambda d: None)
     tag = uuid.uuid4().hex[:8]
     when = date(2020, 4, 1)  # own fiscal series, removed afterwards
     with Session(engine) as s:

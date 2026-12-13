@@ -60,7 +60,7 @@ def is_proof_missing(p: CustomerPayment) -> bool:
     return p.mode != "cash" and p.proof_file_id is None
 
 
-def _check_date(d: date) -> None:
+def check_payment_date(d: date) -> None:
     loc: list[str | int] = ["body", "payment_date"]
     today = today_ist()
     if d > today:
@@ -201,7 +201,7 @@ def _validate(
 def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> CustomerPayment:
     if db.get(Customer, data.customer_id) is None:
         raise PaymentError("Customer not found", 422, ["body", "customer_id"])
-    _check_date(data.payment_date)
+    check_payment_date(data.payment_date)
     allocated = sum((a.amount for a in data.allocations), ZERO)
     if allocated > data.amount:
         raise PaymentError(
@@ -607,7 +607,7 @@ def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPa
     much came from each receipt. Takes the next `RFND` number."""
     if db.get(Customer, data.customer_id) is None:
         raise PaymentError("Customer not found", 422, ["body", "customer_id"])
-    _check_date(data.payment_date)
+    check_payment_date(data.payment_date)
     rows = alloc.lock_for(db, credit_of=data.customer_id).credit
     credit = sum((r.amount for r in rows), ZERO)
     if data.amount > credit:
