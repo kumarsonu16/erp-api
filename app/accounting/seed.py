@@ -11,6 +11,7 @@ CHART: list[tuple[str, str, str]] = [
     ("1300", "Input CGST", "asset"),
     ("1301", "Input SGST", "asset"),
     ("1302", "Input IGST", "asset"),
+    ("1303", "Input Cess", "asset"),
     ("1310", "TDS Receivable", "asset"),
     ("1400", "Vendor Advances", "asset"),
     ("2000", "Accounts Payable", "liability"),
@@ -36,6 +37,7 @@ CHART: list[tuple[str, str, str]] = [
     ("5170", "Marketing", "expense"),
     ("5190", "Other Expenses", "expense"),
     ("5200", "Inventory Adjustments", "expense"),
+    ("5210", "Purchase Charges", "expense"),
 ]
 
 

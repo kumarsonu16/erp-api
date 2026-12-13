@@ -47,6 +47,7 @@ class JournalEntry(UUIDPk, Base):
     setting reversed_by_id from NULL once."""
 
     __tablename__ = "journal_entries"
+    __table_args__ = (Index("ix_journal_entries_source", "source_type", "source_id"),)
 
     number: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     entry_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
