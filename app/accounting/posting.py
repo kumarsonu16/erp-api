@@ -39,6 +39,7 @@ SOURCE_TYPES: tuple[str, ...] = (
     "vendor_payment_move",
     "party_opening",
     "settlement",
+    "stock_adjustment",
 )
 
 _CASH_ACCOUNTS = {

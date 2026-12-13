@@ -22,5 +22,6 @@ from app.rbac import models as rbac_models  # noqa: F401
 from app.sales import models as sales_models  # noqa: F401
 from app.serials import models as serials_models  # noqa: F401
 from app.settlements import models as settlements_models  # noqa: F401
+from app.stock_adjustments import models as stock_adjustments_models  # noqa: F401
 from app.vendor_payments import models as vendor_payments_models  # noqa: F401
 from app.vendors import models as vendors_models  # noqa: F401

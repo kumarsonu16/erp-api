@@ -16,7 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models_base import Base, Timestamps, UUIDPk
 
-SERIAL_STATUSES = ("in_stock", "sold", "returned", "defective")
+SERIAL_STATUSES = ("in_stock", "sold", "returned", "defective", "written_off")
 
 
 class SerialUnit(UUIDPk, Timestamps, Base):
@@ -35,8 +35,8 @@ class SerialUnit(UUIDPk, Timestamps, Base):
             name="ck_serial_units_status",
         ),
         CheckConstraint(
-            "(purchase_invoice_line_id IS NOT NULL)"
-            " <> (opening_stock_line_id IS NOT NULL)",
+            "num_nonnulls(purchase_invoice_line_id, opening_stock_line_id,"
+            " stock_adjustment_line_id) = 1",
             name="ck_serial_units_one_source",
         ),
         CheckConstraint(
@@ -59,6 +59,13 @@ class SerialUnit(UUIDPk, Timestamps, Base):
     )
     opening_stock_line_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("opening_stock_lines.id"), index=True
+    )
+    stock_adjustment_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stock_adjustment_lines.id"), index=True
+    )
+    # the adjustment 'out' line that took this unit out of stock (not a source)
+    removed_by_adjustment_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stock_adjustment_lines.id"), index=True
     )
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("vendors.id")
