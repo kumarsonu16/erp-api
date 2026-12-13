@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
@@ -205,7 +205,15 @@ def test_migration_0022_up_down_up_and_refusal():
             command.upgrade(cfg, "0022")
             with Session(engine) as s:
                 o, _ = _order_row_standalone(s)
-                s.add(_invoice(o, "draft"))
+                # raw insert: revision 0022 predates sales_invoices.due_date
+                s.execute(
+                    text(
+                        "INSERT INTO sales_invoices (id, status, sales_order_id, "
+                        "customer_id, invoice_date) VALUES (gen_random_uuid(), "
+                        "'draft', :o, :c, :d)"
+                    ),
+                    {"o": o.id, "c": o.customer_id, "d": date.today()},
+                )
                 s.commit()
             with pytest.raises(Exception, match="Cannot downgrade 0022"):
                 command.downgrade(cfg, "0021")
@@ -214,20 +222,21 @@ def test_migration_0022_up_down_up_and_refusal():
 
 
 def _order_row_standalone(s: Session):
-    from app.customers.models import Customer
     from app.inventory.models import Product
 
-    c = Customer(
-        client_id="C1",
-        customer_type="company",
-        company_name="X",
-        gst_registration_type="regular",
-    )
+    # raw insert: this runs at revision 0022, before later customer columns
+    cid = s.execute(
+        text(
+            "INSERT INTO customers (id, client_id, customer_type, company_name, "
+            "gst_registration_type) VALUES (gen_random_uuid(), 'C1', 'company', "
+            "'X', 'regular') RETURNING id"
+        )
+    ).scalar_one()
     p = Product(name="P", unit="nos", gst_rate=D(12))
-    s.add_all([c, p])
+    s.add(p)
     s.flush()
     o = SalesOrder(
-        number="SO-1", status="confirmed", order_date=date.today(), customer_id=c.id
+        number="SO-1", status="confirmed", order_date=date.today(), customer_id=cid
     )
     s.add(o)
     s.flush()

@@ -31,8 +31,8 @@ D = Decimal
 
 def test_constants():
     assert PAYMENT_MODES == ("cash", "upi", "bank_transfer", "cheque")
-    assert PAYMENT_KINDS == ("receipt", "refund")
-    assert ALLOC_TARGETS == ("order", "invoice", "credit")
+    assert PAYMENT_KINDS == ("receipt", "refund", "opening")
+    assert ALLOC_TARGETS == ("order", "invoice", "credit", "opening")
     assert ALLOC_SOURCES == (
         "manual",
         "auto_issue",

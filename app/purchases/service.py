@@ -1,7 +1,7 @@
 import logging
 import re
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import PurePath
 
@@ -991,6 +991,13 @@ def _apply_confirm(
     draft.vendor_invoice_no = _s(data.invoice_number)
     draft.vendor_invoice_no_norm = normalise_invoice_no(data.invoice_number)
     draft.invoice_date = data.invoice_date
+    # the bill's own due date wins; else the vendor's terms; else none
+    if data.due_date is not None:
+        draft.due_date = data.due_date
+    elif vendor.payment_terms_days is not None:
+        draft.due_date = data.invoice_date + timedelta(days=vendor.payment_terms_days)
+    else:
+        draft.due_date = None
     draft.place_of_supply = _s(data.place_of_supply)
     draft.irn = _s(data.irn)
     draft.taxable = taxable_total

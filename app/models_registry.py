@@ -15,9 +15,12 @@ from app.masters import models as masters_models  # noqa: F401
 from app.models_base import Base  # noqa: F401
 from app.numbering import models as numbering_models  # noqa: F401
 from app.opening_stock import models as opening_stock_models  # noqa: F401
+from app.openings import models as openings_models  # noqa: F401
 from app.payments import models as payments_models  # noqa: F401
 from app.purchases import models as purchases_models  # noqa: F401
 from app.rbac import models as rbac_models  # noqa: F401
 from app.sales import models as sales_models  # noqa: F401
 from app.serials import models as serials_models  # noqa: F401
+from app.settlements import models as settlements_models  # noqa: F401
+from app.vendor_payments import models as vendor_payments_models  # noqa: F401
 from app.vendors import models as vendors_models  # noqa: F401

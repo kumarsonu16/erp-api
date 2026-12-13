@@ -36,6 +36,7 @@ _COLUMNS = (
     "place_of_supply",
     "place_of_supply_manual",
     "other_details",
+    "payment_terms_days",
     "status",
 )
 

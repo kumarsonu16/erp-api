@@ -1624,6 +1624,19 @@
             ],
             "title": "Pan"
           },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
           "place_of_supply": {
             "anyOf": [
               {
@@ -1829,6 +1842,17 @@
             ],
             "title": "Pan"
           },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
           "place_of_supply": {
             "anyOf": [
               {
@@ -1918,6 +1942,7 @@
           "place_of_supply",
           "place_of_supply_manual",
           "other_details",
+          "payment_terms_days",
           "status",
           "created_at",
           "updated_at"
@@ -2166,6 +2191,19 @@
               }
             ],
             "title": "Pan"
+          },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
           },
           "place_of_supply": {
             "anyOf": [
@@ -11874,6 +11912,61 @@
             ],
             "title": "Address"
           },
+          "bank_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Name"
+          },
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Ifsc"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "bank_upi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Upi"
+          },
           "can_delete": {
             "title": "Can Delete",
             "type": "boolean"
@@ -11946,6 +12039,17 @@
             ],
             "title": "Pan"
           },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
           "phone": {
             "anyOf": [
               {
@@ -12016,6 +12120,12 @@
           "email",
           "status",
           "notes",
+          "payment_terms_days",
+          "bank_account_name",
+          "bank_account_number",
+          "bank_ifsc",
+          "bank_name",
+          "bank_upi",
           "confirmed_invoice_count",
           "can_delete",
           "recent_invoices"
@@ -12104,6 +12214,61 @@
             ],
             "title": "Address"
           },
+          "bank_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Name"
+          },
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Ifsc"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "bank_upi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Upi"
+          },
           "city": {
             "anyOf": [
               {
@@ -12168,6 +12333,17 @@
             ],
             "title": "Pan"
           },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
           "phone": {
             "anyOf": [
               {
@@ -12230,7 +12406,13 @@
           "phone",
           "email",
           "status",
-          "notes"
+          "notes",
+          "payment_terms_days",
+          "bank_account_name",
+          "bank_account_number",
+          "bank_ifsc",
+          "bank_name",
+          "bank_upi"
         ],
         "title": "VendorOut",
         "type": "object"
@@ -12331,6 +12513,61 @@
             ],
             "title": "Address"
           },
+          "bank_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Name"
+          },
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Ifsc"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "bank_upi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Upi"
+          },
           "city": {
             "anyOf": [
               {
@@ -12396,6 +12633,19 @@
               }
             ],
             "title": "Pan"
+          },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
           },
           "phone": {
             "anyOf": [

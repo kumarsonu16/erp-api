@@ -5,7 +5,7 @@ serial units in id order. Functions flush; routers commit."""
 
 import uuid
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -633,6 +633,11 @@ def issue(
     inv.number = number
     inv.status = "issued"
     inv.invoice_date = d
+    inv.due_date = (
+        d + timedelta(days=customer.payment_terms_days)
+        if customer.payment_terms_days is not None
+        else None
+    )
     inv.seller_snapshot = seller_snapshot(get_profile(db))
     inv.issued_at = sold_at
     inv.issued_by = actor.id if actor else None

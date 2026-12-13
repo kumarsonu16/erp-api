@@ -169,7 +169,7 @@ def test_catalog_shape_labels_groups(client, db, seeded, root):
         ("download", "Download"),
     ]  # fmt: skip
     secs = c["sections"]
-    assert len(secs) == 27
+    assert len(secs) == 28
     labels = {s["module"]: s["label"] for s in secs}
     assert labels["roles"] == "Roles & Permissions"
     assert labels["hsn"] == "HSN / SAC"
@@ -177,12 +177,13 @@ def test_catalog_shape_labels_groups(client, db, seeded, root):
     assert labels["invoices"] == "Sales Invoices"
     assert labels["audit"] == "Audit Log"
     assert labels["files"] == "Files"
+    assert labels["vendor_payments"] == "Vendor Payments"
     in_use = {s["module"] for s in secs if s["group"] == "in_use"}
     assert in_use == {
         "users", "roles", "audit", "vendors", "customers", "brands", "categories",
         "hsn", "products", "inventory", "purchases", "invoice_ai", "files",
         "settings", "quotations", "sales", "invoices", "payments",
-        "journals",
+        "journals", "vendor_payments",
     }  # fmt: skip
     assert all(s["group"] in ("in_use", "coming_soon") for s in secs)
     assert all(len(s["actions"]) == 7 for s in secs)

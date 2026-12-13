@@ -25,6 +25,7 @@ CHART: list[tuple[str, str, str]] = [
     ("3200", "Opening Balance Equity", "equity"),
     ("4000", "Sales", "income"),
     ("4100", "Shipping Income", "income"),
+    ("4200", "Discount Received", "income"),
     ("4900", "Round Off", "income"),
     ("5000", "Cost of Goods Sold", "expense"),
     ("5100", "Rent", "expense"),
@@ -38,6 +39,7 @@ CHART: list[tuple[str, str, str]] = [
     ("5190", "Other Expenses", "expense"),
     ("5200", "Inventory Adjustments", "expense"),
     ("5210", "Purchase Charges", "expense"),
+    ("5300", "Discount Allowed", "expense"),
 ]
 
 

@@ -44,7 +44,7 @@ def test_seed_is_idempotent(db):
     db.commit()
     assert db.scalar(select(func.count()).select_from(Role)) == 8
     assert db.scalar(select(func.count()).select_from(Permission)) == len(ALL_CODES)
-    assert len(ALL_CODES) == 27 * 7
+    assert len(ALL_CODES) == 28 * 7
 
 
 def test_sales_executive_cannot_create_user(client, db, seeded):

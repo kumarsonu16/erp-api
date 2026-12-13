@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class VendorOut(BaseModel):
@@ -22,6 +22,12 @@ class VendorOut(BaseModel):
     email: str | None
     status: str
     notes: str | None
+    payment_terms_days: int | None
+    bank_account_name: str | None
+    bank_account_number: str | None
+    bank_ifsc: str | None
+    bank_name: str | None
+    bank_upi: str | None
 
 
 class VendorInvoiceRow(BaseModel):
@@ -54,3 +60,9 @@ class VendorUpdate(BaseModel):
     email: str | None = None
     notes: str | None = None
     status: Literal["active", "inactive"] | None = None
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    bank_account_name: str | None = None
+    bank_account_number: str | None = None
+    bank_ifsc: str | None = None
+    bank_name: str | None = None
+    bank_upi: str | None = None

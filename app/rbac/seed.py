@@ -13,6 +13,8 @@ def _c(module: str, *actions: str) -> list[str]:
     return [f"{module}.{a}" for a in actions]
 
 
+VENDOR_PAYMENT_ACTIONS = ("view", "create", "delete", "download")
+
 DEFAULT_ROLES: dict[str, list[str]] = {
     "Super Admin": list(ALL_CODES),
     "Admin": [c for c in ALL_CODES if c != "roles.delete"],
@@ -34,6 +36,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
     ],
     "Purchase Manager": [
         *_m("vendors", "brands", "categories", "purchases", "invoice_ai"),
+        *_c("vendor_payments", *VENDOR_PAYMENT_ACTIONS),
         *_c("products", "view", "create", "edit"),
         "hsn.view",
         *_c("inventory", "view", "create", "edit"),
@@ -48,6 +51,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
         *_m("accounts", "journals", "payments", "expenses", "gst", "tds", "reports"),
         *_c("invoices", "view", "download"),
         *_c("purchases", "view", "approve"),
+        *_c("vendor_payments", *VENDOR_PAYMENT_ACTIONS),
         "vendors.view",
         "customers.view",
     ],

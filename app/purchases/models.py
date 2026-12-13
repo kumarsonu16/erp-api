@@ -60,6 +60,7 @@ class PurchaseInvoice(UUIDPk, Timestamps, Base):
     vendor_invoice_no: Mapped[str | None] = mapped_column(String(100))
     vendor_invoice_no_norm: Mapped[str | None] = mapped_column(String(100))
     invoice_date: Mapped[date | None] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date)
     place_of_supply: Mapped[str | None] = mapped_column(String(100))
     irn: Mapped[str | None] = mapped_column(String(100))
     taxable: Mapped[Decimal | None] = _money()

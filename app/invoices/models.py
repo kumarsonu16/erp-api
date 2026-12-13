@@ -57,6 +57,8 @@ class SalesInvoice(UUIDPk, Timestamps, _Totals, Base):
     seller_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # a draft keeps only a date the user chose; issue always sets one
     invoice_date: Mapped[date | None] = mapped_column(Date)
+    # invoice_date + the customer's payment terms, set at issue
+    due_date: Mapped[date | None] = mapped_column(Date)
     customer_po_number: Mapped[str | None] = mapped_column(String(100))
     irn: Mapped[str | None] = mapped_column(String(64))
     irn_ack_no: Mapped[str | None] = mapped_column(String(30))

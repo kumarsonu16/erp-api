@@ -3,6 +3,7 @@ MODULES: tuple[str, ...] = (
     "categories", "hsn", "products", "warehouses", "inventory", "purchases",
     "invoice_ai", "sales", "quotations", "invoices", "payments", "accounts",
     "journals", "expenses", "gst", "tds", "shipping", "leads", "reports", "files",
+    "vendor_payments",
 )  # fmt: skip
 ACTIONS: tuple[str, ...] = (
     "view", "create", "edit", "delete", "approve", "export", "download",
@@ -22,10 +23,11 @@ MODULE_LABELS: dict[str, str] = {
     "quotations": "Quotations", "invoices": "Sales Invoices", "payments": "Payments",
     "accounts": "Accounts", "journals": "Journals", "expenses": "Expenses",
     "gst": "GST", "tds": "TDS", "shipping": "Shipping", "leads": "Leads",
-    "reports": "Reports", "files": "Files",
+    "reports": "Reports", "files": "Files", "vendor_payments": "Vendor Payments",
 }  # fmt: skip
 IN_USE_MODULES: frozenset[str] = frozenset(
     {"users", "roles", "audit", "vendors", "customers", "brands", "categories",
      "hsn", "products", "inventory", "purchases", "invoice_ai", "files",
-     "settings", "quotations", "sales", "invoices", "payments", "journals"}
+     "settings", "quotations", "sales", "invoices", "payments", "journals",
+     "vendor_payments"}
 )  # fmt: skip

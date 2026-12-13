@@ -23,9 +23,9 @@ from app.models_base import Base, Timestamps, UUIDPk
 from app.sales.models import _fk, _in
 
 PAYMENT_MODES = ("cash", "upi", "bank_transfer", "cheque")
-PAYMENT_KINDS = ("receipt", "refund")
+PAYMENT_KINDS = ("receipt", "refund", "opening")
 PAYMENT_STATUSES = ("active", "cancelled")
-ALLOC_TARGETS = ("order", "invoice", "credit")
+ALLOC_TARGETS = ("order", "invoice", "credit", "opening")
 ALLOC_SOURCES = (
     "manual",
     "auto_issue",
@@ -45,7 +45,7 @@ def _target_check(target: str, order: str, invoice: str) -> str:
     return (
         f"({target} = 'order' AND {order} IS NOT NULL AND {invoice} IS NULL) OR "
         f"({target} = 'invoice' AND {invoice} IS NOT NULL AND {order} IS NULL) OR "
-        f"({target} = 'credit' AND {order} IS NULL AND {invoice} IS NULL)"
+        f"({target} IN ('credit', 'opening') AND {order} IS NULL AND {invoice} IS NULL)"
     )
 
 
@@ -68,7 +68,11 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
     __tablename__ = "customer_payments"
     __table_args__ = (
         CheckConstraint(_in("kind", PAYMENT_KINDS), name="ck_customer_payments_kind"),
-        CheckConstraint(_in("mode", PAYMENT_MODES), name="ck_customer_payments_mode"),
+        CheckConstraint(
+            f"(mode IS NOT NULL AND {_in('mode', PAYMENT_MODES)}) OR "
+            "(kind = 'opening' AND mode IS NULL)",
+            name="ck_customer_payments_mode",
+        ),
         CheckConstraint(
             _in("status", PAYMENT_STATUSES), name="ck_customer_payments_status"
         ),
@@ -84,7 +88,8 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
         UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False
     )
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
-    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    # NULL only for kind='opening' (an opening credit moved no money)
+    mode: Mapped[str | None] = mapped_column(String(20))
     reference: Mapped[str | None] = mapped_column(String(100))
     cheque_date: Mapped[date | None] = mapped_column(Date)
     bank_name: Mapped[str | None] = mapped_column(String(200))

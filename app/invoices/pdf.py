@@ -94,6 +94,7 @@ def invoice_html(db: Session, inv: SalesInvoice, copy: Copy = "original") -> str
         "number": inv.number or "DRAFT",
         # an undated draft takes its date at issue
         "date": base.fmt_date(inv.invoice_date) or "Not set",
+        "due_date": base.fmt_date(inv.due_date),
         "order_number": order.number if order else None,
         "copy_label": COPY_LABELS[copy],
         "banner": invoice_banner(inv.status),
