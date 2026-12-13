@@ -256,6 +256,7 @@ class OpenInvoiceOut(BaseModel):
     invoice_date: date
     total: Decimal
     paid: Decimal
+    settled: Decimal  # settled for less; paid + settled + due = total
     due: Decimal
 
 

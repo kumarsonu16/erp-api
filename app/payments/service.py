@@ -800,6 +800,7 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
                 "invoice_date": day,
                 "total": total,
                 "paid": Decimal(p).quantize(ZERO),
+                "settled": (Decimal(off_total) - Decimal(p)).quantize(ZERO),
                 "due": (total - off_total).quantize(ZERO),
             }
             for iid, number, day, total, p, off_total in invoices

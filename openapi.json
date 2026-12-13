@@ -7108,6 +7108,10 @@
             "title": "Paid",
             "type": "string"
           },
+          "settled": {
+            "title": "Settled",
+            "type": "string"
+          },
           "total": {
             "title": "Total",
             "type": "string"
@@ -7119,6 +7123,7 @@
           "invoice_date",
           "total",
           "paid",
+          "settled",
           "due"
         ],
         "title": "OpenInvoiceOut",

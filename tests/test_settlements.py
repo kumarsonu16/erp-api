@@ -133,11 +133,27 @@ def test_settle_invoice(client, db, ctx):  # noqa: F811
     row = next(x for x in page["items"] if x["id"] == inv["id"])
     assert (row["due"], row["payment_status"]) == ("0.00", "paid")
     assert palloc.customer_outstanding(db, c.id) == D(0)
-    s = client.get(
-        f"/api/crm/customer-payments/customers/{c.id}/summary", headers=ctx.hdr
+
+
+def test_customer_summary_after_settle(client, db, ctx):  # noqa: F811
+    c, inv = invoice_2000(client, db, ctx, paid="1000")
+    url = f"/api/crm/customers/{c.id}/payment-summary"
+    assert settle_inv(client, ctx.hdr, inv["id"], "50").status_code == 201
+    r = client.get(url, headers=ctx.hdr)
+    assert r.status_code == 200, r.text
+    s = r.json()
+    assert s["outstanding"] == "950.00"
+    (row,) = s["open_invoices"]
+    assert (row["total"], row["paid"], row["settled"], row["due"]) == (
+        "2000.00",
+        "1000.00",
+        "50.00",
+        "950.00",
     )
-    if s.status_code == 200:
-        assert s.json()["open_invoices"] == []
+    # settling the rest closes it: no longer open, nothing outstanding
+    assert settle_inv(client, ctx.hdr, inv["id"], "950").status_code == 201
+    s = client.get(url, headers=ctx.hdr).json()
+    assert s["open_invoices"] == [] and s["outstanding"] == "0.00"
 
 
 def test_settle_more_than_due_refused(pclient, padmin, db, fake):
