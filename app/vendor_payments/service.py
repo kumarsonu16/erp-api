@@ -271,7 +271,7 @@ def reallocate(
         raise PaymentError("Not an allocation of this payment", 422, here)
     if a.target != "advance":
         raise PaymentError(
-            "Money on a bill can't be moved; cancel the payment instead", 422, here
+            "Money on a bill or the opening balance can't be moved", 422, here
         )
     if (data.target == "bill") != (data.id is not None):
         msg = "Give the bill's id" if data.target == "bill" else "No id needed"

@@ -160,3 +160,15 @@ def test_applied_to_order_invoices_then_orders_then_credit(client, db, ctx):
     assert r.status_code == 200, r.text
     t = _flat(client.get(f"{PAY}/{p['id']}/pdf", headers=ctx.hdr))
     assert t.index(inv["number"]) < t.index("Advance on") < t.rindex("Credit")
+
+
+def test_dashboard_receivables_include_opening_due(client, db, ctx):
+    from tests.test_openings import put_c
+
+    c = cust(db)
+    before = client.get(f"{PAY}/summary", headers=ctx.hdr).json()
+    assert put_c(client, ctx.hdr, c.id, "they_owe", "800").status_code == 200
+    s = client.get(f"{PAY}/summary", headers=ctx.hdr).json()
+    assert D(s["outstanding_receivables"]) - D(before["outstanding_receivables"]) == 800
+    totals = client.get("/api/crm/receivables", headers=ctx.hdr).json()["totals"]
+    assert D(s["outstanding_receivables"]) == D(totals["due"])

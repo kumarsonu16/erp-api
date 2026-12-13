@@ -23,7 +23,7 @@ from app.accounting.posting import post_party_opening
 from app.accounting.service import reverse_journal
 from app.audit.service import record
 from app.auth.models import User
-from app.common.time import now_utc
+from app.common.time import now_utc, today_ist
 from app.customers.models import Customer
 from app.invoices.models import SalesInvoice
 from app.numbering.service import next_number
@@ -285,6 +285,10 @@ def set_opening(
             f"{' or '.join(DIRECTIONS[party_type])}",
             422,
             ["body", "direction"],
+        )
+    if as_of > today_ist():
+        raise OpeningError(
+            "Opening balance date can't be in the future", 422, ["body", "as_of"]
         )
     _check_party(db, party_type, party_id)
     o = get_opening(db, party_type, party_id, lock=True)

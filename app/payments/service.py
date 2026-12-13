@@ -1199,6 +1199,9 @@ def payments_summary(db: Session) -> dict[str, Decimal]:
         .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(SalesInvoice.status == "issued")
     )
+    from app.ledgers.service import _opening_dues  # lazy: ledgers imports us
+
+    opening = sum((left for _, left in _opening_dues(db, "customer").values()), ZERO)
     credit = db.scalar(
         select(func.sum(PaymentAllocation.amount)).where(
             PaymentAllocation.target == "credit"
@@ -1222,7 +1225,7 @@ def payments_summary(db: Session) -> dict[str, Decimal]:
         )
     )
     return {
-        "outstanding_receivables": Decimal(outstanding or 0).quantize(ZERO),
+        "outstanding_receivables": (Decimal(outstanding or 0) + opening).quantize(ZERO),
         "credit_total": Decimal(credit or 0).quantize(ZERO),
         "receipts_this_month": Decimal(month or 0).quantize(ZERO),
         "refunds_this_month": Decimal(refunds or 0).quantize(ZERO),

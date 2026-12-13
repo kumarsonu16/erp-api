@@ -12,6 +12,8 @@ from sqlalchemy import func, select
 from app.accounting.models import JournalEntry, JournalLine
 from app.audit.models import AuditLog
 from app.invoices import service as isvc
+from app.invoices.models import SalesInvoice
+from app.openings import service as open_service
 from app.openings.models import PartyOpeningBalance
 from app.payments import allocations as palloc
 from app.payments import service as psvc
@@ -64,6 +66,7 @@ def fixed_today(monkeypatch):
     monkeypatch.setattr(psvc, "today_ist", lambda: TODAY)
     monkeypatch.setattr(isvc, "today_ist", lambda: TODAY)
     monkeypatch.setattr(alloc, "today_ist", lambda: TODAY)
+    monkeypatch.setattr(open_service, "today_ist", lambda: TODAY)
 
 
 def vendor(db):
@@ -243,6 +246,19 @@ def test_bad_input(pclient, padmin, db):
         ).status_code
         == 404
     )
+
+
+def test_future_as_of_refused(pclient, padmin, client, db, ctx):  # noqa: F811
+    vid = vendor(db)
+    r = put_v(pclient, padmin, vid, as_of="2026-12-06")
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"][0]["msg"] == "Opening balance date can't be in the future"
+    assert put_v(pclient, padmin, vid, as_of="2026-12-05").status_code == 200
+    c = cust(db)
+    r = put_c(client, ctx.hdr, c.id, as_of="2026-12-06")
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"][0]["msg"] == "Opening balance date can't be in the future"
+    assert opening_row(db, c.id) is None
 
 
 # --- paying / receiving the due -------------------------------------------------
@@ -583,8 +599,10 @@ def test_customer_opening_warning_flag(client, db, ctx):  # noqa: F811
     c = cust(db)
     e = opened(client, db, ctx, c)
     inv = issue_ok(client, ctx, e, "1")
-    day = inv["invoice_date"]
-    assert put_c(client, ctx.hdr, c.id, as_of="2026-12-31").json()["warning"] is True
+    db.get(SalesInvoice, uuid.UUID(inv["id"])).invoice_date = date(2026, 11, 1)
+    db.commit()
+    day = "2026-11-01"
+    assert put_c(client, ctx.hdr, c.id, as_of="2026-12-05").json()["warning"] is True
     assert put_c(client, ctx.hdr, c.id, as_of=day).json()["warning"] is False
     d = client.get(f"/api/crm/customers/{c.id}", headers=ctx.hdr).json()
     assert d["opening_warning"] is False

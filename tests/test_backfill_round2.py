@@ -212,3 +212,13 @@ def test_backfill_round2_dates(pclient, client, db, ctx, fake, monkeypatch):
     )
     assert op.entry_date == date(2026, 4, 1)
     assert _count(db) > 0
+
+
+def test_backfill_over_live_postings_skips_all(pclient, client, db, ctx, fake):
+    history(pclient, client, db, ctx, fake, "L")  # posting on
+    n = _count(db)
+    assert n > 0
+    report = posting.backfill(db, None)
+    assert report.posted == {} and report.reversed == {}
+    assert report.skipped > 0
+    assert _count(db) == n

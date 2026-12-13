@@ -226,7 +226,11 @@ def test_reallocate_rules(pclient, padmin, db, fake):
 
     # bill -> advance refused
     r = go(on_bill, "100", "advance")
-    assert r.status_code == 422 and "can't be moved" in r.json()["detail"][0]["msg"]
+    assert r.status_code == 422
+    assert (
+        r.json()["detail"][0]["msg"]
+        == "Money on a bill or the opening balance can't be moved"
+    )
     # advance -> advance, other vendor's bill, over the due, opening: refused
     assert go(adv, "100", "advance").status_code == 422
     assert go(adv, "100", "bill", other["id"]).status_code == 422
@@ -493,7 +497,7 @@ def test_confirm_vs_cancel_payment_cannot_deadlock(engine, monkeypatch):
     def cancel_side():
         try:
             with Session(engine) as s:
-                assert posted.wait(10) or True
+                assert posted.wait(10)
                 time.sleep(0.2)
                 vsvc.cancel_payment(s, None, pid, "race")
                 s.commit()
