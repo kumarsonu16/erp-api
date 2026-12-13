@@ -30,6 +30,8 @@ AllocSource = Literal[
     "payment_cancel",
 ]
 InvoicePaymentStatus = Literal["unpaid", "partly_paid", "paid"]
+# list rows / filter: "overdue" = due > 0 past the due date (one status per row)
+InvoiceRowPaymentStatus = Literal["unpaid", "partly_paid", "paid", "overdue"]
 Money = Annotated[
     Decimal,
     Field(gt=0, max_digits=14, decimal_places=2),

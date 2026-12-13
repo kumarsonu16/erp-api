@@ -20,7 +20,7 @@ from app.invoices.schemas import (
     InvoiceReferencesIn,
     InvoiceStatus,
 )
-from app.payments.schemas import InvoicePaymentStatus
+from app.payments.schemas import InvoiceRowPaymentStatus
 from app.rbac.deps import require
 from app.rbac.service import user_permissions
 from app.sales import orders as osvc
@@ -81,7 +81,7 @@ def get_invoices(
     user: Annotated[User, Depends(require("invoices.view"))],
     db: Db,
     status: InvoiceStatus | None = None,
-    payment_status: InvoicePaymentStatus | None = None,
+    payment_status: InvoiceRowPaymentStatus | None = None,
     customer_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     date_from: date | None = None,
@@ -91,7 +91,8 @@ def get_invoices(
 ) -> InvoicePage:
     """`q` matches invoice number, customer name and order number. Newest
     first; undated drafts sort on top and are left out once `date_from` or
-    `date_to` is set. `payment_status` keeps issued invoices only. Without
+    `date_to` is set. `payment_status` keeps issued invoices only; "overdue" = due > 0
+    past the due date, the other three exclude overdue invoices. Without
     payments.view: `due` / `payment_status` are null and filtering by
     `payment_status` is 403."""
     sees = _sees_payments(db, user)

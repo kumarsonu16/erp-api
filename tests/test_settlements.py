@@ -367,3 +367,36 @@ def test_settled_not_overdue(pclient, padmin, db, fake):
     assert bill["id"] not in [x["id"] for x in rows.json()["items"]]
     rows = pclient.get(URL, headers=padmin, params={"payment_status": "paid"})
     assert bill["id"] in [x["id"] for x in rows.json()["items"]]
+
+
+def test_sales_invoice_overdue_filter(client, db, ctx):  # noqa: F811
+    from app.invoices.models import SalesInvoice
+
+    c, inv = invoice_2000(client, db, ctx, paid="500")  # partly paid, 1,500 due
+    _, unpaid = invoice_2000(client, db, ctx, paid="")
+    _, paid_inv = invoice_2000(client, db, ctx, paid="2000")
+
+    def ids(status):
+        r = client.get(INV, headers=ctx.hdr, params={"payment_status": status})
+        assert r.status_code == 200, r.text
+        return {x["id"] for x in r.json()["items"]}
+
+    def row_status(i):
+        r = client.get(INV, headers=ctx.hdr, params={"customer_id": str(c.id)})
+        return next(x["payment_status"] for x in r.json()["items"] if x["id"] == i)
+
+    assert ids("overdue") == set()  # no due dates yet
+    for i, d in ((inv["id"], date(2026, 12, 1)), (unpaid["id"], date(2026, 12, 5))):
+        db.get(SalesInvoice, uuid.UUID(i)).due_date = d
+    db.get(SalesInvoice, uuid.UUID(paid_inv["id"])).due_date = date(2026, 12, 1)
+    db.commit()
+    # due date 5 Dec is not past (today = 5 Dec); 1 Dec is; a paid invoice never is
+    assert ids("overdue") == {inv["id"]}
+    assert inv["id"] not in ids("partly_paid")
+    assert unpaid["id"] in ids("unpaid")
+    assert paid_inv["id"] in ids("paid")
+    assert row_status(inv["id"]) == "overdue"
+    # settling the rest clears the overdue
+    assert settle_inv(client, ctx.hdr, inv["id"], "1500").status_code == 201
+    assert ids("overdue") == set()
+    assert inv["id"] in ids("paid")

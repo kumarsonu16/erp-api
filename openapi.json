@@ -6702,7 +6702,8 @@
                 "enum": [
                   "unpaid",
                   "partly_paid",
-                  "paid"
+                  "paid",
+                  "overdue"
                 ],
                 "type": "string"
               },
@@ -22401,7 +22402,7 @@
     },
     "/api/crm/sales-invoices": {
       "get": {
-        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set. `payment_status` keeps issued invoices only. Without\npayments.view: `due` / `payment_status` are null and filtering by\n`payment_status` is 403.",
+        "description": "`q` matches invoice number, customer name and order number. Newest\nfirst; undated drafts sort on top and are left out once `date_from` or\n`date_to` is set. `payment_status` keeps issued invoices only; \"overdue\" = due > 0\npast the due date, the other three exclude overdue invoices. Without\npayments.view: `due` / `payment_status` are null and filtering by\n`payment_status` is 403.",
         "operationId": "get_invoices_api_crm_sales_invoices_get",
         "parameters": [
           {
@@ -22435,7 +22436,8 @@
                   "enum": [
                     "unpaid",
                     "partly_paid",
-                    "paid"
+                    "paid",
+                    "overdue"
                   ],
                   "type": "string"
                 },

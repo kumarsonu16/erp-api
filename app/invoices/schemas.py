@@ -5,7 +5,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.payments.schemas import DocPayment, InvoicePaymentStatus
+from app.payments.schemas import (
+    DocPayment,
+    InvoicePaymentStatus,
+    InvoiceRowPaymentStatus,
+)
 from app.sales.schemas import DocWarning, QuotationLineOut
 from app.settlements.schemas import SettlementOut
 
@@ -184,7 +188,7 @@ class InvoiceRow(BaseModel):
     grand_total: Decimal
     due: Decimal | None  # 0 unless issued; null without payments.view
     # null unless issued; null without payments.view
-    payment_status: InvoicePaymentStatus | None
+    payment_status: InvoiceRowPaymentStatus | None
 
 
 class InvoicePage(BaseModel):

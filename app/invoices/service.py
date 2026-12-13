@@ -963,11 +963,23 @@ def preview(db: Session, order_id: uuid.UUID, data: InvoiceIn) -> dict[str, Any]
 # --- list -------------------------------------------------------------------
 
 
+def _row_status(inv: SalesInvoice, paid: Decimal, settled: Decimal) -> str | None:
+    """The payment status, or "overdue" when due > 0 past the due date."""
+    status = palloc.payment_status(inv, paid, settled)
+    if (
+        status in ("unpaid", "partly_paid")
+        and inv.due_date is not None
+        and inv.due_date < today_ist()
+    ):
+        return "overdue"
+    return status
+
+
 def list_invoices(
     db: Session,
     *,
     status: str | None,
-    payment_status: palloc.PaymentStatus | None = None,
+    payment_status: str | None = None,
     customer_id: uuid.UUID | None,
     date_from: date | None,
     date_to: date | None,
@@ -1008,12 +1020,18 @@ def list_invoices(
         conds.append(SalesInvoice.status == status)
     if payment_status is not None:
         conds.append(SalesInvoice.status == "issued")
+        late = (
+            (SalesInvoice.grand_total - got > 0)
+            & SalesInvoice.due_date.is_not(None)
+            & (SalesInvoice.due_date < today_ist())
+        )
         conds.append(
             {
-                "unpaid": got <= 0,
-                "partly_paid": (got > 0) & (got < SalesInvoice.grand_total),
+                "unpaid": (got <= 0) & ~late,
+                "partly_paid": (got > 0) & (got < SalesInvoice.grand_total) & ~late,
                 # got > 0: a ₹0 invoice is unpaid, never both
                 "paid": (got > 0) & (got >= SalesInvoice.grand_total),
+                "overdue": late,
             }[payment_status]
         )
     if customer_id is not None:
@@ -1069,7 +1087,7 @@ def list_invoices(
             "due": palloc.invoice_due(db, r, Decimal(p), Decimal(st))
             if payments
             else None,
-            "payment_status": palloc.payment_status(r, Decimal(p), Decimal(st))
+            "payment_status": _row_status(r, Decimal(p), Decimal(st))
             if payments
             else None,
         }
