@@ -497,6 +497,151 @@ def _post_once(
         _bump(report.posted, source_type)
 
 
+def _add_round2(db: Session, report: BackfillReport, user: User, add) -> None:
+    """Events for vendor payments and their moves, opening balances and
+    settlements. Sort keys never precede what an entry builds on: a move sorts
+    no earlier than its payment, its bills and the opening balance; a
+    settlement no earlier than its document; a settlement's undo comes before
+    the cancel of its document on the same day."""
+    # a replaced opening has several entries under one id: only the current
+    # state is backfilled (one entry; none for a deleted one, whose row is gone)
+    openings = db.scalars(
+        select(PartyOpeningBalance).order_by(
+            PartyOpeningBalance.created_at, PartyOpeningBalance.id
+        )
+    ).all()
+    for o in openings:
+        add(
+            o.as_of,
+            0,
+            lambda o=o: _post_once(
+                db,
+                report,
+                "party_opening",
+                o.id,
+                lambda: post_party_opening(db, o, user),
+            ),
+        )
+    opening_as_of = {(o.party_type, o.party_id): o.as_of for o in openings}
+
+    vpays = db.scalars(
+        select(VendorPayment).order_by(VendorPayment.created_at, VendorPayment.id)
+    ).all()
+    vby = {p.id: p for p in vpays}
+    for p in vpays:
+        if p.kind == "opening":  # an advance holder moved no cash
+            continue
+        add(
+            p.payment_date,
+            0,
+            lambda p=p: _post_once(
+                db,
+                report,
+                "vendor_payment",
+                p.id,
+                lambda: post_vendor_payment(db, p, user),
+            ),
+        )
+        if p.status == "cancelled":
+            on = to_ist_date(p.cancelled_at) if p.cancelled_at else p.payment_date
+            add(
+                max(on, p.payment_date),
+                2,
+                lambda p=p, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "vendor_payment",
+                    p.id,
+                    actor=user,
+                    reason=p.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    def bill_date(bill_id: uuid.UUID | None) -> date | None:
+        bill = db.get(PurchaseInvoice, bill_id) if bill_id else None
+        return bill.invoice_date if bill else None
+
+    for mv in db.scalars(select(VendorPaymentMove).order_by(VendorPaymentMove.seq)):
+        pay = vby[mv.payment_id]
+        ends = [bill_date(mv.to_bill_id), bill_date(mv.from_bill_id)]
+        if mv.source == "auto_confirm" and any(ends):
+            on = max(d for d in ends if d)
+        elif mv.source == "manual" and mv.from_target is None:
+            on = pay.payment_date  # applied while recording the payment
+        else:
+            on = to_ist_date(mv.created_at)
+        floor = [pay.payment_date, *(d for d in ends if d)]
+        if "opening" in (mv.to_target, mv.from_target):
+            op = opening_as_of.get(("vendor", pay.vendor_id))
+            if op:
+                floor.append(op)
+        add(
+            max(on, *floor),
+            1,
+            lambda mv=mv, on=on, pay=pay: _post_once(
+                db,
+                report,
+                "vendor_payment_move",
+                mv.id,
+                lambda: post_vendor_move(
+                    db, mv, vendor_id=pay.vendor_id, entry_date=on, actor=user
+                ),
+            ),
+        )
+
+    for s in db.scalars(
+        select(DocumentSettlement).order_by(
+            DocumentSettlement.created_at, DocumentSettlement.id
+        )
+    ):
+        if s.doc_type == "purchase_invoice":
+            doc = db.get(PurchaseInvoice, s.doc_id)
+            party = ("vendor", doc.vendor_id) if doc else None
+        else:
+            doc = db.get(SalesInvoice, s.doc_id)
+            party = ("customer", doc.customer_id) if doc else None
+        if doc is None or party is None:
+            continue
+        made = to_ist_date(s.created_at)
+        base = max(made, doc.invoice_date) if doc.invoice_date else made
+        add(
+            base,
+            1,
+            lambda s=s, doc=doc, party=party, made=made: _post_once(
+                db,
+                report,
+                "settlement",
+                s.id,
+                lambda: post_settlement(
+                    db,
+                    s,
+                    party_type=party[0],
+                    party_id=party[1],
+                    number=doc.number or "?",
+                    actor=user,
+                    entry_date=made,
+                ),
+            ),
+        )
+        if s.status == "reversed":
+            on = to_ist_date(s.reversed_at) if s.reversed_at else made
+            # phase 1: before a same-day cancel of the document (phase 2)
+            add(
+                max(on, base),
+                1,
+                lambda s=s, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "settlement",
+                    s.id,
+                    actor=user,
+                    reason="Settlement undone",
+                    on=on,
+                ),
+            )
+
+
 def backfill(
     db: Session, actor: User | None, *, dry_run: bool = False
 ) -> BackfillReport:
@@ -632,6 +777,8 @@ def backfill(
         select(CustomerPayment).order_by(CustomerPayment.created_at, CustomerPayment.id)
     ).all()
     for p in payments:
+        if p.kind == "opening":  # a credit holder: its entry is the opening's
+            continue
         refund = p.kind == "refund"
         src = "customer_refund" if refund else "customer_payment"
         poster = post_refund if refund else post_receipt
@@ -691,6 +838,8 @@ def backfill(
             ),
         )
 
+    _add_round2(db, report, user, add)
+
     # a reversal sorts at max(cancel date, doc date) but is dated the cancel date
     events.sort(key=lambda e: (e[0], e[1]))  # stable: insertion order inside
     for _, _, fn in events:
@@ -721,10 +870,11 @@ def post_settlement(
     party_id: uuid.UUID,
     number: str,
     actor: User | None,
+    entry_date: date | None = None,
 ) -> JournalEntry:
-    """Settled for less, dated IST today. Vendor bill: Dr 2000 Accounts
-    Payable (vendor) / Cr 4200 Discount Received. Customer invoice: Dr 5300
-    Discount Allowed / Cr 1100 Receivable (customer)."""
+    """Settled for less, dated `entry_date` (default IST today). Vendor bill:
+    Dr 2000 Accounts Payable (vendor) / Cr 4200 Discount Received. Customer
+    invoice: Dr 5300 Discount Allowed / Cr 1100 Receivable (customer)."""
     party = {"party_type": party_type, "party_id": party_id}
     amt = s.amount
     if s.doc_type == "purchase_invoice":
@@ -733,7 +883,7 @@ def post_settlement(
         lines = [LineIn("5300", debit=amt), LineIn("1100", credit=amt, **party)]
     return post(
         db,
-        entry_date=today_ist(),
+        entry_date=entry_date or today_ist(),
         narration=f"Settled for less \u2014 {number}",
         lines=lines,
         actor=actor,

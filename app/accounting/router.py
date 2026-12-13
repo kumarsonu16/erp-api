@@ -14,10 +14,13 @@ from app.customers.models import Customer
 from app.db import get_db
 from app.invoices.models import SalesInvoice
 from app.opening_stock.models import OpeningStockEntry
+from app.openings.models import PartyOpeningBalance
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.payments.service import customer_name_sql
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require
+from app.settlements.models import DocumentSettlement
+from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
 router = APIRouter(prefix="/api/crm", tags=["accounting"])
@@ -108,6 +111,7 @@ _LABEL_MODELS = {
     "sales_invoice_cost": SalesInvoice,
     "customer_payment": CustomerPayment,
     "customer_refund": CustomerPayment,
+    "vendor_payment": VendorPayment,
 }
 
 
@@ -130,6 +134,16 @@ def _source_labels(
                 )
                 .where(PaymentAllocationMove.id.in_(sids))
             )
+        elif st == "vendor_payment_move":
+            rows = db.execute(
+                select(VendorPaymentMove.id, VendorPayment.number)
+                .join(VendorPayment, VendorPayment.id == VendorPaymentMove.payment_id)
+                .where(VendorPaymentMove.id.in_(sids))
+            )
+        elif st == "party_opening":
+            rows = _opening_labels(db, sids)
+        elif st == "settlement":
+            rows = _settlement_labels(db, sids)
         elif st in _LABEL_MODELS:
             m = _LABEL_MODELS[st]
             rows = db.execute(select(m.id, m.number).where(m.id.in_(sids)))
@@ -138,6 +152,43 @@ def _source_labels(
         for sid, number in rows:
             if number:
                 out[(st, sid)] = number
+    return out
+
+
+def _opening_labels(db: Session, sids: set[uuid.UUID]) -> list[tuple[uuid.UUID, str]]:
+    out = []
+    for ptype, model, name in (
+        ("vendor", Vendor, Vendor.name),
+        ("customer", Customer, customer_name_sql()),
+    ):
+        rows = db.execute(
+            select(PartyOpeningBalance.id, name)
+            .join(model, model.id == PartyOpeningBalance.party_id)
+            .where(
+                PartyOpeningBalance.id.in_(sids),
+                PartyOpeningBalance.party_type == ptype,
+            )
+        )
+        out += [(i, f"Opening balance {n}") for i, n in rows]
+    return out
+
+
+def _settlement_labels(
+    db: Session, sids: set[uuid.UUID]
+) -> list[tuple[uuid.UUID, str]]:
+    out = []
+    for dtype, model in (
+        ("purchase_invoice", PurchaseInvoice),
+        ("sales_invoice", SalesInvoice),
+    ):
+        rows = db.execute(
+            select(DocumentSettlement.id, model.number)
+            .join(model, model.id == DocumentSettlement.doc_id)
+            .where(
+                DocumentSettlement.id.in_(sids), DocumentSettlement.doc_type == dtype
+            )
+        )
+        out += [(i, f"Settlement {n}") for i, n in rows if n]
     return out
 
 
@@ -172,6 +223,12 @@ def _move_ids(*conds):
     return select(PaymentAllocationMove.id).where(*conds)
 
 
+def _settlement_ids(doc_type: str, doc_id: uuid.UUID):
+    return select(DocumentSettlement.id).where(
+        DocumentSettlement.doc_type == doc_type, DocumentSettlement.doc_id == doc_id
+    )
+
+
 @router.get("/journals", response_model=JournalPage)
 def list_journals(
     db: Annotated[Session, Depends(get_db)],
@@ -183,12 +240,17 @@ def list_journals(
     source_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
     payment_id: uuid.UUID | None = None,
+    vendor_payment_id: uuid.UUID | None = None,
+    bill_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> JournalPage:
     """Newest first. `invoice_id` / `payment_id` return that document's entries
-    (reversals included) and the entries of the allocation moves touching it."""
+    (reversals included) and the entries of the allocation moves touching it;
+    `invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a
+    vendor payment's entry and its move entries; `bill_id` a bill's entry,
+    the vendor moves touching it and its settlements."""
     J = JournalEntry
     conds = []
     if date_from:
@@ -218,6 +280,34 @@ def list_journals(
             or_(
                 (J.source_type.in_(_SALES_SOURCES)) & (J.source_id == invoice_id),
                 (J.source_type == "payment_move") & J.source_id.in_(moves),
+                (J.source_type == "settlement")
+                & J.source_id.in_(_settlement_ids("sales_invoice", invoice_id)),
+            )
+        )
+    if bill_id:
+        vmoves = select(VendorPaymentMove.id).where(
+            or_(
+                VendorPaymentMove.from_bill_id == bill_id,
+                VendorPaymentMove.to_bill_id == bill_id,
+            )
+        )
+        conds.append(
+            or_(
+                (J.source_type == "purchase_invoice") & (J.source_id == bill_id),
+                (J.source_type == "vendor_payment_move") & J.source_id.in_(vmoves),
+                (J.source_type == "settlement")
+                & J.source_id.in_(_settlement_ids("purchase_invoice", bill_id)),
+            )
+        )
+    if vendor_payment_id:
+        vmoves = select(VendorPaymentMove.id).where(
+            VendorPaymentMove.payment_id == vendor_payment_id
+        )
+        conds.append(
+            or_(
+                (J.source_type == "vendor_payment")
+                & (J.source_id == vendor_payment_id),
+                (J.source_type == "vendor_payment_move") & J.source_id.in_(vmoves),
             )
         )
     if payment_id:

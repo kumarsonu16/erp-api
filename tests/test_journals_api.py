@@ -155,3 +155,78 @@ def test_requires_journals_view(client, db, world):
     assert client.get(J, headers=hdr).status_code == 403
     assert client.get(f"{J}/{uuid.uuid4()}", headers=hdr).status_code == 403
     assert client.get(J).status_code == 401
+
+
+# --- vendor payments, openings, settlements -------------------------------------
+
+
+@pytest.fixture
+def vworld(pclient, padmin, db, fake):
+    from tests.test_backfill_round2 import bill_for
+    from tests.test_openings import put_v
+    from tests.test_settlements import settle_bill
+    from tests.test_vendor_payments_record import body, vendor_of
+    from tests.test_vendor_payments_record import pay as vpay
+
+    b1 = bill_for(pclient, padmin, db, fake, "3000", "J-1", name="Vend J")
+    vid = vendor_of(db, b1)
+    b2 = bill_for(pclient, padmin, db, fake, "2000", "J-2", vid, "Vend J")
+    op = put_v(pclient, padmin, vid, "we_owe", "800").json()
+    p1 = vpay(pclient, padmin, body(vid, "1500", [("bill", b1["id"], "1000")])).json()
+    r2 = vpay(pclient, padmin, body(vid, "300", [("bill", b2["id"], "300")]))
+    assert r2.status_code == 201, r2.text
+    p2 = r2.json()
+    st = settle_bill(pclient, padmin, b1["id"], "50").json()
+    return type("V", (), {"b1": b1, "b2": b2, "p1": p1, "p2": p2, "op": op, "st": st})
+
+
+def _vget(client, hdr, **params):
+    r = client.get(J, headers=hdr, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_journal_filters_vendor_payment_and_bill(pclient, padmin, vworld):
+    w = vworld
+    got = _vget(pclient, padmin, vendor_payment_id=w.p1["id"])
+    assert _kinds(got) == ["vendor_payment", "vendor_payment_move"]
+    got2 = _vget(pclient, padmin, vendor_payment_id=w.p2["id"])
+    assert _kinds(got2) == ["vendor_payment", "vendor_payment_move"]
+    bill = _vget(pclient, padmin, bill_id=w.b1["id"])
+    assert _kinds(bill) == ["purchase_invoice", "settlement", "vendor_payment_move"]
+    other = _vget(pclient, padmin, bill_id=w.b2["id"])
+    assert _kinds(other) == ["purchase_invoice", "vendor_payment_move"]
+    assert _vget(pclient, padmin, bill_id=str(uuid.uuid4()))["total"] == 0
+
+
+def test_invoice_filter_includes_settlements(client, db, ctx):
+    from tests.test_settlements import settle_inv
+
+    c = cust(db)
+    e = opened(client, db, ctx, c, qty="3")
+    inv = issue_ok(client, ctx, e, "2")
+    pay(client, ctx, c, "1950", [("invoice", inv["id"], "1950")])
+    assert settle_inv(client, ctx.hdr, inv["id"], "50").status_code == 201
+    kinds = _kinds(_get(client, ctx, invoice_id=inv["id"]))
+    assert kinds.count("settlement") == 1
+    labels = {
+        i["source_label"]
+        for i in _get(client, ctx, invoice_id=inv["id"])["items"]
+        if i["source_type"] == "settlement"
+    }
+    assert labels == {f"Settlement {inv['number']}"}
+
+
+def test_new_source_labels(pclient, padmin, vworld):
+    w = vworld
+    labels = {
+        (i["source_type"], i["source_label"])
+        for i in _vget(pclient, padmin, limit=200)["items"]
+    }
+    assert ("vendor_payment", w.p1["number"]) in labels
+    assert ("vendor_payment_move", w.p1["number"]) in labels
+    assert ("party_opening", "Opening balance Vend J") in labels
+    assert ("settlement", f"Settlement {w.b1['number']}") in labels
+    (st,) = _vget(pclient, padmin, source_type="settlement")["items"]
+    d = pclient.get(f"{J}/{st['id']}", headers=padmin).json()
+    assert d["source_label"] == f"Settlement {w.b1['number']}"

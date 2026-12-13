@@ -18652,7 +18652,7 @@
     },
     "/api/crm/journals": {
       "get": {
-        "description": "Newest first. `invoice_id` / `payment_id` return that document's entries\n(reversals included) and the entries of the allocation moves touching it.",
+        "description": "Newest first. `invoice_id` / `payment_id` return that document's entries\n(reversals included) and the entries of the allocation moves touching it;\n`invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a\nvendor payment's entry and its move entries; `bill_id` a bill's entry,\nthe vendor moves touching it and its settlements.",
         "operationId": "list_journals_api_crm_journals_get",
         "parameters": [
           {
@@ -18770,6 +18770,40 @@
                 }
               ],
               "title": "Payment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_payment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor Payment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bill_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bill Id"
             }
           },
           {
