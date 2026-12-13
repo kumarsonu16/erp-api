@@ -134,6 +134,8 @@ def test_detail_has_names(client, db, world):
     assert r.status_code == 200
     body = r.json()
     assert body["source_label"] == world.p1["number"]
+    assert body["total"] == f"{sum(Decimal(ln['debit']) for ln in body['lines']):.2f}"
+    assert Decimal(body["total"]) > 0
     adv = next(ln for ln in body["lines"] if ln["account_code"] == "2300")
     assert adv["party_type"] == "customer"
     assert adv["party_name"] == world.c.company_name

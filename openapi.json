@@ -6448,6 +6448,10 @@
               }
             ],
             "title": "Source Type"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
           }
         },
         "required": [
@@ -6461,6 +6465,7 @@
           "reversed_by_id",
           "posted_by_id",
           "posted_at",
+          "total",
           "lines"
         ],
         "title": "JournalEntryOut",

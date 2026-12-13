@@ -61,7 +61,12 @@ class JournalEntryOut(BaseModel):
     reversed_by_id: uuid.UUID | None
     posted_by_id: uuid.UUID
     posted_at: datetime
+    total: Decimal
     lines: list[JournalLineOut]
+
+    @field_serializer("total")
+    def _money(self, v: Decimal) -> str:
+        return f"{v:.2f}"
 
 
 @router.get("/accounts", response_model=list[AccountOut])
@@ -300,6 +305,7 @@ def get_journal(
         source_label=labels.get((e.source_type or "", e.source_id))
         if e.source_id
         else None,
+        total=sum((ln.debit for ln in e.lines), Decimal(0)),
         lines=[
             JournalLineOut(
                 account_code=ln.account.code,
