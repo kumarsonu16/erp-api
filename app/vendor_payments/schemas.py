@@ -60,6 +60,24 @@ class VendorPaymentIn(BaseModel):
         return v or None
 
 
+class ReallocateIn(BaseModel):
+    """Move `amount` of the payment's advance allocation onto a confirmed bill
+    (`id` = the bill) or the opening balance (no `id`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_allocation_id: uuid.UUID
+    amount: Money
+    target: AllocTarget
+    id: uuid.UUID | None = None
+
+
+class ApplyAdvanceOut(BaseModel):
+    applied: Decimal
+    advance_left: Decimal
+    due: Decimal
+
+
 class ProofOut(BaseModel):
     id: uuid.UUID
     original_name: str

@@ -5,14 +5,16 @@ flush; routers commit."""
 import uuid
 from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.accounting.posting import post_vendor_payment
+from app.accounting.posting import post_vendor_payment, reverse_source
 from app.audit.service import record
 from app.auth.models import User
+from app.common.time import now_utc
 from app.files.models import StoredFile
 from app.files.service import save_upload
 from app.files.storage import Storage
@@ -27,7 +29,7 @@ from app.vendor_payments.models import (
     VendorPaymentAllocation,
     VendorPaymentMove,
 )
-from app.vendor_payments.schemas import VendorPaymentIn
+from app.vendor_payments.schemas import ReallocateIn, VendorPaymentIn
 from app.vendors.models import Vendor
 
 NOT_PAYABLE_BILL = "Not a confirmed bill of this vendor"
@@ -161,7 +163,9 @@ def record_payment(
     db.add(p)
     db.flush()
     alloc.lock_payments(db, [p.id])  # new row: lock order rule, no wait
-    # every contended lock is held: the journal counter comes last
+    # every contended lock is held (bills, this payment); the allocation rows
+    # below are the new payment's own, nobody else can see them yet. Posting
+    # takes the journal counter, the last lock.
     post_vendor_payment(db, p, actor)
     day = data.payment_date  # money applied with the payment: its date
     for a in data.allocations:
@@ -198,6 +202,159 @@ def record_payment(
             "reference": p.reference,
             "amount": str(p.amount),
         },
+    )
+    return p
+
+
+# --- apply advance / re-allocate / cancel ---------------------------------------
+
+CHANGED = "The payment changed meanwhile; reload and try again"
+
+
+def _reason(reason: str | None) -> str:
+    r = (reason or "").strip()
+    if not r:
+        raise PaymentError("Give a reason", 422, ["body", "reason"])
+    return r
+
+
+def apply_advance(db: Session, actor: User | None, bill_id: uuid.UUID) -> Decimal:
+    """The vendor's advance pays the confirmed bill, oldest payment first, up
+    to its due (`apply_advance`). Returns the amount applied."""
+    bill = lock_bills(db, [bill_id]).get(bill_id)
+    if bill is None:
+        raise PaymentError("Bill not found", 404)
+    if bill.status != "confirmed":
+        raise PaymentError("Only a confirmed bill can take advance", 422)
+    due = alloc.bill_due(db, bill)
+    if due <= 0:
+        raise PaymentError("Bill is already paid", 422)
+    rows = alloc.lock_for(db, advance_of=bill.vendor_id).advance
+    advance = sum((r.amount for r in rows), ZERO)
+    if advance <= 0:
+        raise PaymentError("The vendor has no advance", 422)
+    applied = min(advance, due)
+    alloc.spill(
+        db, actor, rows, applied, "bill", bill_id=bill.id, source="apply_advance"
+    )
+    return applied
+
+
+def _active_payment(p: VendorPayment) -> None:
+    if p.kind != "payment":
+        raise PaymentError("An opening balance record can't be changed here", 409)
+    if p.status != "active":
+        raise PaymentError(f"Payment is {p.status}", 409)
+
+
+def reallocate(
+    db: Session, actor: User | None, payment_id: uuid.UUID, data: ReallocateIn
+) -> VendorPayment:
+    """Move part of the payment's advance onto a confirmed bill of the same
+    vendor (up to its due) or the opening balance (up to what is due). Money
+    on a bill or the opening balance only leaves by cancelling the payment."""
+    p = get_payment(db, payment_id)  # unlocked: bills come first
+    _active_payment(p)
+    a = db.get(VendorPaymentAllocation, data.from_allocation_id)
+    here: list[str | int] = ["body", "from_allocation_id"]
+    if a is None or a.payment_id != p.id:
+        raise PaymentError("Not an allocation of this payment", 422, here)
+    if a.target != "advance":
+        raise PaymentError(
+            "Money on a bill can't be moved; cancel the payment instead", 422, here
+        )
+    if (data.target == "bill") != (data.id is not None):
+        msg = "Give the bill's id" if data.target == "bill" else "No id needed"
+        raise PaymentError(msg, 422, ["body", "id"])
+    if data.target == "advance":
+        raise PaymentError("It's already advance", 422, ["body", "target"])
+    bills = lock_bills(db, [data.id] if data.id else [])
+    alloc.lock_payments(db, [p.id])  # refreshes p
+    _active_payment(p)
+    a = db.scalar(
+        select(VendorPaymentAllocation)
+        .where(VendorPaymentAllocation.id == data.from_allocation_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if a is None or a.target != "advance":
+        raise PaymentError(CHANGED, 409)
+    if data.amount > a.amount:
+        raise PaymentError(
+            f"More than the ₹{a.amount} on that allocation", 422, ["body", "amount"]
+        )
+    if data.target == "bill":
+        bill = bills.get(data.id)  # type: ignore[arg-type]
+        if bill is None or bill.vendor_id != p.vendor_id or bill.status != "confirmed":
+            raise PaymentError(NOT_PAYABLE_BILL, 422, ["body", "id"])
+        due = alloc.bill_due(db, bill)
+        if data.amount > due:
+            raise PaymentError(
+                f"More than the bill's due of ₹{due}", 422, ["body", "amount"]
+            )
+    else:
+        due = alloc.vendor_opening_due(db, p.vendor_id)
+        if data.amount > due:
+            raise PaymentError(
+                f"More than the opening balance due of ₹{due}", 422, ["body", "amount"]
+            )
+    alloc.move(
+        db,
+        actor,
+        a,
+        data.amount,
+        data.target,
+        bill_id=data.id,
+        source="reallocate",
+    )
+    return p
+
+
+def cancel_payment(
+    db: Session, actor: User | None, payment_id: uuid.UUID, reason: str | None
+) -> VendorPayment:
+    """All its money leaves its bills / opening balance / advance (history
+    kept; money on a bill reverses Dr 1400 / Cr 2000, then the payment entry
+    is reversed); the number stays used."""
+    reason = _reason(reason)
+    p = get_payment(db, payment_id)  # unlocked: bills come first
+    _active_payment(p)
+    bids = set(
+        db.scalars(
+            select(VendorPaymentAllocation.purchase_invoice_id).where(
+                VendorPaymentAllocation.payment_id == p.id,
+                VendorPaymentAllocation.purchase_invoice_id.is_not(None),
+            )
+        )
+    )
+    lock_bills(db, bids)
+    alloc.lock_payments(db, [p.id])  # refreshes p
+    _active_payment(p)
+    rows = list(
+        db.scalars(
+            select(VendorPaymentAllocation)
+            .where(VendorPaymentAllocation.payment_id == p.id)
+            .order_by(VendorPaymentAllocation.created_at, VendorPaymentAllocation.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    if any(r.purchase_invoice_id and r.purchase_invoice_id not in bids for r in rows):
+        raise PaymentError(CHANGED, 409)
+    alloc.spill(db, actor, rows, None, None, source="payment_cancel")
+    reverse_source(db, "vendor_payment", p.id, actor=actor, reason=reason)
+    p.status = "cancelled"
+    p.cancel_reason = reason
+    p.cancelled_at = now_utc()
+    p.cancelled_by = actor.id if actor else None
+    db.flush()
+    _audit(
+        db,
+        actor,
+        p,
+        "cancel",
+        {"status": "active"},
+        {"status": "cancelled", "reason": reason},
     )
     return p
 

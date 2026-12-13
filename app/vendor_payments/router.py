@@ -22,12 +22,18 @@ from app.files.errors import STORAGE_ERROR_RESPONSES, storage_http_error
 from app.files.models import StoredFile
 from app.files.service import FileError
 from app.files.storage import Storage, StorageError, get_storage
-from app.payments.schemas import PaymentMode, PaymentStatusName
+from app.payments.schemas import CancelIn, PaymentMode, PaymentStatusName
+from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require
 from app.sales.http import KNOWN_ERRORS, http_error
+from app.sales.pdf import PdfEngineUnavailable
+from app.vendor_payments import allocations as alloc
+from app.vendor_payments import pdf as pdf_svc
 from app.vendor_payments import service as svc
 from app.vendor_payments.models import VendorPayment
 from app.vendor_payments.schemas import (
+    ApplyAdvanceOut,
+    ReallocateIn,
     VendorPaymentIn,
     VendorPaymentKind,
     VendorPaymentOut,
@@ -42,6 +48,8 @@ _ERRORS = {
     409: {"description": "Payment status doesn't allow this"},
     422: {"description": "Invalid date, amounts or allocation targets"},
 }
+
+crm_router = APIRouter(prefix="/api/crm", tags=["vendor-payments"])
 
 Db = Annotated[Session, Depends(get_db)]
 
@@ -211,3 +219,107 @@ def delete_proof(
         db.rollback()
         raise http_error(e) from e
     return _out(db, p)
+
+
+def _run(db: Session, fn, *args):
+    """Run a service call and commit; known errors -> rollback + HTTP."""
+    try:
+        out = fn(db, *args)
+        db.commit()
+    except KNOWN_ERRORS as e:
+        db.rollback()
+        raise http_error(e) from e
+    except Exception:
+        db.rollback()
+        raise
+    return out
+
+
+@router.post(
+    "/{payment_id}/reallocate", response_model=VendorPaymentOut, responses=_ERRORS
+)
+def post_reallocate(
+    payment_id: uuid.UUID,
+    body: ReallocateIn,
+    user: Annotated[User, Depends(require("vendor_payments.create"))],
+    db: Db,
+) -> VendorPaymentOut:
+    """Move part of the payment's advance onto a confirmed bill of the same
+    vendor (within its due) or the opening balance. Money on a bill or the
+    opening balance can't be moved (422); cancel the payment instead."""
+    return _out(db, _run(db, svc.reallocate, user, payment_id, body))
+
+
+@router.post("/{payment_id}/cancel", response_model=VendorPaymentOut, responses=_ERRORS)
+def post_cancel(
+    payment_id: uuid.UUID,
+    body: CancelIn,
+    user: Annotated[User, Depends(require("vendor_payments.delete"))],
+    db: Db,
+) -> VendorPaymentOut:
+    """Cancel a payment (reason required): all its money leaves its bills,
+    opening balance and advance; bills become unpaid / partly paid again;
+    history is kept and the number stays used."""
+    return _out(db, _run(db, svc.cancel_payment, user, payment_id, body.reason))
+
+
+_PDF = {
+    200: {"content": {"application/pdf": {}}},
+    401: {"description": "Not signed in"},
+    403: {"description": "Missing permission"},
+    404: {"description": "Payment not found"},
+    503: {"description": "PDF engine is not available on this server"},
+}
+
+
+@router.get("/{payment_id}/pdf", responses=_PDF, response_class=Response)
+def get_voucher_pdf(
+    payment_id: uuid.UUID,
+    _: Annotated[User, Depends(require("vendor_payments.view"))],
+    __: Annotated[User, Depends(require("vendor_payments.download"))],
+    db: Db,
+) -> Response:
+    """Needs vendor_payments.view and vendor_payments.download. Payment
+    Voucher PDF; a cancelled payment carries a CANCELLED banner and where
+    its money sat before."""
+    try:
+        p = svc.get_payment(db, payment_id)
+    except KNOWN_ERRORS as e:
+        raise http_error(e) from e
+    try:
+        body = pdf_svc.render_voucher_pdf(db, p)
+    except PdfEngineUnavailable as e:
+        raise HTTPException(503, "PDF engine is not available on this server") from e
+    return Response(
+        body,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{pdf_svc.filename(p)}"'
+        },
+    )
+
+
+@crm_router.post(
+    "/purchase-invoices/{bill_id}/apply-advance",
+    response_model=ApplyAdvanceOut,
+    responses={**_ERRORS, 404: {"description": "Bill not found"}},
+)
+def post_apply_advance(
+    bill_id: uuid.UUID,
+    user: Annotated[User, Depends(require("vendor_payments.create"))],
+    db: Db,
+) -> ApplyAdvanceOut:
+    """The vendor's advance pays the confirmed bill, oldest payment first, up
+    to its due. 422 when the bill is paid or the vendor has no advance."""
+
+    def go(db: Session) -> dict:
+        applied = svc.apply_advance(db, user, bill_id)
+        bill = db.get(PurchaseInvoice, bill_id)
+        assert bill is not None
+        return {
+            "applied": applied,
+            "advance_left": alloc.vendor_advance(db, bill.vendor_id),
+            "due": alloc.bill_due(db, bill),
+        }
+
+    return ApplyAdvanceOut.model_validate(_run(db, go))

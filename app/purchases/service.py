@@ -57,6 +57,7 @@ from app.purchases.validation import Issue, line_taxable, validate
 from app.serials.service import delete_units_for_invoice, line_serial_counts
 from app.settlements.models import DocumentSettlement
 from app.vendor_payments import allocations as vp_alloc
+from app.vendor_payments.hooks import on_bill_cancelled, on_bill_confirmed
 from app.vendor_payments.models import VendorPaymentAllocation
 from app.vendors.gstin import normalise_gstin
 from app.vendors.models import Vendor
@@ -1055,6 +1056,8 @@ def _apply_confirm(
     )
     db.flush()
     post_purchase_invoice(db, draft, actor)
+    # after the payable exists: the vendor's advance pays the bill
+    on_bill_confirmed(db, actor, draft)
 
 
 def confirm_draft(
@@ -1379,6 +1382,9 @@ def set_due_date(
     if inv.status != "confirmed":
         db.rollback()
         raise DraftError("Only a confirmed bill's due date can be changed", 422)
+    if due_date is not None and inv.invoice_date and due_date < inv.invoice_date:
+        db.rollback()
+        raise DraftError("Due date can't be before the bill date", 422)
     before = inv.due_date
     inv.due_date = due_date
     record(
@@ -1528,6 +1534,7 @@ def _apply_cancel(
         },
     )
     db.flush()
+    on_bill_cancelled(db, actor, inv)  # paid money back to advance first
     reverse_source(
         db, "purchase_invoice", inv.id, actor=actor, reason=reason or "Cancelled"
     )

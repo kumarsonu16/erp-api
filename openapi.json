@@ -120,6 +120,29 @@
         "title": "Address",
         "type": "object"
       },
+      "ApplyAdvanceOut": {
+        "properties": {
+          "advance_left": {
+            "title": "Advance Left",
+            "type": "string"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied",
+          "advance_left",
+          "due"
+        ],
+        "title": "ApplyAdvanceOut",
+        "type": "object"
+      },
       "ApplyCreditIn": {
         "additionalProperties": false,
         "description": "`amount` defaults to the most that can go: min(customer credit, the\ninvoice's due / the order's room for advance).",
@@ -9320,57 +9343,6 @@
         "title": "QuotationRow",
         "type": "object"
       },
-      "ReallocateIn": {
-        "additionalProperties": false,
-        "description": "Move `amount` of one of the payment's credit / order allocations to\nan open order (advance), an issued invoice or credit. `id`: the order /\ninvoice; none for credit.",
-        "properties": {
-          "amount": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Amount"
-          },
-          "from_allocation_id": {
-            "format": "uuid",
-            "title": "From Allocation Id",
-            "type": "string"
-          },
-          "id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
-          },
-          "target": {
-            "enum": [
-              "order",
-              "invoice",
-              "credit"
-            ],
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "from_allocation_id",
-          "amount",
-          "target"
-        ],
-        "title": "ReallocateIn",
-        "type": "object"
-      },
       "ReceiptIn": {
         "additionalProperties": false,
         "description": "POST body. Whatever `allocations` leave of `amount` becomes customer\ncredit. `payment_date`: not in the future, this or the previous financial\nyear. `cheque_date` / `bank_name` are kept for cheques only.",
@@ -13480,6 +13452,57 @@
         "title": "MoveOut",
         "type": "object"
       },
+      "app__payments__schemas__ReallocateIn": {
+        "additionalProperties": false,
+        "description": "Move `amount` of one of the payment's credit / order allocations to\nan open order (advance), an issued invoice or credit. `id`: the order /\ninvoice; none for credit.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "from_allocation_id": {
+            "format": "uuid",
+            "title": "From Allocation Id",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "target": {
+            "enum": [
+              "order",
+              "invoice",
+              "credit"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_allocation_id",
+          "amount",
+          "target"
+        ],
+        "title": "ReallocateIn",
+        "type": "object"
+      },
       "app__vendor_payments__schemas__AllocIn": {
         "additionalProperties": false,
         "description": "Part of a payment applied to one of the vendor's confirmed bills, or\nto the vendor's opening balance (`id` is then ignored / omitted).",
@@ -13779,6 +13802,57 @@
           "created_by_name"
         ],
         "title": "MoveOut",
+        "type": "object"
+      },
+      "app__vendor_payments__schemas__ReallocateIn": {
+        "additionalProperties": false,
+        "description": "Move `amount` of the payment's advance allocation onto a confirmed bill\n(`id` = the bill) or the opening balance (no `id`).",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "from_allocation_id": {
+            "format": "uuid",
+            "title": "From Allocation Id",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "target": {
+            "enum": [
+              "bill",
+              "opening",
+              "advance"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_allocation_id",
+          "amount",
+          "target"
+        ],
+        "title": "ReallocateIn",
         "type": "object"
       }
     }
@@ -15752,7 +15826,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReallocateIn"
+                "$ref": "#/components/schemas/app__payments__schemas__ReallocateIn"
               }
             }
           },
@@ -18687,6 +18761,68 @@
         "summary": "Create Manual Invoice",
         "tags": [
           "purchases"
+        ]
+      }
+    },
+    "/api/crm/purchase-invoices/{bill_id}/apply-advance": {
+      "post": {
+        "description": "The vendor's advance pays the confirmed bill, oldest payment first, up\nto its due. 422 when the bill is paid or the vendor has no advance.",
+        "operationId": "post_apply_advance_api_crm_purchase_invoices__bill_id__apply_advance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyAdvanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Bill not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Apply Advance",
+        "tags": [
+          "vendor-payments"
         ]
       }
     },
@@ -23407,6 +23543,146 @@
         ]
       }
     },
+    "/api/crm/vendor-payments/{payment_id}/cancel": {
+      "post": {
+        "description": "Cancel a payment (reason required): all its money leaves its bills,\nopening balance and advance; bills become unpaid / partly paid again;\nhistory is kept and the number stays used.",
+        "operationId": "post_cancel_api_crm_vendor_payments__payment_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__payments__schemas__CancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Cancel",
+        "tags": [
+          "vendor-payments"
+        ]
+      }
+    },
+    "/api/crm/vendor-payments/{payment_id}/pdf": {
+      "get": {
+        "description": "Needs vendor_payments.view and vendor_payments.download. Payment\nVoucher PDF; a cancelled payment carries a CANCELLED banner and where\nits money sat before.",
+        "operationId": "get_voucher_pdf_api_crm_vendor_payments__payment_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Voucher Pdf",
+        "tags": [
+          "vendor-payments"
+        ]
+      }
+    },
     "/api/crm/vendor-payments/{payment_id}/proof": {
       "delete": {
         "description": "Remove the proof (the stored file is kept). Active payments only.",
@@ -23593,6 +23869,78 @@
           }
         },
         "summary": "Put Proof",
+        "tags": [
+          "vendor-payments"
+        ]
+      }
+    },
+    "/api/crm/vendor-payments/{payment_id}/reallocate": {
+      "post": {
+        "description": "Move part of the payment's advance onto a confirmed bill of the same\nvendor (within its due) or the opening balance. Money on a bill or the\nopening balance can't be moved (422); cancel the payment instead.",
+        "operationId": "post_reallocate_api_crm_vendor_payments__payment_id__reallocate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__vendor_payments__schemas__ReallocateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Payment not found"
+          },
+          "409": {
+            "description": "Payment status doesn't allow this"
+          },
+          "422": {
+            "description": "Invalid date, amounts or allocation targets"
+          }
+        },
+        "summary": "Post Reallocate",
         "tags": [
           "vendor-payments"
         ]
