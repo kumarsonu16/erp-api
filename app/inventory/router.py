@@ -42,6 +42,8 @@ from app.serials.service import (
 from app.stock_adjustments.models import StockAdjustment
 from app.vendors.models import Vendor
 
+MOVEMENTS_RANGE_CAP = 500  # rows shown when the history is date-filtered
+
 router = APIRouter(prefix="/api/crm/stock", tags=["inventory"])
 
 
@@ -252,13 +254,13 @@ def _detail(
             mv_q = mv_q.where(day >= date_from)
         if date_to is not None:
             mv_q = mv_q.where(day <= date_to)
-    cap = 500 if (date_from or date_to) else 20
+    cap = MOVEMENTS_RANGE_CAP if (date_from or date_to) else 20
     rows = db.execute(
         mv_q.order_by(StockMovement.created_at.desc(), StockMovement.id.desc()).limit(
             cap + 1
         )
     ).all()
-    truncated = len(rows) > cap and cap == 500
+    truncated = len(rows) > cap and cap == MOVEMENTS_RANGE_CAP
     rows = rows[:cap]
     return ProductDetail(
         id=p.id,

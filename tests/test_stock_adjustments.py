@@ -700,7 +700,10 @@ def test_permissions(client, ctx, db):
 def test_concurrent_confirms(engine, monkeypatch):
     monkeypatch.setattr(svc, "post_stock_adjustment", lambda *a, **k: None)
     tag = uuid.uuid4().hex[:8]
-    when = date(2020, 4, 1)  # its own fiscal series, removed afterwards
+    t = today_ist()
+    fy0 = (t.year if t.month >= 4 else t.year - 1) - 1
+    when = date(fy0, 4, 1)  # previous FY: its own series, removed afterwards
+    fy_label = f"{fy0}-{(fy0 + 1) % 100:02d}"
     with Session(engine) as s:
         p = Product(name=f"Race {tag}", unit="nos", gst_rate=D(18))
         s.add(p)
@@ -770,7 +773,75 @@ def test_concurrent_confirms(engine, monkeypatch):
             s.execute(
                 delete(DocumentSequence).where(
                     DocumentSequence.doc_type == "stock_adjustment",
-                    DocumentSequence.fiscal_year == "2019-20",
+                    DocumentSequence.fiscal_year == fy_label,
                 )
             )
             s.commit()
+
+
+def test_adjustment_date_rule(client, ctx, db):
+    from datetime import timedelta
+
+    p = _product(db, "Dated")
+    _receipt(db, p, 5, 100)
+    today = today_ist()
+    fy = today.year if today.month >= 4 else today.year - 1
+    too_old = date(fy - 1, 3, 31)
+    ok_old = date(fy - 1, 4, 1)
+    tomorrow = today + timedelta(days=1)
+
+    def post(d):
+        return client.post(
+            SA,
+            headers=ctx.hdr,
+            json={"reason": "count_correction", "adj_date": str(d), "lines": [_ln(p)]},
+        )
+
+    r = post(tomorrow)
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"][0]["loc"][-1] == "adj_date"
+    assert "future" in r.json()["detail"][0]["msg"]
+    r = post(too_old)
+    assert r.status_code == 422
+    assert "previous financial year" in r.json()["detail"][0]["msg"]
+    assert post(ok_old).status_code == 201
+
+    # update path is checked too
+    d = _draft(client, ctx, [_ln(p)])
+    r = client.put(
+        f"{SA}/{d['id']}",
+        headers=ctx.hdr,
+        json={
+            "reason": "count_correction",
+            "adj_date": str(tomorrow),
+            "lines": [_ln(p)],
+        },
+    )
+    assert r.status_code == 422
+
+    # a draft whose date has gone out of range is refused at confirm
+    d2 = _draft(client, ctx, [_ln(p)])
+    db.execute(
+        text("update stock_adjustments set adj_date = :d where id = :i"),
+        {"d": tomorrow, "i": d2["id"]},
+    )
+    db.commit()
+    r = _confirm(client, ctx, d2["id"])
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["loc"][-1] == "adj_date"
+
+
+def test_serial_out_flags_written_off_by_adjustment(client, ctx, db):
+    p, units = _serial_stock(client, ctx, db, ["F1", "F2"])
+    d = _draft(client, ctx, [_ln(p, "out", "1")], reason="damaged")
+    lid = d["lines"][0]["id"]
+    assert _confirm(client, ctx, d["id"], {lid: [str(units[0].id)]}).status_code == 200
+    got = {
+        s["serial"]: s["written_off_by_adjustment"]
+        for s in client.get(
+            "/api/crm/serials", headers=ctx.hdr, params={"product_id": str(p.id)}
+        ).json()["items"]
+    }
+    assert got == {"F1": True, "F2": False}
+    one = client.get(f"/api/crm/serials/{units[0].id}", headers=ctx.hdr).json()
+    assert one["written_off_by_adjustment"] is True

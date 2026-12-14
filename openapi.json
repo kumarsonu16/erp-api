@@ -12304,6 +12304,11 @@
           "warranty_active": {
             "title": "Warranty Active",
             "type": "boolean"
+          },
+          "written_off_by_adjustment": {
+            "default": false,
+            "title": "Written Off By Adjustment",
+            "type": "boolean"
           }
         },
         "required": [

@@ -11,6 +11,7 @@ from app.auth.models import User
 from app.common.time import today_ist
 from app.inventory.models import Product, StockBalance, StockMovement, Warehouse
 from app.inventory.service import fmt_qty, main_warehouse, receive_stock, remove_stock
+from app.invoices.service import _fy_bounds
 from app.numbering.service import next_number
 from app.purchases.service import CancelBlocked
 from app.serials.models import SerialUnit
@@ -81,7 +82,22 @@ def _check_lines(db: Session, lines: list[tuple[uuid.UUID, Decimal]], prefix) ->
             )
 
 
+FY_BOUND = "Adjustment date must be in this or the previous financial year"
+
+
+def _check_date(d: date, loc: list[str | int]) -> None:
+    """Not in the future, and not before the start of the previous fiscal year."""
+    today = today_ist()
+    if d > today:
+        raise AdjustmentError("Adjustment date can't be in the future", 422, loc)
+    this_start, _ = _fy_bounds(today)
+    if d < date(this_start.year - 1, 4, 1):
+        raise AdjustmentError(FY_BOUND, 422, loc)
+
+
 def _check_body(db: Session, data: AdjustmentIn) -> None:
+    if data.adj_date is not None:
+        _check_date(data.adj_date, ["body", "adj_date"])
     for i, ln in enumerate(data.lines):
         loc = ["body", "lines", i, "unit_cost"]
         if ln.direction == "in" and ln.unit_cost is None:
@@ -400,6 +416,7 @@ def confirm_adjustment(
         lines = _lines(db, adj.id)
         if not lines:
             raise AdjustmentError("Add at least one line before confirming", 422)
+        _check_date(adj.adj_date, ["adj_date"])
         _check_lines(db, [(ln.product_id, ln.qty) for ln in lines], ["lines"])
         products = {
             p.id: p

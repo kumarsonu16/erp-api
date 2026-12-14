@@ -151,6 +151,7 @@ class SerialOut(BaseModel):
     customer_id: uuid.UUID | None
     sold_at: datetime | None
     notes: str | None
+    written_off_by_adjustment: bool = False
     created_at: datetime
 
 

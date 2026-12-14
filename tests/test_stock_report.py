@@ -240,3 +240,29 @@ def test_movements_truncated_flag(client, ctx, db):
     assert client.get(url, headers=ctx.hdr).json()["movements_truncated"] is False
     body = client.get(url, headers=ctx.hdr, params={"from": "2020-01-01"}).json()
     assert body["movements_truncated"] is False
+
+
+def test_every_movement_type_maps_to_a_kind(client, ctx, db):
+    from app.inventory.models import MOVEMENT_TYPES
+
+    for t in MOVEMENT_TYPES:
+        p = _product(db, f"Kind {t}")
+        _in(db, p, "3", "1", movement_type=t)
+        row = _row(client, ctx, p.id)
+        assert D(row["in_qty"]) == 3, t
+        assert sum(D(v) for v in row["in_by_kind"].values()) == 3, t
+
+
+def test_movements_truncated_when_range_exceeds_cap(client, ctx, db, monkeypatch):
+    from app.inventory import router
+
+    monkeypatch.setattr(router, "MOVEMENTS_RANGE_CAP", 2)
+    p = _product(db, "Many")
+    for _ in range(3):
+        _in(db, p, "1", "1")
+    url = f"/api/crm/products/{p.id}"
+    body = client.get(url, headers=ctx.hdr, params={"from": "2020-01-01"}).json()
+    assert body["movements_truncated"] is True
+    assert len(body["movements"]) == 2
+    # unfiltered view is a plain "latest 20", never flagged
+    assert client.get(url, headers=ctx.hdr).json()["movements_truncated"] is False

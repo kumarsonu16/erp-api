@@ -419,6 +419,7 @@ def _to_out(row, today: date) -> SerialOut:
         customer_id=u.customer_id,
         sold_at=u.sold_at,
         notes=u.notes,
+        written_off_by_adjustment=u.removed_by_adjustment_line_id is not None,
         created_at=u.created_at,
     )
 
