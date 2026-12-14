@@ -331,3 +331,19 @@ def test_migration_0029_up_down_up():
         command.downgrade(cfg, "0028")
         assert one("SELECT to_regclass('gst_payments')")[0][0] is None
         command.upgrade(cfg, "0029")
+
+
+def test_list_by_for_month(client, acct):
+    a = client.post(URL, headers=acct, json=body(for_month="2026-10")).json()
+    b = client.post(URL, headers=acct, json=body(for_month="2026-11")).json()
+    c = client.post(URL, headers=acct, json=body(for_month="2026-12")).json()
+
+    def ids(**p):
+        return {x["id"] for x in client.get(URL, headers=acct, params=p).json()}
+
+    assert ids(for_month_from="2026-11") == {b["id"], c["id"]}
+    assert ids(for_month_to="2026-11") == {a["id"], b["id"]}
+    assert ids(for_month_from="2026-11", for_month_to="2026-11") == {b["id"]}
+    assert ids(for_month_from="2026-11", **{"from": "2026-12-11"}) == set()
+    r = client.get(URL, headers=acct, params={"for_month_from": "2026-13"})
+    assert r.status_code == 422

@@ -43,9 +43,23 @@ def get_payments(
     date_from: Annotated[date | None, Query(alias="from")] = None,
     date_to: Annotated[date | None, Query(alias="to")] = None,
     status: GstPaymentStatus | None = None,
+    for_month_from: Annotated[
+        str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    ] = None,
+    for_month_to: Annotated[
+        str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    ] = None,
 ) -> list[GstPaymentOut]:
-    """Newest first. `from` / `to` bound the date paid (inclusive)."""
-    rows = svc.list_payments(db, date_from=date_from, date_to=date_to, status=status)
+    """Newest first. `from` / `to` bound the date paid (inclusive);
+    `for_month_from` / `for_month_to` (YYYY-MM) bound the month settled."""
+    rows = svc.list_payments(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        status=status,
+        for_month_from=for_month_from,
+        for_month_to=for_month_to,
+    )
     return [GstPaymentOut.model_validate(r) for r in rows]
 
 

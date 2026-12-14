@@ -15,7 +15,6 @@ from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.db import get_db
 from app.debit_notes.models import DebitNote
-from app.gst.models import GstPayment  # noqa: F401
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.payments.service import customer_name_sql
 from app.rbac.deps import require

@@ -99,14 +99,16 @@ def _counted(today: date):
 
 
 def walk(db: Session, first: date, last: date, today: date) -> list[dict[str, Any]]:
-    """Month rows from `first` to `last` (month starts). Credit brought in is
-    whatever input credit all earlier months left over. Entries dated after
-    `today` are ignored (GST payments excepted: they count by for_month)."""
-    keys = month_keys(first, last)
-    if not keys:
+    """Month rows from `first` to `last` (month starts). The walk starts at the
+    earliest month with any GST line and goes month by month, so credit brought
+    in is exactly what the month before left (a month that owes does not borrow
+    from later ones). Entries dated after `today` are ignored (GST payments
+    excepted: they count by for_month)."""
+    if not month_keys(first, last):
         return []
     month = _month_expr()
     net = JournalLine.credit - JournalLine.debit
+    last_key = month_key(last)
     rows = db.execute(
         _joined(
             select(
@@ -118,18 +120,14 @@ def walk(db: Session, first: date, last: date, today: date) -> list[dict[str, An
         )
         .where(
             Account.code.in_(list(OUTPUT) + list(INPUT)),
-            month <= keys[-1],
+            month <= last_key,
             _counted(today),
         )
         .group_by(text("1, 2, 3"))
     ).all()
     heads: dict[str, dict[str, list[Decimal]]] = {}
-    before = ZERO
     for m, code, is_pay, v in rows:
         v = _q(v)
-        before += v
-        if m < keys[0]:
-            continue
         # [collected, paid on purchases, paid to government] per head
         cell = heads.setdefault(m, {}).setdefault(
             OUTPUT.get(code) or INPUT[code], [ZERO, ZERO, ZERO]
@@ -140,11 +138,11 @@ def walk(db: Session, first: date, last: date, today: date) -> list[dict[str, An
             cell[0] += v
         else:
             cell[1] -= v
-    # before = everything up to the last month; take away the walked months
-    for m in keys:
-        for c, p, g in heads.get(m, {}).values():
-            before -= c - p - g
-    credit_in = max(ZERO, -before)
+    start = min(
+        [first, date(int(min(heads)[:4]), int(min(heads)[5:]), 1)] if heads else [first]
+    )
+    keys = month_keys(start, last)
+    credit_in = ZERO
     out = []
     for key in keys:
         hs = {h: tuple(heads.get(key, {}).get(h, [ZERO, ZERO, ZERO])) for h in HEADS}
@@ -154,6 +152,8 @@ def walk(db: Session, first: date, last: date, today: date) -> list[dict[str, An
         start_in = credit_in
         available = collected - paid - credit_in - govt
         credit_in = max(ZERO, -available)
+        if key < month_key(first):
+            continue
         out.append(
             {
                 "month": key,
@@ -334,12 +334,7 @@ def build_report(db: Session, period: str, month: date, today: date) -> dict[str
     last = min(last, today.replace(day=1))
     months: list[dict[str, Any]] = []
     if first <= last:
-        # walk the whole FY so the carry into `first` is the same one the
-        # Business summary shows, then keep the period's months
-        fy = fy_start(first)
-        months = [
-            m for m in walk(db, fy, last, today) if m["month"] >= month_key(first)
-        ]
+        months = walk(db, first, last, today)
     heads = []
     for h in HEADS:
         c = sum((m["heads"][h][0] for m in months), ZERO)

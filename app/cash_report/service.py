@@ -123,7 +123,7 @@ def build_report(
         .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
         .join(Account, Account.id == JournalLine.account_id)
         .where(Account.code.in_(codes), *in_period)
-        .order_by(JournalEntry.entry_date, JournalEntry.number, JournalLine.id)
+        .order_by(JournalEntry.entry_date, JournalEntry.number, JournalLine.line_no)
         .limit(ROW_CAP + 1)
     ).all()
     truncated = len(found) > ROW_CAP

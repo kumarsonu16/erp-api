@@ -23,7 +23,7 @@ _ERR = {
 def _build(db: Session, date_from: date | None, date_to: date | None, account: str):
     today = today_ist()
     start = date_from or today.replace(day=1)
-    end = date_to or today
+    end = min(date_to or today, today)
     if start > end:
         raise HTTPException(422, "`from` must not be after `to`")
     return svc.build_report(db, start, end, account)
@@ -38,7 +38,7 @@ def get_cash_report(
     account: Account = "both",
 ) -> dict:
     """Needs reports.view. Money in and out of Cash in Hand and Bank between
-    `from` and `to` (default: this month so far), oldest first with a running
+    `from` and `to` (default: this month so far; `to` is capped at today), oldest first with a running
     balance that starts at `opening`. `by_kind` totals the period by source.
     Over 5000 rows the list is cut and `truncated` is true; totals stay full."""
     return _build(db, date_from, date_to, account)

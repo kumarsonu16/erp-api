@@ -208,3 +208,65 @@ def test_permission(pclient, padmin, db):
     assert pclient.get(URL).status_code == 401
     _make(db, "acc@x.com", ["Accountant"])
     assert pclient.get(URL, headers=_hdr(pclient, "acc@x.com")).status_code == 200
+
+
+def test_to_clamped_to_today(pclient, padmin, db, root):
+    cash_in(db, date(2026, 12, 2), 10)
+    cash_in(db, date(2026, 12, 20), 99)  # future-dated
+    got = get(pclient, padmin, **{"from": "2026-12-01", "to": "2027-01-31"})
+    assert got["to"] == "2026-12-14"
+    assert D(got["money_in"]) == 10 and D(got["closing"]) == 10
+
+
+def test_gst_payment_and_cancel_rows(pclient, padmin, db, root, monkeypatch):
+    from app.gst import service as gsvc
+
+    monkeypatch.setattr(gsvc, "today_ist", lambda: TODAY)
+    cash_in(db, date(2026, 12, 1), 1000)
+    j = pclient.post(
+        "/api/crm/gst-payments", headers=padmin,
+        json={"for_month": "2026-11", "paid_on": "2026-12-10", "mode": "cash",
+              "cgst": "100.00"},
+    )  # fmt: skip
+    assert j.status_code == 201, j.text
+    number = j.json()["number"]
+    got = get(pclient, padmin)
+    paid = next(k for k in got["by_kind"] if k["kind"] == "gst_paid")
+    assert D(paid["money_out"]) == 100
+    row = next(r for r in got["rows"] if r["source_type"] == "gst_payment")
+    assert D(row["money_out"]) == 100 and row["label"] == f"GST payment {number}"
+    c = pclient.post(
+        f"/api/crm/gst-payments/{j.json()['id']}/cancel",
+        headers=padmin, json={"reason": "typo"},
+    )  # fmt: skip
+    assert c.status_code == 200, c.text
+    got = get(pclient, padmin)
+    back = [r for r in got["rows"] if r["label"].startswith("Cancelled: ")]
+    assert len(back) == 1 and D(back[0]["money_in"]) == 100
+    assert back[0]["label"] == f"Cancelled: GST payment {number}"
+    paid = next(k for k in got["by_kind"] if k["kind"] == "gst_paid")
+    assert D(paid["money_in"]) == 100 and D(paid["money_out"]) == 100
+
+
+def test_closing_matches_business_summary(pclient, padmin, db, root, monkeypatch):
+    from app.business_summary import router as bsrouter
+
+    monkeypatch.setattr(bsrouter, "today_ist", lambda: TODAY)
+    cash_in(db, date(2026, 11, 3), 700)
+    cash_in(db, date(2026, 12, 2), 300, acct="1010")
+    cash_out(db, date(2026, 12, 5), 50)
+    cash_in(db, date(2026, 12, 30), 999)  # future: in neither
+    rep = get(pclient, padmin, **{"from": "2026-12-01"})
+    bs = pclient.get("/api/crm/business-summary", headers=padmin).json()
+    assert D(rep["closing"]) == D(bs["cash"]["cash"]) + D(bs["cash"]["bank"]) == 950
+
+
+def test_reversed_receipt_nets_to_zero(pclient, padmin, db, root):
+    a = cash_in(db, date(2026, 12, 1), 100)
+    posting.reverse_source(
+        db, "customer_payment", a, actor=None, reason="x", entry_date=date(2026, 12, 4)
+    )
+    got = get(pclient, padmin)
+    rec = next(k for k in got["by_kind"] if k["kind"] == "receipts")
+    assert D(rec["money_in"]) - D(rec["money_out"]) == 0
+    assert D(rec["money_in"]) == 100 and D(rec["money_out"]) == 100

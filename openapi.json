@@ -1095,7 +1095,7 @@
           },
           "recent_cash": {
             "items": {
-              "$ref": "#/components/schemas/app__business_summary__schemas__CashRow"
+              "$ref": "#/components/schemas/RecentCashRow"
             },
             "title": "Recent Cash",
             "type": "array"
@@ -1224,7 +1224,7 @@
           },
           "rows": {
             "items": {
-              "$ref": "#/components/schemas/app__cash_report__schemas__CashRow"
+              "$ref": "#/components/schemas/CashReportRow"
             },
             "title": "Rows",
             "type": "array"
@@ -1252,6 +1252,86 @@
           "truncated"
         ],
         "title": "CashReport",
+        "type": "object"
+      },
+      "CashReportRow": {
+        "properties": {
+          "account": {
+            "enum": [
+              "cash",
+              "bank"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          }
+        },
+        "required": [
+          "date",
+          "label",
+          "source_type",
+          "source_id",
+          "party",
+          "account",
+          "money_in",
+          "money_out",
+          "balance"
+        ],
+        "title": "CashReportRow",
         "type": "object"
       },
       "CatalogAction": {
@@ -5004,113 +5084,6 @@
         "title": "DocWarning",
         "type": "object"
       },
-      "DocumentRow": {
-        "properties": {
-          "cess": {
-            "title": "Cess",
-            "type": "string"
-          },
-          "cgst": {
-            "title": "Cgst",
-            "type": "string"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "group": {
-            "title": "Group",
-            "type": "string"
-          },
-          "gstin": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gstin"
-          },
-          "igst": {
-            "title": "Igst",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "party": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Party"
-          },
-          "sgst": {
-            "title": "Sgst",
-            "type": "string"
-          },
-          "source_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Id"
-          },
-          "source_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Type"
-          },
-          "taxable": {
-            "title": "Taxable",
-            "type": "string"
-          },
-          "total": {
-            "title": "Total",
-            "type": "string"
-          }
-        },
-        "required": [
-          "date",
-          "kind",
-          "label",
-          "source_type",
-          "source_id",
-          "party",
-          "gstin",
-          "taxable",
-          "cgst",
-          "sgst",
-          "igst",
-          "cess",
-          "total",
-          "group"
-        ],
-        "title": "DocumentRow",
-        "type": "object"
-      },
       "DraftOut": {
         "properties": {
           "cancel_reason": {
@@ -6365,6 +6338,141 @@
         "title": "GstCancelIn",
         "type": "object"
       },
+      "GstDocumentRow": {
+        "properties": {
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "taxable": {
+            "title": "Taxable",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "kind",
+          "label",
+          "source_type",
+          "source_id",
+          "party",
+          "gstin",
+          "taxable",
+          "cgst",
+          "sgst",
+          "igst",
+          "cess",
+          "total",
+          "group"
+        ],
+        "title": "GstDocumentRow",
+        "type": "object"
+      },
+      "GstHeadRow": {
+        "properties": {
+          "collected": {
+            "title": "Collected",
+            "type": "string"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "paid_to_govt": {
+            "title": "Paid To Govt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "head",
+          "collected",
+          "paid",
+          "paid_to_govt"
+        ],
+        "title": "GstHeadRow",
+        "type": "object"
+      },
       "GstMonth": {
         "properties": {
           "collected": {
@@ -6401,6 +6509,54 @@
           "credit_carried"
         ],
         "title": "GstMonth",
+        "type": "object"
+      },
+      "GstMonthRow": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "string"
+          },
+          "collected": {
+            "title": "Collected",
+            "type": "string"
+          },
+          "credit_carried": {
+            "title": "Credit Carried",
+            "type": "string"
+          },
+          "credit_in": {
+            "title": "Credit In",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "paid_to_govt": {
+            "title": "Paid To Govt",
+            "type": "string"
+          },
+          "to_pay": {
+            "title": "To Pay",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "collected",
+          "paid",
+          "paid_to_govt",
+          "credit_in",
+          "available",
+          "to_pay",
+          "credit_carried"
+        ],
+        "title": "GstMonthRow",
         "type": "object"
       },
       "GstPaymentIn": {
@@ -6631,6 +6787,31 @@
         "title": "GstPaymentOut",
         "type": "object"
       },
+      "GstPeriod": {
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "label"
+        ],
+        "title": "GstPeriod",
+        "type": "object"
+      },
       "GstReport": {
         "properties": {
           "available": {
@@ -6647,27 +6828,27 @@
           },
           "documents": {
             "items": {
-              "$ref": "#/components/schemas/DocumentRow"
+              "$ref": "#/components/schemas/GstDocumentRow"
             },
             "title": "Documents",
             "type": "array"
           },
           "heads": {
             "items": {
-              "$ref": "#/components/schemas/HeadRow"
+              "$ref": "#/components/schemas/GstHeadRow"
             },
             "title": "Heads",
             "type": "array"
           },
           "months": {
             "items": {
-              "$ref": "#/components/schemas/MonthRow"
+              "$ref": "#/components/schemas/GstMonthRow"
             },
             "title": "Months",
             "type": "array"
           },
           "period": {
-            "$ref": "#/components/schemas/Period"
+            "$ref": "#/components/schemas/GstPeriod"
           },
           "to_pay": {
             "title": "To Pay",
@@ -6839,34 +7020,6 @@
           }
         },
         "title": "HTTPValidationError",
-        "type": "object"
-      },
-      "HeadRow": {
-        "properties": {
-          "collected": {
-            "title": "Collected",
-            "type": "string"
-          },
-          "head": {
-            "title": "Head",
-            "type": "string"
-          },
-          "paid": {
-            "title": "Paid",
-            "type": "string"
-          },
-          "paid_to_govt": {
-            "title": "Paid To Govt",
-            "type": "string"
-          }
-        },
-        "required": [
-          "head",
-          "collected",
-          "paid",
-          "paid_to_govt"
-        ],
-        "title": "HeadRow",
         "type": "object"
       },
       "HistoryOut": {
@@ -10615,54 +10768,6 @@
         "title": "MeResponse",
         "type": "object"
       },
-      "MonthRow": {
-        "properties": {
-          "available": {
-            "title": "Available",
-            "type": "string"
-          },
-          "collected": {
-            "title": "Collected",
-            "type": "string"
-          },
-          "credit_carried": {
-            "title": "Credit Carried",
-            "type": "string"
-          },
-          "credit_in": {
-            "title": "Credit In",
-            "type": "string"
-          },
-          "month": {
-            "title": "Month",
-            "type": "string"
-          },
-          "paid": {
-            "title": "Paid",
-            "type": "string"
-          },
-          "paid_to_govt": {
-            "title": "Paid To Govt",
-            "type": "string"
-          },
-          "to_pay": {
-            "title": "To Pay",
-            "type": "string"
-          }
-        },
-        "required": [
-          "month",
-          "collected",
-          "paid",
-          "paid_to_govt",
-          "credit_in",
-          "available",
-          "to_pay",
-          "credit_carried"
-        ],
-        "title": "MonthRow",
-        "type": "object"
-      },
       "NameMatch": {
         "properties": {
           "id": {
@@ -11499,31 +11604,6 @@
           "refunds_this_month"
         ],
         "title": "PaymentsSummary",
-        "type": "object"
-      },
-      "Period": {
-        "properties": {
-          "from": {
-            "format": "date",
-            "title": "From",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "to": {
-            "format": "date",
-            "title": "To",
-            "type": "string"
-          }
-        },
-        "required": [
-          "from",
-          "to",
-          "label"
-        ],
-        "title": "Period",
         "type": "object"
       },
       "PermissionCatalog": {
@@ -13423,6 +13503,68 @@
           "amount"
         ],
         "title": "ReceiptIn",
+        "type": "object"
+      },
+      "RecentCashRow": {
+        "properties": {
+          "account": {
+            "enum": [
+              "cash",
+              "bank"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          }
+        },
+        "required": [
+          "date",
+          "label",
+          "source_type",
+          "source_id",
+          "account",
+          "money_in",
+          "money_out"
+        ],
+        "title": "RecentCashRow",
         "type": "object"
       },
       "Ref": {
@@ -17455,148 +17597,6 @@
         "title": "Warning",
         "type": "object"
       },
-      "app__business_summary__schemas__CashRow": {
-        "properties": {
-          "account": {
-            "enum": [
-              "cash",
-              "bank"
-            ],
-            "title": "Account",
-            "type": "string"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "money_in": {
-            "title": "Money In",
-            "type": "string"
-          },
-          "money_out": {
-            "title": "Money Out",
-            "type": "string"
-          },
-          "source_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Id"
-          },
-          "source_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Type"
-          }
-        },
-        "required": [
-          "date",
-          "label",
-          "source_type",
-          "source_id",
-          "account",
-          "money_in",
-          "money_out"
-        ],
-        "title": "CashRow",
-        "type": "object"
-      },
-      "app__cash_report__schemas__CashRow": {
-        "properties": {
-          "account": {
-            "enum": [
-              "cash",
-              "bank"
-            ],
-            "title": "Account",
-            "type": "string"
-          },
-          "balance": {
-            "title": "Balance",
-            "type": "string"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "money_in": {
-            "title": "Money In",
-            "type": "string"
-          },
-          "money_out": {
-            "title": "Money Out",
-            "type": "string"
-          },
-          "party": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Party"
-          },
-          "source_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Id"
-          },
-          "source_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Type"
-          }
-        },
-        "required": [
-          "date",
-          "label",
-          "source_type",
-          "source_id",
-          "party",
-          "account",
-          "money_in",
-          "money_out",
-          "balance"
-        ],
-        "title": "CashRow",
-        "type": "object"
-      },
       "app__opening_stock__schemas__CancelIn": {
         "additionalProperties": false,
         "properties": {
@@ -19533,7 +19533,7 @@
     },
     "/api/crm/cash-report": {
       "get": {
-        "description": "Needs reports.view. Money in and out of Cash in Hand and Bank between\n`from` and `to` (default: this month so far), oldest first with a running\nbalance that starts at `opening`. `by_kind` totals the period by source.\nOver 5000 rows the list is cut and `truncated` is true; totals stay full.",
+        "description": "Needs reports.view. Money in and out of Cash in Hand and Bank between\n`from` and `to` (default: this month so far; `to` is capped at today), oldest first with a running\nbalance that starts at `opening`. `by_kind` totals the period by source.\nOver 5000 rows the list is cut and `truncated` is true; totals stay full.",
         "operationId": "get_cash_report_api_crm_cash_report_get",
         "parameters": [
           {
@@ -23389,7 +23389,7 @@
     },
     "/api/crm/gst-payments": {
       "get": {
-        "description": "Newest first. `from` / `to` bound the date paid (inclusive).",
+        "description": "Newest first. `from` / `to` bound the date paid (inclusive);\n`for_month_from` / `for_month_to` (YYYY-MM) bound the month settled.",
         "operationId": "get_payments_api_crm_gst_payments_get",
         "parameters": [
           {
@@ -23444,6 +23444,40 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "for_month_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "For Month From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "for_month_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "For Month To"
             }
           },
           {

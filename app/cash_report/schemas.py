@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 Account = Literal["cash", "bank", "both"]
 
 
-class CashRow(BaseModel):
+class CashReportRow(BaseModel):
     date: date
     label: str
     source_type: str | None
@@ -38,5 +38,5 @@ class CashReport(BaseModel):
     money_out: Decimal
     closing: Decimal
     by_kind: list[CashKind]
-    rows: list[CashRow]
+    rows: list[CashReportRow]
     truncated: bool

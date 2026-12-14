@@ -9,7 +9,7 @@ Money = Annotated[
 ]
 
 
-class Period(BaseModel):
+class GstPeriod(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     from_: date = Field(alias="from", serialization_alias="from")
@@ -17,14 +17,14 @@ class Period(BaseModel):
     label: str
 
 
-class HeadRow(BaseModel):
+class GstHeadRow(BaseModel):
     head: str  # cgst | sgst | igst | cess
     collected: Money
     paid: Money
     paid_to_govt: Money
 
 
-class MonthRow(BaseModel):
+class GstMonthRow(BaseModel):
     month: str  # YYYY-MM
     collected: Money
     paid: Money
@@ -35,7 +35,7 @@ class MonthRow(BaseModel):
     credit_carried: Money
 
 
-class DocumentRow(BaseModel):
+class GstDocumentRow(BaseModel):
     date: date
     kind: str
     label: str
@@ -53,11 +53,11 @@ class DocumentRow(BaseModel):
 
 
 class GstReport(BaseModel):
-    period: Period
-    heads: list[HeadRow]
+    period: GstPeriod
+    heads: list[GstHeadRow]
     credit_in: Money
     available: Money
     to_pay: Money
     credit_carried: Money
-    months: list[MonthRow]
-    documents: list[DocumentRow]
+    months: list[GstMonthRow]
+    documents: list[GstDocumentRow]

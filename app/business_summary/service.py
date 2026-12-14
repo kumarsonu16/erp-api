@@ -60,9 +60,8 @@ def _cash(db: Session, today: date) -> dict[str, Decimal]:
 def entry_label(e: JournalEntry, labels: dict) -> str:
     number = labels.get((e.source_type, e.source_id)) if e.source_id else None
     prefix = _PREFIX.get(e.source_type or "")
-    if number and prefix:
-        return f"{prefix} {number}"
-    return e.narration
+    text = f"{prefix} {number}" if number and prefix else e.narration
+    return f"Cancelled: {text}" if e.reverses_id else text
 
 
 def _recent_cash(db: Session, today: date) -> list[dict[str, Any]]:
@@ -75,7 +74,7 @@ def _recent_cash(db: Session, today: date) -> list[dict[str, Any]]:
         .order_by(
             JournalEntry.entry_date.desc(),
             JournalEntry.number.desc(),
-            Account.code,
+            JournalLine.line_no.desc(),
         )
         .limit(RECENT_LIMIT)
     ).all()

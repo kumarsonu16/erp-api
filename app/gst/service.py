@@ -140,19 +140,31 @@ def cancel_payment(
     return p
 
 
+def _month_start(v: str) -> date:
+    y, m = v.split("-")
+    return date(int(y), int(m), 1)
+
+
 def list_payments(
     db: Session,
     *,
     date_from: date | None = None,
     date_to: date | None = None,
     status: str | None = None,
+    for_month_from: str | None = None,
+    for_month_to: str | None = None,
 ) -> list[GstPayment]:
-    """Newest paid first. `date_from` / `date_to` bound `paid_on`."""
+    """Newest paid first. `date_from` / `date_to` bound `paid_on`;
+    `for_month_from` / `for_month_to` (YYYY-MM) bound the month settled."""
     q = select(GstPayment)
     if date_from is not None:
         q = q.where(GstPayment.paid_on >= date_from)
     if date_to is not None:
         q = q.where(GstPayment.paid_on <= date_to)
+    if for_month_from is not None:
+        q = q.where(GstPayment.for_month >= _month_start(for_month_from))
+    if for_month_to is not None:
+        q = q.where(GstPayment.for_month <= _month_start(for_month_to))
     if status is not None:
         q = q.where(GstPayment.status == status)
     return list(

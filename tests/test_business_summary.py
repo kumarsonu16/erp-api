@@ -228,6 +228,7 @@ def test_recent_cash_order_and_reversals(pclient, padmin, db, root):
         ("2026-12-01", "cash", D(100), 0),
     ]
     assert rows[1]["label"] == "Paid rent"
+    assert rows[0]["label"].startswith("Cancelled: ")
     assert rows[0]["source_type"] == "customer_payment"
     for n in range(25):
         jv(

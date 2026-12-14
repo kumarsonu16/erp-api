@@ -330,3 +330,18 @@ def test_cancelled_invoice_rows(client, db, acct, ctx):
     assert len(rows) == 2 and rows[0]["kind"] == "Invoice"
     assert D(rows[0]["taxable"]) > 0 and D(rows[1]["taxable"]) == -D(rows[0]["taxable"])
     assert D(rows[1]["total"]) == -D(rows[0]["total"]) < 0
+
+
+def test_fy_boundary_carry_ignores_earlier_unpaid(client, db, acct):
+    output(db, date(2025, 4, 10), "100")  # owed in FY 25-26, never paid
+    inward(db, date(2026, 3, 10), "50")  # 50 credit at the end of FY 25-26
+    rep = get(client, acct, period="fy", month="2026-04")
+    assert rep["months"][0]["month"] == "2026-04"
+    assert rep["months"][0]["credit_in"] == "50.00"
+    mar = get(client, acct, period="month", month="2026-03")["months"][0]
+    assert mar["credit_carried"] == "50.00"
+    apr = get(client, acct, period="month", month="2026-04")["months"][0]
+    assert apr["credit_in"] == "50.00"
+    summary = client.get("/api/crm/business-summary", headers=acct).json()
+    ms = {m["month"]: m for m in summary["gst_months"]}
+    assert ms["2026-04"]["credit_carried"] == "50.00"
