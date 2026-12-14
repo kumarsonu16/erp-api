@@ -11,6 +11,7 @@ from app.credit_notes import models as credit_notes_models  # noqa: F401
 from app.customers import models as customers_models  # noqa: F401
 from app.debit_notes import models as debit_notes_models  # noqa: F401
 from app.files import models as files_models  # noqa: F401
+from app.gst import models as gst_models  # noqa: F401
 from app.inventory import models as inventory_models  # noqa: F401
 from app.invoices import models as invoices_models  # noqa: F401
 from app.masters import models as masters_models  # noqa: F401

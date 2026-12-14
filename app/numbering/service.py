@@ -24,6 +24,7 @@ DOC_PREFIXES: dict[str, str] = {
     "stock_adjustment": "SA",
     "credit_note": "CN",
     "debit_note": "DN",
+    "gst_payment": "GSTP",
 }
 
 

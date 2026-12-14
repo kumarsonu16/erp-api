@@ -17,6 +17,7 @@ from app.common.time import to_ist_date, today_ist
 from app.credit_notes.models import CreditNote, CreditNoteLine
 from app.customers.models import Customer
 from app.debit_notes.models import DebitNote, DebitNoteLine
+from app.gst.models import GstPayment
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.openings.models import PartyOpeningBalance
@@ -45,6 +46,7 @@ SOURCE_TYPES: tuple[str, ...] = (
     "stock_adjustment",
     "credit_note",
     "debit_note",
+    "gst_payment",
 )
 
 _CASH_ACCOUNTS = {
@@ -546,6 +548,30 @@ def post_vendor_payment(
     )
 
 
+GST_HEADS = (("cgst", "2100"), ("sgst", "2101"), ("igst", "2102"))
+
+
+def post_gst_payment(db: Session, p: GstPayment, actor: User | None) -> JournalEntry:
+    """Dr output CGST / SGST / IGST (each head above zero) / Cr cash (mode
+    cash) or bank (other modes), dated the day paid. There is no output cess
+    account, so cess is never posted (it is always 0)."""
+    lines = [
+        LineIn(code, debit=getattr(p, head))
+        for head, code in GST_HEADS
+        if getattr(p, head)
+    ]
+    lines.append(LineIn(cash_account(p.mode), credit=p.total))
+    return post(
+        db,
+        entry_date=p.paid_on,
+        narration=f"GST payment {p.number} \u2014 {p.for_month:%Y-%m}",
+        lines=lines,
+        actor=actor,
+        source_type="gst_payment",
+        source_id=p.id,
+    )
+
+
 _AP_TARGETS = ("bill", "opening")
 
 
@@ -916,6 +942,36 @@ def backfill(
                     sa.id,
                     actor=user,
                     reason=sa.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    for gp in db.scalars(
+        select(GstPayment).order_by(GstPayment.created_at, GstPayment.id)
+    ):
+        add(
+            gp.paid_on,
+            0,
+            lambda gp=gp: _post_once(
+                db,
+                report,
+                "gst_payment",
+                gp.id,
+                lambda: post_gst_payment(db, gp, user),
+            ),
+        )
+        if gp.status == "cancelled":
+            on = to_ist_date(gp.cancelled_at) if gp.cancelled_at else gp.paid_on
+            add(
+                max(on, gp.paid_on),
+                2,
+                lambda gp=gp, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "gst_payment",
+                    gp.id,
+                    actor=user,
+                    reason=gp.cancel_reason,
                     on=on,
                 ),
             )

@@ -32,5 +32,5 @@ IN_USE_MODULES: frozenset[str] = frozenset(
      "hsn", "products", "inventory", "purchases", "invoice_ai", "files",
      "settings", "quotations", "sales", "invoices", "payments", "journals",
      "vendor_payments", "reports", "stock_adjustments", "credit_notes",
-     "debit_notes"}
+     "debit_notes", "gst"}
 )  # fmt: skip

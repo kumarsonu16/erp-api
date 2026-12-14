@@ -15,6 +15,7 @@ from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.db import get_db
 from app.debit_notes.models import DebitNote
+from app.gst.models import GstPayment  # noqa: F401
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.payments.service import customer_name_sql
 from app.rbac.deps import require
@@ -158,6 +159,7 @@ def list_journals(
     stock_adjustment_id: uuid.UUID | None = None,
     credit_note_id: uuid.UUID | None = None,
     debit_note_id: uuid.UUID | None = None,
+    gst_payment_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -169,7 +171,8 @@ def list_journals(
     the vendor moves touching it and its settlements. `invoice_id` / `bill_id`
     also return their credit / debit notes' entries; `credit_note_id` /
     `debit_note_id` is a note's entry (and reversal) and the moves of the
-    payment holding its amount."""
+    payment holding its amount. `gst_payment_id` is a GST payment's entry
+    (and its reversal)."""
     J = JournalEntry
     conds = []
     if date_from:
@@ -230,6 +233,8 @@ def list_journals(
         conds.append(
             (J.source_type == "stock_adjustment") & (J.source_id == stock_adjustment_id)
         )
+    if gst_payment_id:
+        conds.append((J.source_type == "gst_payment") & (J.source_id == gst_payment_id))
     if credit_note_id:
         holders = select(CustomerPayment.id).where(
             CustomerPayment.credit_note_id == credit_note_id

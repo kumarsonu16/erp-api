@@ -21,6 +21,7 @@ from app.debit_notes.router import bill_router as debit_note_bill_router
 from app.debit_notes.router import router as debit_notes_router
 from app.files.router import router as files_router
 from app.files.storage import Storage, get_storage
+from app.gst.router import router as gst_router
 from app.inventory.router import products_router
 from app.inventory.router import router as inventory_router
 from app.invoices.router import router as invoices_router
@@ -105,6 +106,7 @@ def create_app() -> FastAPI:
     app.include_router(serials_router)
     app.include_router(opening_stock_router)
     app.include_router(stock_adjustments_router)
+    app.include_router(gst_router)
     app.include_router(stock_report_router)
     app.include_router(customers_router)
     app.include_router(company_router)

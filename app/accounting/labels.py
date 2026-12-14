@@ -7,6 +7,7 @@ from app.accounting.models import JournalEntry
 from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.debit_notes.models import DebitNote
+from app.gst.models import GstPayment
 from app.invoices.models import SalesInvoice
 from app.opening_stock.models import OpeningStockEntry
 from app.openings.models import PartyOpeningBalance
@@ -29,6 +30,7 @@ _LABEL_MODELS = {
     "stock_adjustment": StockAdjustment,
     "credit_note": CreditNote,
     "debit_note": DebitNote,
+    "gst_payment": GstPayment,
 }
 
 
