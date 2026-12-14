@@ -1095,7 +1095,7 @@
           },
           "recent_cash": {
             "items": {
-              "$ref": "#/components/schemas/CashRow"
+              "$ref": "#/components/schemas/app__business_summary__schemas__CashRow"
             },
             "title": "Recent Cash",
             "type": "array"
@@ -1148,19 +1148,17 @@
         "title": "CashBank",
         "type": "object"
       },
-      "CashRow": {
+      "CashKind": {
         "properties": {
-          "account": {
+          "kind": {
             "enum": [
-              "cash",
-              "bank"
+              "receipts",
+              "refunds",
+              "supplier_payments",
+              "gst_paid",
+              "other"
             ],
-            "title": "Account",
-            "type": "string"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
+            "title": "Kind",
             "type": "string"
           },
           "label": {
@@ -1174,40 +1172,86 @@
           "money_out": {
             "title": "Money Out",
             "type": "string"
-          },
-          "source_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Id"
-          },
-          "source_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Type"
           }
         },
         "required": [
-          "date",
+          "kind",
           "label",
-          "source_type",
-          "source_id",
-          "account",
           "money_in",
           "money_out"
         ],
-        "title": "CashRow",
+        "title": "CashKind",
+        "type": "object"
+      },
+      "CashReport": {
+        "properties": {
+          "account": {
+            "enum": [
+              "cash",
+              "bank",
+              "both"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "by_kind": {
+            "items": {
+              "$ref": "#/components/schemas/CashKind"
+            },
+            "title": "By Kind",
+            "type": "array"
+          },
+          "closing": {
+            "title": "Closing",
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "opening": {
+            "title": "Opening",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/app__cash_report__schemas__CashRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "account",
+          "opening",
+          "money_in",
+          "money_out",
+          "closing",
+          "by_kind",
+          "rows",
+          "truncated"
+        ],
+        "title": "CashReport",
         "type": "object"
       },
       "CatalogAction": {
@@ -17411,6 +17455,148 @@
         "title": "Warning",
         "type": "object"
       },
+      "app__business_summary__schemas__CashRow": {
+        "properties": {
+          "account": {
+            "enum": [
+              "cash",
+              "bank"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          }
+        },
+        "required": [
+          "date",
+          "label",
+          "source_type",
+          "source_id",
+          "account",
+          "money_in",
+          "money_out"
+        ],
+        "title": "CashRow",
+        "type": "object"
+      },
+      "app__cash_report__schemas__CashRow": {
+        "properties": {
+          "account": {
+            "enum": [
+              "cash",
+              "bank"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "money_in": {
+            "title": "Money In",
+            "type": "string"
+          },
+          "money_out": {
+            "title": "Money Out",
+            "type": "string"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          }
+        },
+        "required": [
+          "date",
+          "label",
+          "source_type",
+          "source_id",
+          "party",
+          "account",
+          "money_in",
+          "money_out",
+          "balance"
+        ],
+        "title": "CashRow",
+        "type": "object"
+      },
       "app__opening_stock__schemas__CancelIn": {
         "additionalProperties": false,
         "properties": {
@@ -19342,6 +19528,201 @@
         "summary": "Get Business Summary",
         "tags": [
           "business-summary"
+        ]
+      }
+    },
+    "/api/crm/cash-report": {
+      "get": {
+        "description": "Needs reports.view. Money in and out of Cash in Hand and Bank between\n`from` and `to` (default: this month so far), oldest first with a running\nbalance that starts at `opening`. `by_kind` totals the period by source.\nOver 5000 rows the list is cut and `truncated` is true; totals stay full.",
+        "operationId": "get_cash_report_api_crm_cash_report_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "default": "both",
+              "enum": [
+                "cash",
+                "bank",
+                "both"
+              ],
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "`from` is after `to`"
+          }
+        },
+        "summary": "Get Cash Report",
+        "tags": [
+          "cash-report"
+        ]
+      }
+    },
+    "/api/crm/cash-report.csv": {
+      "get": {
+        "description": "The rows of the same report, as CSV.",
+        "operationId": "get_cash_report_csv_api_crm_cash_report_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "default": "both",
+              "enum": [
+                "cash",
+                "bank",
+                "both"
+              ],
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "`from` is after `to`"
+          }
+        },
+        "summary": "Get Cash Report Csv",
+        "tags": [
+          "cash-report"
         ]
       }
     },
