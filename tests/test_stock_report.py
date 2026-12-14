@@ -201,3 +201,42 @@ def test_permission(client, ctx, db):
     assert client.get(R + ".csv", headers=no).status_code == 403
     assert client.get(R, headers=yes).status_code == 200
     assert client.get(R).status_code == 401
+
+
+def test_csv_injection_guarded(client, ctx, db):
+    p = _product(db, '=HYPERLINK("http://x","y")')
+    p.part_code = "@cmd"
+    db.commit()
+    _in(db, p, "1", "1")
+    r = client.get(R + ".csv", headers=ctx.hdr)
+    assert "'=HYPERLINK" in r.text
+    assert "\n=HYPERLINK" not in r.text and ",'@cmd," in r.text
+
+
+def test_from_after_to_422(client, ctx):
+    p = {"from": "2026-12-10", "to": "2026-12-01"}
+    assert client.get(R, headers=ctx.hdr, params=p).status_code == 422
+    assert client.get(R + ".csv", headers=ctx.hdr, params=p).status_code == 422
+
+
+def test_q_wildcards_escaped(client, ctx, db):
+    _in(db, _product(db, "Plain"), "1", "1")
+    _in(db, _product(db, "100% Cotton"), "1", "1")
+    r = client.get(R, headers=ctx.hdr, params={"q": "%"})
+    assert [i["name"] for i in r.json()["items"]] == ["100% Cotton"]
+    assert client.get(R, headers=ctx.hdr, params={"q": "_"}).json()["total"] == 0
+
+
+def test_transfer_types_map_to_adjustment(client, ctx, db):
+    p = _product(db, "Moved")
+    _in(db, p, "5", "1", movement_type="warehouse_transfer")
+    assert D(_row(client, ctx, p.id)["in_by_kind"]["adjustment"]) == 5
+
+
+def test_movements_truncated_flag(client, ctx, db):
+    p = _product(db, "Few")
+    _in(db, p, "1", "1")
+    url = f"/api/crm/products/{p.id}"
+    assert client.get(url, headers=ctx.hdr).json()["movements_truncated"] is False
+    body = client.get(url, headers=ctx.hdr, params={"from": "2020-01-01"}).json()
+    assert body["movements_truncated"] is False

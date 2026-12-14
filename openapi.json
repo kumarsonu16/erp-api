@@ -8993,6 +8993,11 @@
             "title": "Movements",
             "type": "array"
           },
+          "movements_truncated": {
+            "default": false,
+            "title": "Movements Truncated",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -26622,14 +26627,7 @@
             "description": "Missing permission"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "`from` is after `to`"
           }
         },
         "summary": "Get Stock Report",

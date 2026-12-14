@@ -252,11 +252,14 @@ def _detail(
             mv_q = mv_q.where(day >= date_from)
         if date_to is not None:
             mv_q = mv_q.where(day <= date_to)
+    cap = 500 if (date_from or date_to) else 20
     rows = db.execute(
         mv_q.order_by(StockMovement.created_at.desc(), StockMovement.id.desc()).limit(
-            500 if (date_from or date_to) else 20
+            cap + 1
         )
     ).all()
+    truncated = len(rows) > cap and cap == 500
+    rows = rows[:cap]
     return ProductDetail(
         id=p.id,
         name=p.name,
@@ -301,6 +304,7 @@ def _detail(
             )
             for m, vendor_name, number, os_number, si_number, sa_number in rows
         ],
+        movements_truncated=truncated,
         open_orders=_open_orders(db, p.id),
     )
 

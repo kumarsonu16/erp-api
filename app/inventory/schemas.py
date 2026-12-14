@@ -70,6 +70,8 @@ class ProductDetail(BaseModel):
     avg_cost: Decimal
     can_delete: bool
     movements: list[ProductMovementRow]
+    # true when a from/to filter matched more rows than the 500 returned
+    movements_truncated: bool = False
     open_orders: list[OpenOrderRow]
 
 

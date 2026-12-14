@@ -41,7 +41,7 @@ def _kind_expr():
             "purchase",
         ),
         (t == "purchase_return", "purchase_return"),
-        else_="adjustment",
+        (t.in_(("warehouse_transfer", "pc_assembly", "pc_disassembly")), "adjustment"),
     )
 
 
@@ -83,8 +83,13 @@ def build_report(
 
     pq = select(Product).where(Product.id.in_(list(sums)))
     if q:
-        like = f"%{q.strip()}%"
-        pq = pq.where(or_(Product.name.ilike(like), Product.part_code.ilike(like)))
+        term = q.strip()
+        pq = pq.where(
+            or_(
+                Product.name.icontains(term, autoescape=True),
+                Product.part_code.icontains(term, autoescape=True),
+            )
+        )
     if category_id is not None:
         pq = pq.where(Product.category_id == category_id)
     products = db.scalars(pq.order_by(Product.name, Product.id)).all()
@@ -156,6 +161,11 @@ CSV_HEAD = [
 ]
 
 
+def _safe(v: str) -> str:
+    """Stop spreadsheets reading a text cell as a formula (CSV injection)."""
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
 def report_csv(rep: StockReport) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -163,7 +173,13 @@ def report_csv(rep: StockReport) -> str:
     w.writerow(head)
     for r in rep.items:
         w.writerow(
-            [r.name, r.part_code or "", r.opening_qty, r.in_qty, r.out_qty]
+            [
+                _safe(r.name),
+                _safe(r.part_code or ""),
+                r.opening_qty,
+                r.in_qty,
+                r.out_qty,
+            ]
             + [r.closing_qty, r.closing_value]
             + [getattr(r.in_by_kind, k) for k in KINDS]
             + [getattr(r.out_by_kind, k) for k in KINDS]
