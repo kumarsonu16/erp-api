@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounting.models import JournalEntry
+from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.invoices.models import SalesInvoice
 from app.opening_stock.models import OpeningStockEntry
@@ -25,6 +26,7 @@ _LABEL_MODELS = {
     "customer_refund": CustomerPayment,
     "vendor_payment": VendorPayment,
     "stock_adjustment": StockAdjustment,
+    "credit_note": CreditNote,
 }
 
 

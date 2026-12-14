@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 from app.accounting.labels import source_labels
 from app.accounting.models import Account, JournalEntry, JournalLine
 from app.auth.models import User
+from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.db import get_db
-from app.payments.models import PaymentAllocationMove
+from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.payments.service import customer_name_sql
 from app.rbac.deps import require
 from app.settlements.models import DocumentSettlement
@@ -154,6 +155,7 @@ def list_journals(
     vendor_payment_id: uuid.UUID | None = None,
     bill_id: uuid.UUID | None = None,
     stock_adjustment_id: uuid.UUID | None = None,
+    credit_note_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -162,7 +164,9 @@ def list_journals(
     (reversals included) and the entries of the allocation moves touching it;
     `invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a
     vendor payment's entry and its move entries; `bill_id` a bill's entry,
-    the vendor moves touching it and its settlements."""
+    the vendor moves touching it and its settlements. `invoice_id` also
+    returns its credit notes' entries; `credit_note_id` is a credit note's
+    entry (and reversal) and the moves of the payment holding its credit."""
     J = JournalEntry
     conds = []
     if date_from:
@@ -194,6 +198,10 @@ def list_journals(
                 (J.source_type == "payment_move") & J.source_id.in_(moves),
                 (J.source_type == "settlement")
                 & J.source_id.in_(_settlement_ids("sales_invoice", invoice_id)),
+                (J.source_type == "credit_note")
+                & J.source_id.in_(
+                    select(CreditNote.id).where(CreditNote.invoice_id == invoice_id)
+                ),
             )
         )
     if bill_id:
@@ -214,6 +222,19 @@ def list_journals(
     if stock_adjustment_id:
         conds.append(
             (J.source_type == "stock_adjustment") & (J.source_id == stock_adjustment_id)
+        )
+    if credit_note_id:
+        holders = select(CustomerPayment.id).where(
+            CustomerPayment.credit_note_id == credit_note_id
+        )
+        conds.append(
+            or_(
+                (J.source_type == "credit_note") & (J.source_id == credit_note_id),
+                (J.source_type == "payment_move")
+                & J.source_id.in_(
+                    _move_ids(PaymentAllocationMove.payment_id.in_(holders))
+                ),
+            )
         )
     if vendor_payment_id:
         vmoves = select(VendorPaymentMove.id).where(

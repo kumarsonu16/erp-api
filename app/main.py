@@ -12,6 +12,8 @@ from app.auth.router import router as auth_router
 from app.business_summary.router import router as business_summary_router
 from app.company.router import router as company_router
 from app.config import get_settings
+from app.credit_notes.router import invoice_router as credit_note_invoice_router
+from app.credit_notes.router import router as credit_notes_router
 from app.customers.router import gstin_router
 from app.customers.router import meta_router as crm_meta_router
 from app.customers.router import router as customers_router
@@ -107,6 +109,8 @@ def create_app() -> FastAPI:
     app.include_router(quotations_router)
     app.include_router(sales_orders_router)
     app.include_router(invoices_router)
+    app.include_router(credit_notes_router)
+    app.include_router(credit_note_invoice_router)
     app.include_router(payments_router)
     app.include_router(payments_crm_router)
     app.include_router(vendor_payments_router)

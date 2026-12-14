@@ -201,6 +201,8 @@ class PaymentOut(BaseModel):
     id: uuid.UUID
     number: str
     kind: PaymentKind
+    # kind 'credit_note': the credit note whose credit this entry holds
+    credit_note_id: uuid.UUID | None = None
     customer_id: uuid.UUID
     customer_name: str
     payment_date: date

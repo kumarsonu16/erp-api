@@ -107,6 +107,8 @@ def receive_stock(
     opening_stock_entry_id: uuid.UUID | None = None,
     sales_invoice_id: uuid.UUID | None = None,
     stock_adjustment_id: uuid.UUID | None = None,
+    credit_note_id: uuid.UUID | None = None,
+    debit_note_id: uuid.UUID | None = None,
 ) -> StockMovement:
     if qty <= 0:
         raise ValueError("Received quantity must be positive")
@@ -147,6 +149,8 @@ def receive_stock(
         opening_stock_entry_id=opening_stock_entry_id,
         sales_invoice_id=sales_invoice_id,
         stock_adjustment_id=stock_adjustment_id,
+        credit_note_id=credit_note_id,
+        debit_note_id=debit_note_id,
         created_by=actor.id if actor else None,
     )
     db.add(movement)
@@ -198,6 +202,8 @@ def remove_stock(
     opening_stock_entry_id: uuid.UUID | None = None,
     sales_invoice_id: uuid.UUID | None = None,
     stock_adjustment_id: uuid.UUID | None = None,
+    credit_note_id: uuid.UUID | None = None,
+    debit_note_id: uuid.UUID | None = None,
 ) -> StockMovement:
     """Take `qty` (> 0) out at `unit_cost`; writes a movement of `-qty`.
 
@@ -247,6 +253,8 @@ def remove_stock(
         opening_stock_entry_id=opening_stock_entry_id,
         sales_invoice_id=sales_invoice_id,
         stock_adjustment_id=stock_adjustment_id,
+        credit_note_id=credit_note_id,
+        debit_note_id=debit_note_id,
         created_by=actor.id if actor else None,
     )
     db.add(movement)

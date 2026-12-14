@@ -14,6 +14,7 @@ from app.accounting.models import JournalEntry, JournalLine
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
 from app.common.time import to_ist_date, today_ist
+from app.credit_notes.models import CreditNote, CreditNoteLine
 from app.customers.models import Customer
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
@@ -306,6 +307,63 @@ def post_sales_invoice(
             source_id=inv.id,
         )
     return sale, cost
+
+
+def post_credit_note(
+    db: Session, note: CreditNote, actor: User | None
+) -> JournalEntry | None:
+    """Sales return, dated the note date: Dr 4000 Sales (taxable), Dr
+    2100 / 2101 / 2102 output GST, round-off to 4900 / Cr 2300 Customer
+    Advances (the customer) for the total; goods back in stock Dr 1200 /
+    Cr 5000 at the cost they left at. None when every amount is zero."""
+    zero = Decimal(0)
+    debits = [
+        ("4000", note.taxable_total or zero),
+        ("2100", note.cgst or zero),
+        ("2101", note.sgst or zero),
+        ("2102", note.igst or zero),
+    ]
+    total = note.total or zero
+    lines = [LineIn(code, debit=amt) for code, amt in debits]
+    diff = total - sum((amt for _, amt in debits), zero)
+    if diff > 0:
+        lines.append(LineIn("4900", debit=diff))
+    elif diff < 0:
+        lines.append(LineIn("4900", credit=-diff))
+    lines.append(
+        LineIn("2300", credit=total, party_type="customer", party_id=note.customer_id)
+    )
+    stock = sum(
+        (
+            v or zero
+            for v in db.scalars(
+                select(CreditNoteLine.stock_value).where(
+                    CreditNoteLine.credit_note_id == note.id,
+                    CreditNoteLine.back_in_stock.is_(True),
+                )
+            )
+        ),
+        zero,
+    ).quantize(_PAISE)
+    if stock:
+        lines += [LineIn("1200", debit=stock), LineIn("5000", credit=stock)]
+    if not stock and total == 0 and not any(amt for _, amt in debits):
+        return None
+    inv = db.get(SalesInvoice, note.invoice_id)
+    narration = (
+        f"Credit note {note.number} \u2014 {_customer_name(db, note.customer_id)}"
+    )
+    if inv is not None and inv.number:
+        narration += f" (invoice {inv.number})"
+    return post(
+        db,
+        entry_date=note.note_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="credit_note",
+        source_id=note.id,
+    )
 
 
 def _customer_name(db: Session, customer_id: uuid.UUID) -> str:
@@ -842,6 +900,41 @@ def backfill(
                 max(on, inv.invoice_date),
                 2,
                 lambda inv=inv, on=on: reverse_invoice(inv, on),
+            )
+
+    for cn in db.scalars(
+        select(CreditNote)
+        .where(
+            CreditNote.status.in_(("confirmed", "cancelled")),
+            CreditNote.number.is_not(None),
+        )
+        .order_by(CreditNote.created_at, CreditNote.id)
+    ):
+        add(
+            cn.note_date,
+            0,
+            lambda cn=cn: _post_once(
+                db,
+                report,
+                "credit_note",
+                cn.id,
+                lambda: post_credit_note(db, cn, user),
+            ),
+        )
+        if cn.status == "cancelled":
+            on = to_ist_date(cn.cancelled_at) if cn.cancelled_at else cn.note_date
+            add(
+                max(on, cn.note_date),
+                2,
+                lambda cn=cn, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "credit_note",
+                    cn.id,
+                    actor=user,
+                    reason=cn.cancel_reason,
+                    on=on,
+                ),
             )
 
     payments = db.scalars(

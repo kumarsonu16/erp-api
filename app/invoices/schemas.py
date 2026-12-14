@@ -135,6 +135,14 @@ class InvoicePreview(BaseModel):
     warnings: list[DocWarning]
 
 
+class CreditNoteRef(BaseModel):
+    id: uuid.UUID
+    number: str | None  # null on a draft
+    date: date
+    total: Decimal
+    status: Literal["draft", "confirmed", "cancelled"]
+
+
 class InvoiceOut(InvoicePreview):
     id: uuid.UUID
     due_date: date | None = Field(
@@ -170,6 +178,9 @@ class InvoiceOut(InvoicePreview):
     cancelled_at: datetime | None
     cancelled_by: uuid.UUID | None
     cancel_reason: str | None
+    credit_notes: list[CreditNoteRef] = Field(
+        description="Credit notes against this invoice (any status), oldest first"
+    )
     created_by: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

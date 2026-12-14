@@ -1810,6 +1810,889 @@
         "title": "CorrectRequest",
         "type": "object"
       },
+      "CreditNoteCancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CreditNoteCancelIn",
+        "type": "object"
+      },
+      "CreditNoteIn": {
+        "additionalProperties": false,
+        "description": "POST body: a draft against an issued invoice.",
+        "properties": {
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Date"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "wrong_item",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "lines",
+          "invoice_id"
+        ],
+        "title": "CreditNoteIn",
+        "type": "object"
+      },
+      "CreditNoteInvoice": {
+        "properties": {
+          "grand_total": {
+            "title": "Grand Total",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "invoice_date",
+          "grand_total",
+          "status"
+        ],
+        "title": "CreditNoteInvoice",
+        "type": "object"
+      },
+      "CreditNoteLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "back_in_stock": {
+            "default": true,
+            "title": "Back In Stock",
+            "type": "boolean"
+          },
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "serial_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Serial Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "invoice_line_id",
+          "qty"
+        ],
+        "title": "CreditNoteLineIn",
+        "type": "object"
+      },
+      "CreditNoteLineOut": {
+        "properties": {
+          "back_in_stock": {
+            "title": "Back In Stock",
+            "type": "boolean"
+          },
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          },
+          "invoice_line_no": {
+            "title": "Invoice Line No",
+            "type": "integer"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "product": {
+            "$ref": "#/components/schemas/CreditNoteProduct"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "serials": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteSerial"
+            },
+            "title": "Serials",
+            "type": "array"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "stock_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Value"
+          },
+          "taxable": {
+            "title": "Taxable",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_taxable": {
+            "title": "Unit Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "line_no",
+          "invoice_line_id",
+          "invoice_line_no",
+          "product",
+          "description",
+          "hsn_code",
+          "unit",
+          "qty",
+          "back_in_stock",
+          "unit_taxable",
+          "gst_rate",
+          "taxable",
+          "cgst",
+          "sgst",
+          "igst",
+          "cess",
+          "total",
+          "stock_value",
+          "serials"
+        ],
+        "title": "CreditNoteLineOut",
+        "type": "object"
+      },
+      "CreditNoteOut": {
+        "properties": {
+          "applied": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "credit_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Left"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/CreditNoteInvoice"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "note_date": {
+            "format": "date",
+            "title": "Note Date",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Id"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "wrong_item",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_label": {
+            "title": "Reason Label",
+            "type": "string"
+          },
+          "reversal_entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Entry Id"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "invoice",
+          "customer_id",
+          "customer_name",
+          "note_date",
+          "reason",
+          "reason_label",
+          "notes",
+          "taxable_total",
+          "cgst",
+          "sgst",
+          "igst",
+          "cess",
+          "round_off",
+          "total",
+          "payment_id",
+          "applied",
+          "credit_left",
+          "journal_entry_id",
+          "reversal_entry_id",
+          "lines",
+          "warnings",
+          "created_at",
+          "created_by",
+          "confirmed_at",
+          "confirmed_by",
+          "cancelled_at",
+          "cancelled_by",
+          "cancel_reason"
+        ],
+        "title": "CreditNoteOut",
+        "type": "object"
+      },
+      "CreditNotePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "CreditNotePage",
+        "type": "object"
+      },
+      "CreditNoteProduct": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tracking_type": {
+            "title": "Tracking Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tracking_type"
+        ],
+        "title": "CreditNoteProduct",
+        "type": "object"
+      },
+      "CreditNoteRef": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "date",
+          "total",
+          "status"
+        ],
+        "title": "CreditNoteRef",
+        "type": "object"
+      },
+      "CreditNoteRow": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
+          "note_date": {
+            "format": "date",
+            "title": "Note Date",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "wrong_item",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "note_date",
+          "invoice_id",
+          "invoice_number",
+          "customer_id",
+          "customer_name",
+          "reason",
+          "total",
+          "created_at"
+        ],
+        "title": "CreditNoteRow",
+        "type": "object"
+      },
+      "CreditNoteSerial": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "serial": {
+            "title": "Serial",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "serial",
+          "imei",
+          "status"
+        ],
+        "title": "CreditNoteSerial",
+        "type": "object"
+      },
+      "CreditNoteUpdateIn": {
+        "additionalProperties": false,
+        "description": "PUT body: replaces the date, reason, notes and all lines of a draft\n(the invoice can't change).",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Date"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "wrong_item",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "lines"
+        ],
+        "title": "CreditNoteUpdateIn",
+        "type": "object"
+      },
+      "CreditNoteWarning": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "line_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line No"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "line_no",
+          "message"
+        ],
+        "title": "CreditNoteWarning",
+        "type": "object"
+      },
       "CustomerCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6298,6 +7181,14 @@
             ],
             "title": "Created By"
           },
+          "credit_notes": {
+            "description": "Credit notes against this invoice (any status), oldest first",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteRef"
+            },
+            "title": "Credit Notes",
+            "type": "array"
+          },
           "customer_credit": {
             "anyOf": [
               {
@@ -6720,6 +7611,7 @@
           "cancelled_at",
           "cancelled_by",
           "cancel_reason",
+          "credit_notes",
           "created_by",
           "created_at",
           "updated_at"
@@ -7128,6 +8020,152 @@
           }
         },
         "title": "InvoiceReferencesIn",
+        "type": "object"
+      },
+      "InvoiceReturnable": {
+        "properties": {
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceReturnableLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "invoice_number",
+          "invoice_date",
+          "status",
+          "customer_id",
+          "customer_name",
+          "lines"
+        ],
+        "title": "InvoiceReturnable",
+        "type": "object"
+      },
+      "InvoiceReturnableLine": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          },
+          "invoiced_qty": {
+            "title": "Invoiced Qty",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "product": {
+            "$ref": "#/components/schemas/CreditNoteProduct"
+          },
+          "returnable_qty": {
+            "title": "Returnable Qty",
+            "type": "string"
+          },
+          "returned_qty": {
+            "title": "Returned Qty",
+            "type": "string"
+          },
+          "serials_returnable": {
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteSerial"
+            },
+            "title": "Serials Returnable",
+            "type": "array"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "string"
+          },
+          "unit_taxable": {
+            "title": "Unit Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_line_id",
+          "line_no",
+          "product",
+          "description",
+          "hsn_code",
+          "unit",
+          "unit_price",
+          "unit_taxable",
+          "gst_rate",
+          "invoiced_qty",
+          "returned_qty",
+          "returnable_qty",
+          "serials_returnable"
+        ],
+        "title": "InvoiceReturnableLine",
         "type": "object"
       },
       "InvoiceRow": {
@@ -7779,7 +8817,8 @@
                   "purchase_invoice",
                   "sales_invoice",
                   "vendor_payment",
-                  "customer_payment"
+                  "customer_payment",
+                  "credit_note"
                 ],
                 "type": "string"
               },
@@ -8039,7 +9078,8 @@
                   "purchase_invoice",
                   "sales_invoice",
                   "vendor_payment",
-                  "customer_payment"
+                  "customer_payment",
+                  "credit_note"
                 ],
                 "type": "string"
               },
@@ -8489,6 +9529,18 @@
               }
             ],
             "title": "Created By Name"
+          },
+          "credit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Note Id"
           },
           "customer_id": {
             "format": "uuid",
@@ -17084,6 +18136,555 @@
         ]
       }
     },
+    "/api/crm/credit-notes": {
+      "get": {
+        "description": "Newest first. `q` matches the note number, invoice number or customer\nname.",
+        "operationId": "get_notes_api_crm_credit_notes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "confirmed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invoice_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Invoice Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNotePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Notes",
+        "tags": [
+          "credit-notes"
+        ]
+      },
+      "post": {
+        "description": "Draft credit note against an issued invoice, priced from its lines.",
+        "operationId": "post_note_api_crm_credit_notes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid invoice, date, lines or serial picks"
+          }
+        },
+        "summary": "Post Note",
+        "tags": [
+          "credit-notes"
+        ]
+      }
+    },
+    "/api/crm/credit-notes/{note_id}": {
+      "delete": {
+        "operationId": "delete_one_api_crm_credit_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete One",
+        "tags": [
+          "credit-notes"
+        ]
+      },
+      "get": {
+        "operationId": "get_one_api_crm_credit_notes__note_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "credit-notes"
+        ]
+      },
+      "put": {
+        "description": "Replace the date, reason, notes and all lines of a draft.",
+        "operationId": "put_note_api_crm_credit_notes__note_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditNoteUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid invoice, date, lines or serial picks"
+          }
+        },
+        "summary": "Put Note",
+        "tags": [
+          "credit-notes"
+        ]
+      }
+    },
+    "/api/crm/credit-notes/{note_id}/cancel": {
+      "post": {
+        "description": "Reverse the credit (refused while it is used elsewhere or refunded),\nthe stock, the serials and the journal (dated today).",
+        "operationId": "cancel_api_crm_credit_notes__note_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditNoteCancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid invoice, date, lines or serial picks"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "credit-notes"
+        ]
+      }
+    },
+    "/api/crm/credit-notes/{note_id}/confirm": {
+      "post": {
+        "description": "Take the next CN number, bring back-in-stock goods in at the cost\nthey left at, take back the picked serials, post the journal and apply\nthe credit to the invoice up to its due (the rest is customer credit).",
+        "operationId": "confirm_api_crm_credit_notes__note_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid invoice, date, lines or serial picks"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "credit-notes"
+        ]
+      }
+    },
     "/api/crm/customer-payments": {
       "get": {
         "description": "Newest first. `q` matches number, reference and customer name.",
@@ -19636,7 +21237,7 @@
     },
     "/api/crm/journals": {
       "get": {
-        "description": "Newest first. `invoice_id` / `payment_id` return that document's entries\n(reversals included) and the entries of the allocation moves touching it;\n`invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a\nvendor payment's entry and its move entries; `bill_id` a bill's entry,\nthe vendor moves touching it and its settlements.",
+        "description": "Newest first. `invoice_id` / `payment_id` return that document's entries\n(reversals included) and the entries of the allocation moves touching it;\n`invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a\nvendor payment's entry and its move entries; `bill_id` a bill's entry,\nthe vendor moves touching it and its settlements. `invoice_id` also\nreturns its credit notes' entries; `credit_note_id` is a credit note's\nentry (and reversal) and the moves of the payment holding its credit.",
         "operationId": "list_journals_api_crm_journals_get",
         "parameters": [
           {
@@ -19805,6 +21406,23 @@
                 }
               ],
               "title": "Stock Adjustment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "credit_note_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Credit Note Id"
             }
           },
           {
@@ -24256,6 +25874,69 @@
         "summary": "Put References",
         "tags": [
           "sales-invoices"
+        ]
+      }
+    },
+    "/api/crm/sales-invoices/{invoice_id}/returnable": {
+      "get": {
+        "description": "What each invoice line can still take back on a credit note.",
+        "operationId": "get_returnable_api_crm_sales_invoices__invoice_id__returnable_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceReturnable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Invoice not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Returnable",
+        "tags": [
+          "credit-notes"
         ]
       }
     },
