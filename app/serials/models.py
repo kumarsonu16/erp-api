@@ -67,6 +67,15 @@ class SerialUnit(UUIDPk, Timestamps, Base):
     removed_by_adjustment_line_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("stock_adjustment_lines.id"), index=True
     )
+    # the credit note line that took this unit back from a customer (not a
+    # source: the unit keeps its original one)
+    credit_note_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("credit_note_lines.id"), index=True
+    )
+    # the debit note line that sent this unit back to the vendor (not a source)
+    returned_by_debit_note_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("debit_note_lines.id"), index=True
+    )
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("vendors.id")
     )

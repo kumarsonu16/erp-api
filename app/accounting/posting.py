@@ -41,6 +41,8 @@ SOURCE_TYPES: tuple[str, ...] = (
     "party_opening",
     "settlement",
     "stock_adjustment",
+    "credit_note",
+    "debit_note",
 )
 
 _CASH_ACCOUNTS = {
@@ -563,7 +565,7 @@ def _add_round2(db: Session, report: BackfillReport, user: User, add) -> None:
     ).all()
     vby = {p.id: p for p in vpays}
     for p in vpays:
-        if p.kind == "opening":  # an advance holder moved no cash
+        if p.kind in ("opening", "debit_note"):  # an advance holder: no cash moved
             continue
         add(
             p.payment_date,
@@ -846,7 +848,7 @@ def backfill(
         select(CustomerPayment).order_by(CustomerPayment.created_at, CustomerPayment.id)
     ).all()
     for p in payments:
-        if p.kind == "opening":  # a credit holder: its entry is the opening's
+        if p.kind in ("opening", "credit_note"):  # a credit holder: no cash moved
             continue
         refund = p.kind == "refund"
         src = "customer_refund" if refund else "customer_payment"

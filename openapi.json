@@ -4402,7 +4402,8 @@
             "enum": [
               "receipt",
               "refund",
-              "opening"
+              "opening",
+              "credit_note"
             ],
             "title": "Kind",
             "type": "string"
@@ -8507,7 +8508,8 @@
             "enum": [
               "receipt",
               "refund",
-              "opening"
+              "opening",
+              "credit_note"
             ],
             "title": "Kind",
             "type": "string"
@@ -8679,7 +8681,8 @@
             "enum": [
               "receipt",
               "refund",
-              "opening"
+              "opening",
+              "credit_note"
             ],
             "title": "Kind",
             "type": "string"
@@ -14072,7 +14075,8 @@
           "kind": {
             "enum": [
               "payment",
-              "opening"
+              "opening",
+              "debit_note"
             ],
             "title": "Kind",
             "type": "string"
@@ -14235,7 +14239,8 @@
           "kind": {
             "enum": [
               "payment",
-              "opening"
+              "opening",
+              "debit_note"
             ],
             "title": "Kind",
             "type": "string"
@@ -17089,7 +17094,8 @@
                   "enum": [
                     "receipt",
                     "refund",
-                    "opening"
+                    "opening",
+                    "credit_note"
                   ],
                   "type": "string"
                 },
@@ -26988,7 +26994,8 @@
                 {
                   "enum": [
                     "payment",
-                    "opening"
+                    "opening",
+                    "debit_note"
                   ],
                   "type": "string"
                 },

@@ -13,7 +13,7 @@ from pydantic import (
 )
 
 PaymentMode = Literal["cash", "upi", "bank_transfer", "cheque"]
-PaymentKind = Literal["receipt", "refund", "opening"]
+PaymentKind = Literal["receipt", "refund", "opening", "credit_note"]
 PaymentStatusName = Literal["active", "cancelled"]
 AllocTarget = Literal["order", "invoice", "credit", "opening"]
 AllocSource = Literal[

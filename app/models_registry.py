@@ -7,7 +7,9 @@ from app.accounting import models as accounting_models  # noqa: F401
 from app.audit import models as audit_models  # noqa: F401
 from app.auth import models as auth_models  # noqa: F401
 from app.company import models as company_models  # noqa: F401
+from app.credit_notes import models as credit_notes_models  # noqa: F401
 from app.customers import models as customers_models  # noqa: F401
+from app.debit_notes import models as debit_notes_models  # noqa: F401
 from app.files import models as files_models  # noqa: F401
 from app.inventory import models as inventory_models  # noqa: F401
 from app.invoices import models as invoices_models  # noqa: F401

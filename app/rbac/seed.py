@@ -21,6 +21,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
     "Admin": [c for c in ALL_CODES if c != "roles.delete"],
     "Sales Manager": [
         *_m("customers", "sales", "quotations", "invoices", "shipping", "leads"),
+        *_m("credit_notes"),
         "products.view",
         "inventory.view",
         *_c("payments", "view", "create"),
@@ -37,6 +38,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
     ],
     "Purchase Manager": [
         *_m("vendors", "brands", "categories", "purchases", "invoice_ai"),
+        *_m("debit_notes"),
         *_c("vendor_payments", *VENDOR_PAYMENT_ACTIONS),
         *_c("products", "view", "create", "edit"),
         "hsn.view",
@@ -56,6 +58,8 @@ DEFAULT_ROLES: dict[str, list[str]] = {
         *_c("purchases", "view", "approve"),
         *_c("vendor_payments", *VENDOR_PAYMENT_ACTIONS),
         "stock_adjustments.view",
+        *_c("credit_notes", "view", "create"),
+        *_c("debit_notes", "view", "create"),
         "vendors.view",
         "customers.view",
     ],

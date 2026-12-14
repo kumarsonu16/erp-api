@@ -58,7 +58,11 @@ def customer_name_sql() -> Any:
 
 
 def is_proof_missing(p: CustomerPayment) -> bool:
-    return p.kind != "opening" and p.mode != "cash" and p.proof_file_id is None
+    return (
+        p.kind not in ("opening", "credit_note")
+        and p.mode != "cash"
+        and p.proof_file_id is None
+    )
 
 
 def check_payment_date(d: date) -> None:
@@ -292,8 +296,8 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
 def _require_active(p: CustomerPayment) -> None:
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}; proof can't be changed", 409)
-    if p.kind == "opening":
-        raise PaymentError("An opening balance has no proof", 409)
+    if p.kind in ("opening", "credit_note"):
+        raise PaymentError("This entry has no proof", 409)
 
 
 def set_proof(
@@ -442,6 +446,8 @@ OPENING_SCREEN = "Use the opening balance screen"
 def _active_receipt(p: CustomerPayment, *, allow_opening: bool = False) -> None:
     """Receipts are active and real; an opening credit holder is allowed
     only where its money may move (`allow_opening`), never cancelled."""
+    if p.kind == "credit_note" and not allow_opening:
+        raise PaymentError("Cancel the credit note instead", 409)
     if p.kind == "opening" and not allow_opening:
         raise PaymentError(OPENING_SCREEN, 409)
     if p.kind == "refund":
@@ -1084,7 +1090,11 @@ def list_payments(
         conds.append(P.payment_date <= date_to)
     if status is not None:
         conds.append(P.status == status)
-    missing = (P.kind != "opening") & (P.mode != "cash") & P.proof_file_id.is_(None)
+    missing = (
+        P.kind.not_in(("opening", "credit_note"))
+        & (P.mode != "cash")
+        & P.proof_file_id.is_(None)
+    )
     if proof_missing is True:
         conds.append(missing)
     elif proof_missing is False:

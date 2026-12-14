@@ -119,6 +119,16 @@ class StockMovement(UUIDPk, Base):
         ),
         index=True,
     )
+    credit_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("credit_notes.id", name="fk_stock_movements_credit_note_id"),
+        index=True,
+    )
+    debit_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("debit_notes.id", name="fk_stock_movements_debit_note_id"),
+        index=True,
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id")
     )

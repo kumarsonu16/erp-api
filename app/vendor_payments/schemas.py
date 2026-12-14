@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.payments.schemas import Money, PaymentMode, PaymentStatusName
 
-VendorPaymentKind = Literal["payment", "opening"]
+VendorPaymentKind = Literal["payment", "opening", "debit_note"]
 AllocTarget = Literal["bill", "opening", "advance"]
 AllocSource = Literal[
     "manual",

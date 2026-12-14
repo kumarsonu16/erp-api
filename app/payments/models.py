@@ -23,7 +23,7 @@ from app.models_base import Base, Timestamps, UUIDPk
 from app.sales.models import _fk, _in
 
 PAYMENT_MODES = ("cash", "upi", "bank_transfer", "cheque")
-PAYMENT_KINDS = ("receipt", "refund", "opening")
+PAYMENT_KINDS = ("receipt", "refund", "opening", "credit_note")
 PAYMENT_STATUSES = ("active", "cancelled")
 ALLOC_TARGETS = ("order", "invoice", "credit", "opening")
 ALLOC_SOURCES = (
@@ -70,8 +70,13 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
         CheckConstraint(_in("kind", PAYMENT_KINDS), name="ck_customer_payments_kind"),
         CheckConstraint(
             f"(mode IS NOT NULL AND {_in('mode', PAYMENT_MODES)}) OR "
-            "(kind = 'opening' AND mode IS NULL)",
+            "(kind IN ('opening', 'credit_note') AND mode IS NULL)",
             name="ck_customer_payments_mode",
+        ),
+        # the credit holder of a credit note: exactly its note, no other kind
+        CheckConstraint(
+            "(kind = 'credit_note') = (credit_note_id IS NOT NULL)",
+            name="ck_customer_payments_credit_note",
         ),
         CheckConstraint(
             _in("status", PAYMENT_STATUSES), name="ck_customer_payments_status"
@@ -82,13 +87,13 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
 
     number: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     kind: Mapped[str] = mapped_column(
-        String(10), default="receipt", server_default="receipt", nullable=False
+        String(20), default="receipt", server_default="receipt", nullable=False
     )
     customer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False
     )
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
-    # NULL only for kind='opening' (an opening credit moved no money)
+    # NULL only for kind='opening' / 'credit_note' (no money moved)
     mode: Mapped[str | None] = mapped_column(String(20))
     reference: Mapped[str | None] = mapped_column(String(100))
     cheque_date: Mapped[date | None] = mapped_column(Date)
@@ -96,6 +101,8 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     proof_file_id: Mapped[uuid.UUID | None] = _fk("stored_files.id")
+    # set iff kind='credit_note': the note whose credit this row holds
+    credit_note_id: Mapped[uuid.UUID | None] = _fk("credit_notes.id", index=True)
     status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active", nullable=False
     )

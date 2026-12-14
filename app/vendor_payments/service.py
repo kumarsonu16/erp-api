@@ -378,7 +378,7 @@ def _require_active(p: VendorPayment) -> None:
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}; proof can't be changed", 409)
     if p.kind != "payment":
-        raise PaymentError("An opening balance has no proof", 409)
+        raise PaymentError("This entry has no proof", 409)
 
 
 def set_proof(
