@@ -38,7 +38,7 @@ def credit_note_html(db: Session, note: CreditNote) -> str:
     profile = get_profile(db)
     inv = db.get(SalesInvoice, note.invoice_id)
     assert inv is not None
-    seller = _seller(inv, profile)
+    seller = _seller(db, inv, profile)
     lines = svc._lines(db, note.id)
     inv_lines = {
         x.id: x
