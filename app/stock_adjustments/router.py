@@ -176,11 +176,11 @@ def cancel(
     adj_id: uuid.UUID,
     user: Annotated[User, Depends(require("stock_adjustments.delete"))],
     db: Annotated[Session, Depends(get_db)],
-    body: Annotated[CancelIn | None, Body()] = None,
+    body: CancelIn,
 ) -> AdjustmentOut:
     """Reverse the stock moves and the journal; serials return to stock."""
     try:
-        adj = cancel_adjustment(db, user, adj_id, body.reason if body else None)
+        adj = cancel_adjustment(db, user, adj_id, body.reason)
     except AdjustmentError as e:
         raise _http(e) from e
     except (CancelBlocked, ReservedStockConflict, InsufficientStock) as e:

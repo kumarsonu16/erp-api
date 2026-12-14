@@ -35,6 +35,12 @@ __all__ = ["normalise_serial"]
 HELD = ("in_stock", "defective")
 
 
+_REMOVED_MESSAGE = (
+    "Serial {} was taken out of stock by a stock adjustment; "
+    "cancel that adjustment to bring it back"
+)
+
+
 class SerialError(Exception):
     """`field` set -> a 422 tied to that body field; else a plain message."""
 
@@ -64,7 +70,12 @@ def serials_pending_by_product(
     held = dict(
         db.execute(
             select(SerialUnit.product_id, func.count())
-            .where(SerialUnit.product_id.in_(ids), SerialUnit.status.in_(HELD))
+            .where(
+                SerialUnit.product_id.in_(ids),
+                SerialUnit.status.in_(HELD),
+                # taken out of stock by a stock adjustment: not on the shelf
+                SerialUnit.removed_by_adjustment_line_id.is_(None),
+            )
             .group_by(SerialUnit.product_id)
         ).all()
     )
@@ -647,6 +658,8 @@ def update_unit(
 ) -> SerialUnit:
     """Change the fields sent; flushed, not committed."""
     u = _lock_unit(db, unit_id)
+    if u.removed_by_adjustment_line_id is not None:
+        raise SerialError(_REMOVED_MESSAGE.format(u.serial), 409)
     sent = body.model_fields_set
     product = db.get(Product, u.product_id)
     assert product is not None
@@ -744,7 +757,11 @@ def _issued_invoice_number(db: Session, unit_id: uuid.UUID) -> str | None:
 
 
 def _deletable(u: SerialUnit) -> bool:
-    return u.status in HELD and u.customer_id is None
+    return (
+        u.status in HELD
+        and u.customer_id is None
+        and u.removed_by_adjustment_line_id is None
+    )
 
 
 def _delete(db: Session, actor: User | None, u: SerialUnit, reason: str | None):
@@ -803,6 +820,8 @@ def _invoice_block(db: Session, units: Sequence[SerialUnit]) -> str | None:
 def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
     """Hard delete; the unit goes back to pending. Flushed, not committed."""
     u = _lock_unit(db, unit_id)
+    if u.removed_by_adjustment_line_id is not None:
+        raise SerialError(_REMOVED_MESSAGE.format(u.serial), 409)
     if not _deletable(u):
         raise SerialError(
             "Only in-stock or defective units not sold to a customer can be deleted",
@@ -816,6 +835,8 @@ def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
 
 
 def _blocked_word(u: SerialUnit) -> str:
+    if u.removed_by_adjustment_line_id is not None:
+        return "written off by a stock adjustment"
     return u.status if u.status in ("sold", "returned") else "sold"
 
 

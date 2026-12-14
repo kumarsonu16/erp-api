@@ -63,7 +63,15 @@ class ConfirmIn(BaseModel):
 class CancelIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reason: Annotated[str | None, Field(max_length=1000)] = None
+    reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+    @field_validator("reason")
+    @classmethod
+    def _need_reason(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("A reason is required")
+        return v
 
 
 class SerialsIn(BaseModel):

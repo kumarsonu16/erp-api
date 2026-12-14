@@ -65,7 +65,7 @@ def _confirm(client, ctx, aid, serials=None):
     return client.post(f"{SA}/{aid}/confirm", headers=ctx.hdr, json=body)
 
 
-def _cancel(client, ctx, aid, reason=None):
+def _cancel(client, ctx, aid, reason="entered by mistake"):
     return client.post(f"{SA}/{aid}/cancel", headers=ctx.hdr, json={"reason": reason})
 
 
@@ -353,6 +353,72 @@ def test_cancel_rules(client, ctx, db):
     assert (bb.on_hand, bb.avg_cost) == (D(0), D(0))
 
 
+def test_cancel_reason_required(client, ctx, db):
+    p = _product(db, "Why")
+    _receipt(db, p, 5, 10)
+    d = _draft(client, ctx, [_ln(p, "out", "1")])
+    assert _confirm(client, ctx, d["id"]).status_code == 200
+    url = f"{SA}/{d['id']}/cancel"
+    assert client.post(url, headers=ctx.hdr).status_code == 422
+    assert client.post(url, headers=ctx.hdr, json={}).status_code == 422
+    assert client.post(url, headers=ctx.hdr, json={"reason": None}).status_code == 422
+    assert client.post(url, headers=ctx.hdr, json={"reason": "  "}).status_code == 422
+    assert db.get(StockAdjustment, uuid.UUID(d["id"])).status == "confirmed"
+    r = client.post(url, headers=ctx.hdr, json={"reason": " typo "})
+    assert r.status_code == 200 and r.json()["cancel_reason"] == "typo"
+
+
+def test_written_off_serials_are_not_held(client, ctx, db):
+    from app.serials.service import serials_pending_by_product
+
+    p, units = _serial_stock(client, ctx, db, ["W1", "W2", "W3"])
+    _receipt(db, p, 1, 500)  # one more unit of stock, no serial yet
+    assert serials_pending_by_product(db, [p.id])[p.id] == 1
+    d = _draft(client, ctx, [_ln(p, "out", "1")], reason="damaged")
+    lid = d["lines"][0]["id"]
+    assert _confirm(client, ctx, d["id"], {lid: [str(units[0].id)]}).status_code == 200
+    # on hand 3, three units still on the shelf's books -> 1 pending, and the
+    # defective unit that left is not counted as held
+    assert serials_pending_by_product(db, [p.id])[p.id] == 1
+
+    uid = units[0].id
+    r = client.patch(
+        f"/api/crm/serials/{uid}", headers=ctx.hdr, json={"status": "in_stock"}
+    )
+    assert r.status_code == 409 and "stock adjustment" in r.json()["detail"]
+    r = client.patch(f"/api/crm/serials/{uid}", headers=ctx.hdr, json={"notes": "x"})
+    assert r.status_code == 409
+    r = client.delete(f"/api/crm/serials/{uid}", headers=ctx.hdr)
+    assert r.status_code == 409 and "stock adjustment" in r.json()["detail"]
+    db.expire_all()
+    assert db.get(SerialUnit, uid).status == "defective"
+
+
+def test_cancel_refused_when_serial_status_changed(client, ctx, db):
+    p, units = _serial_stock(client, ctx, db, ["C1", "C2"])
+    d = _draft(client, ctx, [_ln(p, "out", "2")], reason="damaged")
+    lid = d["lines"][0]["id"]
+    ids = [str(u.id) for u in units]
+    assert _confirm(client, ctx, d["id"], {lid: ids}).status_code == 200
+    # something flips one unit behind the adjustment's back
+    units[1].status = "sold"
+    db.commit()
+    r = _cancel(client, ctx, d["id"])
+    assert r.status_code == 409 and "C2" in r.json()["detail"]
+    db.expire_all()
+    assert db.get(StockAdjustment, uuid.UUID(d["id"])).status == "confirmed"
+    assert _bal(db, p.id).on_hand == D(0)
+    assert db.get(SerialUnit, units[0].id).status == "defective"
+    units[1].status = "in_stock"  # not the status the adjustment set either
+    db.commit()
+    assert _cancel(client, ctx, d["id"]).status_code == 409
+    units[1].status = "defective"
+    db.commit()
+    assert _cancel(client, ctx, d["id"]).status_code == 200
+    db.expire_all()
+    assert all(db.get(SerialUnit, u.id).status == "in_stock" for u in units)
+
+
 # --- serials ------------------------------------------------------------------------
 
 
@@ -600,8 +666,18 @@ def test_permissions(client, ctx, db):
     assert client.put(f"{SA}/{d['id']}", headers=create, json=body).status_code == 200
     assert client.post(f"{SA}/{d['id']}/confirm", headers=view).status_code == 403
     assert client.post(f"{SA}/{d['id']}/confirm", headers=create).status_code == 200
-    assert client.post(f"{SA}/{d['id']}/cancel", headers=create).status_code == 403
-    assert client.post(f"{SA}/{d['id']}/cancel", headers=delete_).status_code == 200
+    assert (
+        client.post(
+            f"{SA}/{d['id']}/cancel", headers=create, json={"reason": "x"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"{SA}/{d['id']}/cancel", headers=delete_, json={"reason": "x"}
+        ).status_code
+        == 200
+    )
     e = client.post(SA, headers=create, json=body).json()
     assert client.delete(f"{SA}/{e['id']}", headers=view).status_code == 403
     assert client.delete(f"{SA}/{e['id']}", headers=create).status_code == 204

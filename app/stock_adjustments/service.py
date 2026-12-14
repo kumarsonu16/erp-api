@@ -411,7 +411,7 @@ def confirm_adjustment(
         adj.number = next_number(db, "stock_adjustment", adj.adj_date)
         wh = main_warehouse(db)
         balances = _lock_balances(db, set(products), wh)
-        # Fixed order across products so concurrent confirms cannot deadlock.
+        # Products in id order, the order the balances were locked in above.
         for ln in sorted(lines, key=lambda x: (str(x.product_id), x.position)):
             product = products[ln.product_id]
             if ln.direction == "in":
@@ -506,7 +506,7 @@ def cancel_adjustment(
         in_line_ids = [ln.id for ln in lines if ln.direction == "in"]
         out_line_ids = [ln.id for ln in lines if ln.direction == "out"]
         serials_removed = _remove_in_serials(db, actor, in_line_ids)
-        restored = _restore_out_serials(db, actor, out_line_ids)
+        restored = _restore_out_serials(db, actor, out_line_ids, adj.reason)
 
         # Restore what went out first, so the checks on what came in see it.
         returned = []
@@ -603,7 +603,7 @@ def _remove_in_serials(db: Session, actor: User, line_ids: list[uuid.UUID]) -> i
     units = db.scalars(
         select(SerialUnit)
         .where(SerialUnit.stock_adjustment_line_id.in_(line_ids))
-        .order_by(SerialUnit.serial, SerialUnit.id)
+        .order_by(SerialUnit.id)
         .with_for_update()
         .execution_options(populate_existing=True)
     ).all()
@@ -622,8 +622,11 @@ def _remove_in_serials(db: Session, actor: User, line_ids: list[uuid.UUID]) -> i
     return len(units)
 
 
-def _restore_out_serials(db: Session, actor: User, line_ids: list[uuid.UUID]) -> int:
-    """Units an out line took off the shelf go back to in stock."""
+def _restore_out_serials(
+    db: Session, actor: User, line_ids: list[uuid.UUID], reason: str
+) -> int:
+    """Units an out line took off the shelf go back to in stock; refused when
+    one no longer has the status the adjustment gave it."""
     if not line_ids:
         return 0
     units = db.scalars(
@@ -633,6 +636,12 @@ def _restore_out_serials(db: Session, actor: User, line_ids: list[uuid.UUID]) ->
         .with_for_update()
         .execution_options(populate_existing=True)
     ).all()
+    expected = "defective" if reason == "damaged" else "written_off"
+    for u in units:
+        if u.status != expected:
+            raise CancelBlocked(
+                f"Cannot cancel: serial {u.serial} is now {u.status.replace('_', ' ')}"
+            )
     for u in units:
         before = u.status
         u.status = "in_stock"
