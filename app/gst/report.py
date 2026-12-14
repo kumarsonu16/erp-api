@@ -23,11 +23,9 @@ from sqlalchemy.orm import Session
 from app.accounting.labels import source_labels
 from app.accounting.models import Account, JournalEntry, JournalLine
 from app.credit_notes.models import CreditNote
-from app.customers.models import Customer
 from app.debit_notes.models import DebitNote
 from app.gst.models import GstPayment
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
-from app.payments.service import customer_name_sql
 from app.purchases.models import PurchaseInvoice
 from app.vendors.models import Vendor
 
@@ -96,9 +94,14 @@ def _joined(stmt):
     )
 
 
-def walk(db: Session, first: date, last: date) -> list[dict[str, Any]]:
+def _counted(today: date):
+    return (JournalEntry.source_type == PAYMENT) | (JournalEntry.entry_date <= today)
+
+
+def walk(db: Session, first: date, last: date, today: date) -> list[dict[str, Any]]:
     """Month rows from `first` to `last` (month starts). Credit brought in is
-    whatever input credit all earlier months left over."""
+    whatever input credit all earlier months left over. Entries dated after
+    `today` are ignored (GST payments excepted: they count by for_month)."""
     keys = month_keys(first, last)
     if not keys:
         return []
@@ -113,7 +116,11 @@ def walk(db: Session, first: date, last: date) -> list[dict[str, Any]]:
                 func.coalesce(func.sum(net), 0),
             )
         )
-        .where(Account.code.in_(list(OUTPUT) + list(INPUT)), month <= keys[-1])
+        .where(
+            Account.code.in_(list(OUTPUT) + list(INPUT)),
+            month <= keys[-1],
+            _counted(today),
+        )
         .group_by(text("1, 2, 3"))
     ).all()
     heads: dict[str, dict[str, list[Decimal]]] = {}
@@ -232,17 +239,15 @@ def _parties(
                 _q(tax.get(i)),
             )
     if sids := ids.get("credit_note"):
-        for i, name, gstin, t in db.execute(
+        for i, snap, t in db.execute(
             select(
-                CreditNote.id,
-                customer_name_sql(),
-                Customer.gstin,
-                CreditNote.taxable_total,
+                CreditNote.id, SalesInvoice.customer_snapshot, CreditNote.taxable_total
             )
-            .join(Customer, Customer.id == CreditNote.customer_id)
+            .join(SalesInvoice, SalesInvoice.id == CreditNote.invoice_id)
             .where(CreditNote.id.in_(sids))
         ):
-            out[("credit_note", i)] = (name, gstin, _q(t))
+            snap = snap or {}
+            out[("credit_note", i)] = (snap.get("name"), snap.get("gstin"), _q(t))
     if sids := ids.get("purchase_invoice"):
         for i, name, gstin, t in db.execute(
             select(
@@ -262,7 +267,9 @@ def _parties(
     return out
 
 
-def _documents(db: Session, first: date, last: date) -> list[dict[str, Any]]:
+def _documents(
+    db: Session, first: date, last: date, today: date
+) -> list[dict[str, Any]]:
     keys = month_keys(first, last)
     month = _month_expr()
     codes = list(OUTPUT) + list(INPUT)
@@ -270,7 +277,12 @@ def _documents(db: Session, first: date, last: date) -> list[dict[str, Any]]:
         _joined(
             select(JournalEntry, Account.code, JournalLine.debit, JournalLine.credit)
         )
-        .where(Account.code.in_(codes), month >= keys[0], month <= keys[-1])
+        .where(
+            Account.code.in_(codes),
+            month >= keys[0],
+            month <= keys[-1],
+            _counted(today),
+        )
         .order_by(JournalEntry.entry_date, JournalEntry.number)
     ).all()
     entries: dict[uuid.UUID, JournalEntry] = {}
@@ -320,21 +332,24 @@ def _documents(db: Session, first: date, last: date) -> list[dict[str, Any]]:
 def build_report(db: Session, period: str, month: date, today: date) -> dict[str, Any]:
     first, last, label = period_bounds(period, month)
     last = min(last, today.replace(day=1))
-    if first > last:
-        months: list[dict[str, Any]] = []
-    else:
-        months = walk(db, first, last)
+    months: list[dict[str, Any]] = []
+    if first <= last:
+        # walk the whole FY so the carry into `first` is the same one the
+        # Business summary shows, then keep the period's months
+        fy = fy_start(first)
+        months = [
+            m for m in walk(db, fy, last, today) if m["month"] >= month_key(first)
+        ]
     heads = []
     for h in HEADS:
         c = sum((m["heads"][h][0] for m in months), ZERO)
         p = sum((m["heads"][h][1] for m in months), ZERO)
         g = sum((m["heads"][h][2] for m in months), ZERO)
         heads.append({"head": h, "collected": c, "paid": p, "paid_to_govt": g})
-    collected = sum((h["collected"] for h in heads), ZERO)
-    paid = sum((h["paid"] for h in heads), ZERO)
-    govt = sum((h["paid_to_govt"] for h in heads), ZERO)
     credit_in = months[0]["credit_in"] if months else ZERO
-    available = collected - paid - credit_in - govt
+    to_pay = sum((m["to_pay"] for m in months), ZERO)
+    carried = months[-1]["credit_carried"] if months else ZERO
+    available = to_pay - carried
     return {
         "period": {
             "from_": first,
@@ -344,10 +359,10 @@ def build_report(db: Session, period: str, month: date, today: date) -> dict[str
         "heads": heads,
         "credit_in": credit_in,
         "available": available,
-        "to_pay": max(ZERO, available),
-        "credit_carried": max(ZERO, -available),
+        "to_pay": to_pay,
+        "credit_carried": carried,
         "months": [{k: v for k, v in m.items() if k != "heads"} for m in months],
-        "documents": _documents(db, first, last) if months else [],
+        "documents": _documents(db, first, last, today) if months else [],
     }
 
 
@@ -359,7 +374,11 @@ CSV_HEAD = [
 
 def _safe(v: str) -> str:
     """Stop spreadsheets reading a text cell as a formula (CSV injection)."""
-    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+    return (
+        "'" + v
+        if v.lstrip()[:1] in ("=", "+", "-", "@") or v[:1] in ("\t", "\r")
+        else v
+    )
 
 
 def report_csv(rep: dict[str, Any]) -> str:

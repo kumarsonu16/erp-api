@@ -10,14 +10,23 @@ import pytest
 from app.accounting import posting
 from app.accounting.service import LineIn
 from app.auth.service import create_user
+from app.business_summary import router as bsrouter
 from app.credit_notes import service as cnsvc
+from app.debit_notes import service as dnsvc
 from app.gst import report_router as grouter
 from app.gst import service as gsvc
 from app.gst.report import _safe
 from app.invoices import service as isvc
 from app.payments import service as psvc
+from app.vendor_payments import allocations as alloc
+from tests.purchase_fixtures import URL as BILL_URL
+from tests.purchase_fixtures import fake, padmin, pclient  # noqa: F401
 from tests.test_credit_notes import confirmed_note, ctx, ln, sold  # noqa: F401
+from tests.test_debit_notes import ONE, bill_lines, make_bill
+from tests.test_debit_notes import confirmed_note as confirmed_dn
+from tests.test_debit_notes import ln as dln
 from tests.test_payments_hooks import TODAY as INV_TODAY
+from tests.test_payments_hooks import cancel_inv
 from tests.test_quotations import seeded  # noqa: F401
 from tests.test_rbac import _hdr, _make
 from tests.test_sales_orders import _role_with
@@ -30,7 +39,7 @@ PAY = "/api/crm/gst-payments"
 
 @pytest.fixture(autouse=True)
 def fixed_today(monkeypatch):
-    for m in (gsvc, grouter, isvc, psvc, cnsvc):
+    for m in (gsvc, grouter, isvc, psvc, cnsvc, bsrouter, dnsvc, alloc):
         monkeypatch.setattr(m, "today_ist", lambda: TODAY)
 
 
@@ -223,7 +232,7 @@ def test_csv_and_safe(client, db, acct):
     assert lines[1].startswith(
         "2026-12-02,Other,test entry,,,0.00,100.00,0.00,0.00,0.00,100.00,Other"
     )
-    for v in ("=1+1", "+1", "-1", "@x"):
+    for v in ("=1+1", "+1", "-1", "@x", " =1", "\t+1"):
         assert _safe(v) == "'" + v
     assert _safe("Acme") == "Acme"
 
@@ -237,3 +246,87 @@ def test_validation_and_permission(client, db, acct):
     assert client.get(URL, headers=h).status_code == 403
     assert client.get(URL + ".csv", headers=h).status_code == 403
     assert client.get(URL).status_code == 401
+
+
+def summary_gst(client, hdr):
+    r = client.get("/api/crm/business-summary", headers=hdr)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_period_header_follows_months_and_matches_summary(client, db, acct):
+    """Oct owes 1000, Nov is a 700 credit month, Dec nets 300 against it."""
+    output(db, date(2026, 10, 5), "1000")
+    inward(db, date(2026, 11, 5), "700")
+    output(db, date(2026, 12, 5), "300")
+    dec = get(client, acct, period="month", month="2026-12")
+    assert (dec["credit_in"], dec["to_pay"], dec["credit_carried"]) == (
+        "700.00", "0.00", "400.00",
+    )  # fmt: skip
+    tile = summary_gst(client, acct)["gst"]
+    assert tile["to_pay"] == dec["to_pay"] and tile["credit_carried"] == "400.00"
+    q = get(client, acct, period="quarter", month="2026-12")
+    assert (q["credit_in"], q["to_pay"], q["credit_carried"]) == (
+        "0.00", "1000.00", "400.00",
+    )  # fmt: skip
+    assert q["heads"][0]["collected"] == "1300.00" and q["heads"][0]["paid"] == "700.00"
+    fy = get(client, acct, period="fy", month="2026-12")
+    assert (fy["to_pay"], fy["credit_carried"]) == ("1000.00", "400.00")
+    nov = get(client, acct, period="month", month="2026-11")
+    assert (nov["credit_in"], nov["to_pay"], nov["credit_carried"]) == (
+        "0.00", "0.00", "700.00",
+    )  # fmt: skip
+    gm = {m["month"]: m for m in summary_gst(client, acct)["gst_months"]}
+    for m in fy["months"]:
+        assert gm[m["month"]]["to_pay"] == m["to_pay"]
+        assert gm[m["month"]]["credit_carried"] == m["credit_carried"]
+
+
+def test_future_dated_entries_are_ignored(client, db, acct):
+    output(db, date(2026, 12, 5), "100")
+    output(db, date(2026, 12, 20), "900")  # after today (Dec 14)
+    got = get(client, acct)
+    assert got["to_pay"] == "100.00" and len(got["documents"]) == 1
+    assert summary_gst(client, acct)["gst"]["collected"] == "100.00"
+
+
+def test_bill_debit_note_and_cancel_rows(pclient, padmin, db, fake, acct):
+    b = make_bill(pclient, padmin, fake, ONE, number="B/1")
+    (line,) = bill_lines(db, b)
+    dn = confirmed_dn(pclient, padmin, b, [dln(line, "1")])
+    b2 = make_bill(pclient, padmin, fake, ONE, number="B/2")
+    r = pclient.post(
+        f"{BILL_URL}/{b2['id']}/cancel", headers=padmin, json={"reason": "x"}
+    )
+    assert r.status_code == 200, r.text
+    got = get(pclient, padmin, period="fy", month="2026-12")
+    docs = got["documents"]
+    bill = next(d for d in docs if d["label"] == b["number"])
+    assert bill["kind"] == "Bill" and bill["group"] == "Purchases"
+    assert (bill["taxable"], bill["cgst"], bill["sgst"], bill["total"]) == (
+        "2000.00", "180.00", "180.00", "360.00",
+    )  # fmt: skip
+    assert bill["party"] == "Digit Computers Pvt Ltd" and bill["gstin"]
+    note = next(d for d in docs if d["kind"] == "Debit note")
+    assert note["label"] == dn["number"] and note["group"] == "Purchases"
+    assert (note["taxable"], note["cgst"], note["total"]) == (
+        "-1000.00",
+        "-90.00",
+        "-180.00",
+    )
+    rows = [d for d in docs if d["label"] == b2["number"]]
+    assert [(d["taxable"], d["total"]) for d in rows] == [
+        ("2000.00", "360.00"), ("-2000.00", "-360.00"),
+    ]  # fmt: skip
+    # CGST paid: 180 (bill) - 90 (debit note) + 0 (cancelled pair)
+    assert got["heads"][0]["paid"] == "90.00"
+
+
+def test_cancelled_invoice_rows(client, db, acct, ctx):
+    s = sold(client, db, ctx, qty="2")
+    cancel_inv(client, ctx, s.inv["id"])
+    docs = get(client, acct, period="fy", month="2026-12")["documents"]
+    rows = [d for d in docs if d["label"] == s.inv["number"]]
+    assert len(rows) == 2 and rows[0]["kind"] == "Invoice"
+    assert D(rows[0]["taxable"]) > 0 and D(rows[1]["taxable"]) == -D(rows[0]["taxable"])
+    assert D(rows[1]["total"]) == -D(rows[0]["total"]) < 0

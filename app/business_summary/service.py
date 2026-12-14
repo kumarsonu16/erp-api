@@ -25,6 +25,9 @@ _PREFIX = {
     "purchase_invoice": "Bill",
     "payment_move": "Advance applied",
     "vendor_payment_move": "Advance applied",
+    "credit_note": "Credit note",
+    "debit_note": "Debit note",
+    "gst_payment": "GST payment",
 }
 
 
@@ -36,7 +39,9 @@ def _gst_months(db: Session, today: date) -> list[dict[str, Any]]:
     keep = ("month", "collected", "paid", "paid_to_govt", "to_pay", "credit_carried")
     return [
         {k: m[k] for k in keep}
-        for m in gst_report.walk(db, gst_report.fy_start(today), today.replace(day=1))
+        for m in gst_report.walk(
+            db, gst_report.fy_start(today), today.replace(day=1), today
+        )
     ]
 
 
@@ -52,7 +57,7 @@ def _cash(db: Session, today: date) -> dict[str, Decimal]:
     return {"cash": by.get(CASH, ZERO), "bank": by.get(BANK, ZERO)}
 
 
-def _label(e: JournalEntry, labels: dict) -> str:
+def entry_label(e: JournalEntry, labels: dict) -> str:
     number = labels.get((e.source_type, e.source_id)) if e.source_id else None
     prefix = _PREFIX.get(e.source_type or "")
     if number and prefix:
@@ -78,7 +83,7 @@ def _recent_cash(db: Session, today: date) -> list[dict[str, Any]]:
     return [
         {
             "date": e.entry_date,
-            "label": _label(e, labels),
+            "label": entry_label(e, labels),
             "source_type": e.source_type,
             "source_id": str(e.source_id) if e.source_id else None,
             "account": "cash" if code == CASH else "bank",
