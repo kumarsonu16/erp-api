@@ -1,7 +1,8 @@
 """credit and debit notes: documents, lines, links, payment kinds, permissions
 
 Adds credit_notes / credit_note_lines and debit_notes / debit_note_lines, links
-stock movements and serial units to them, adds the payment kinds 'credit_note'
+stock movements to them, adds credit_note_line_serials / debit_note_line_serials
+(serial units picked on or returned by a note line), adds the payment kinds 'credit_note'
 (customer, kind column widened to 20) and 'debit_note' (vendor) with their note
 ids, and grants the new credit_notes / debit_notes permissions to the system
 Admin, Sales Manager, Purchase Manager and Accountant roles.
@@ -171,6 +172,25 @@ def _link(table: str, col: str, target: str, name: str | None = None) -> None:
     op.create_index(f"ix_{table}_{col}", table, [col])
 
 
+def _line_serials(table: str, line_col: str, line_table: str) -> None:
+    op.create_table(
+        table,
+        sa.Column("id", uid, primary_key=True),
+        sa.Column(
+            line_col,
+            uid,
+            sa.ForeignKey(f"{line_table}.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "serial_unit_id", uid, sa.ForeignKey("serial_units.id"), nullable=False
+        ),
+        sa.UniqueConstraint(line_col, "serial_unit_id", name=f"uq_{table}"),
+    )
+    op.create_index(f"ix_{table}_{line_col}", table, [line_col])
+    op.create_index(f"ix_{table}_serial_unit_id", table, ["serial_unit_id"])
+
+
 def _unlink(table: str, col: str, name: str | None = None) -> None:
     op.drop_index(f"ix_{table}_{col}", table_name=table)
     op.drop_constraint(name or f"fk_{table}_{col}", table, type_="foreignkey")
@@ -214,8 +234,11 @@ def upgrade() -> None:
     # --- stock movements and serial units -------------------------------------
     _link("stock_movements", "credit_note_id", "credit_notes")
     _link("stock_movements", "debit_note_id", "debit_notes")
-    _link("serial_units", "credit_note_line_id", "credit_note_lines")
-    _link("serial_units", "returned_by_debit_note_line_id", "debit_note_lines")
+    # serial units picked on (draft) or taken back by (confirmed) a note line
+    _line_serials(
+        "credit_note_line_serials", "credit_note_line_id", "credit_note_lines"
+    )
+    _line_serials("debit_note_line_serials", "debit_note_line_id", "debit_note_lines")
 
     # --- payment kinds ------------------------------------------------------------
     op.alter_column(
@@ -336,8 +359,8 @@ def downgrade() -> None:
         existing_nullable=False,
         existing_server_default="receipt",
     )
-    _unlink("serial_units", "returned_by_debit_note_line_id")
-    _unlink("serial_units", "credit_note_line_id")
+    op.drop_table("debit_note_line_serials")
+    op.drop_table("credit_note_line_serials")
     _unlink("stock_movements", "debit_note_id")
     _unlink("stock_movements", "credit_note_id")
 

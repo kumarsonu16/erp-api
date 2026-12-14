@@ -18,11 +18,13 @@ from app.credit_notes.models import (
     CREDIT_REASONS,
     CreditNote,
     CreditNoteLine,
+    CreditNoteLineSerial,
 )
 from app.debit_notes.models import (
     DEBIT_REASONS,
     DebitNote,
     DebitNoteLine,
+    DebitNoteLineSerial,
 )
 from app.inventory.models import Product, StockMovement
 from app.inventory.service import main_warehouse
@@ -269,7 +271,7 @@ def test_movement_can_link_notes(db):
         db.flush()
 
 
-def test_serial_links_are_not_sources(db):
+def test_note_line_serials(db):
     v = _vendor(db)
     bill = _bill(db, v)
     bl = _bill_line(db, bill)
@@ -296,25 +298,31 @@ def test_serial_links_are_not_sources(db):
     )
     db.add_all([cl, dl])
     db.flush()
-    # with a real source, both links are accepted
     u = SerialUnit(
-        product_id=bl.product_id,
-        serial="R1",
-        purchase_invoice_line_id=bl.id,
-        credit_note_line_id=cl.id,
-        returned_by_debit_note_line_id=dl.id,
+        product_id=bl.product_id, serial="R1", purchase_invoice_line_id=bl.id
     )
     db.add(u)
     db.flush()
-    # the links alone are not a source
-    _rejects(
-        db, SerialUnit(product_id=bl.product_id, serial="R2", credit_note_line_id=cl.id)
+    db.add_all(
+        [
+            CreditNoteLineSerial(credit_note_line_id=cl.id, serial_unit_id=u.id),
+            DebitNoteLineSerial(debit_note_line_id=dl.id, serial_unit_id=u.id),
+        ]
     )
-    _rejects(
-        db,
-        SerialUnit(
-            product_id=bl.product_id, serial="R3", returned_by_debit_note_line_id=dl.id
-        ),
+    db.flush()
+    # once per line
+    _rejects(db, CreditNoteLineSerial(credit_note_line_id=cl.id, serial_unit_id=u.id))
+    _rejects(db, DebitNoteLineSerial(debit_note_line_id=dl.id, serial_unit_id=u.id))
+    # the link rows go with their line
+    db.delete(cl)
+    db.delete(dl)
+    db.flush()
+    db.expire_all()
+    for m in (CreditNoteLineSerial, DebitNoteLineSerial):
+        assert db.scalars(select(m).where(m.serial_unit_id == u.id)).all() == []
+    # serial_units carries no note columns
+    assert not {"credit_note_line_id", "returned_by_debit_note_line_id"} & set(
+        SerialUnit.__table__.columns.keys()
     )
 
 
@@ -385,7 +393,14 @@ def test_default_roles_get_note_perms(db, seeded):  # noqa: F811
 
 
 def test_migration_0028_up_down_up():
-    tables = {"credit_notes", "credit_note_lines", "debit_notes", "debit_note_lines"}
+    tables = {
+        "credit_notes",
+        "credit_note_lines",
+        "credit_note_line_serials",
+        "debit_notes",
+        "debit_note_lines",
+        "debit_note_line_serials",
+    }
     with PostgresContainer("postgres:16", driver="psycopg") as pg:
         url = pg.get_connection_url()
         cfg = Config(str(API_DIR / "alembic.ini"))
@@ -443,7 +458,15 @@ def test_migration_0028_up_down_up():
             }  # fmt: skip
             assert role_codes("Custom SM") == set()
             cols = {c["name"] for c in insp.get_columns("serial_units")}
-            assert {"credit_note_line_id", "returned_by_debit_note_line_id"} <= cols
+            assert not {"credit_note_line_id", "returned_by_debit_note_line_id"} & cols
+            assert {
+                c["name"] for c in insp.get_columns("credit_note_line_serials")
+            } == {"id", "credit_note_line_id", "serial_unit_id"}
+            assert {c["name"] for c in insp.get_columns("debit_note_line_serials")} == {
+                "id",
+                "debit_note_line_id",
+                "serial_unit_id",
+            }
             mcols = {c["name"] for c in insp.get_columns("stock_movements")}
             assert {"credit_note_id", "debit_note_id"} <= mcols
             assert "credit_note_id" in {
@@ -461,8 +484,6 @@ def test_migration_0028_up_down_up():
                 "SELECT 1 FROM permissions WHERE code LIKE 'credit\\_notes.%' "
                 "OR code LIKE 'debit\\_notes.%'"
             )
-            cols = {c["name"] for c in insp.get_columns("serial_units")}
-            assert "credit_note_line_id" not in cols
             assert "credit_note_id" not in {
                 c["name"] for c in insp.get_columns("customer_payments")
             }

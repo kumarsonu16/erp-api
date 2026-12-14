@@ -2,11 +2,22 @@
 (number, stock back, serials, journal, the credit applied to the invoice)
 and cancel.
 
-Lock order (confirm and cancel): the invoice row -> the credit note row ->
-the number sequence -> MAIN stock balances (product order) -> serial units
-(id order) -> customer payment / allocation rows -> the journal counter.
-Locking the invoice first serialises everything that returns goods from it
-(two notes can't both take the last units) and the invoice's own cancel.
+Lock order, as taken:
+- confirm: invoice row -> credit note row -> CN number sequence -> MAIN
+  stock balances of back-in-stock products (product id order) -> the serial
+  units on its lines (id order) -> the new holder payment (no wait) -> the
+  journal counter (note entry, then the holder's move entries).
+- cancel: invoice row -> credit note row -> MAIN balances of the products
+  that came back (product id order) -> the serial units on its lines (id
+  order) -> the holder payment -> its allocation rows -> the journal counter
+  (reverse moves, then the note's reversal).
+- draft create / update / delete: invoice row -> credit note row -> the
+  picked serial units (id order).
+No order row is locked. Locking the invoice first serialises everything that
+returns goods from it (two notes can't both take the last units) and the
+invoice's own cancel (which locks order -> invoice). Serial provenance (draft
+picks and units taken back) lives in credit_note_line_serials; a unit is on
+at most one live pick (see `_check_pick_conflicts`), checked under its lock.
 The note's credit is held by a `CustomerPayment` of kind 'credit_note' (mode
 NULL, number = the note's number) that goes through the allocation moves
 like any receipt. Confirm and cancel commit; draft functions flush."""
@@ -25,7 +36,12 @@ from app.accounting.posting import original_entry, post_credit_note, reverse_sou
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
-from app.credit_notes.models import REASON_LABELS, CreditNote, CreditNoteLine
+from app.credit_notes.models import (
+    REASON_LABELS,
+    CreditNote,
+    CreditNoteLine,
+    CreditNoteLineSerial,
+)
 from app.credit_notes.schemas import (
     CreditNoteIn,
     CreditNoteInvoice,
@@ -303,8 +319,11 @@ def _check_body(
 ) -> tuple[dict[uuid.UUID, Any], dict[uuid.UUID, Product], dict[uuid.UUID, SerialUnit]]:
     """Lines are on the invoice, once each, within what's left to return;
     serial picks are units sold on that line, still with the customer, and
-    not picked on another draft of this invoice. Returns the invoice lines,
-    products and picked units."""
+    not on another live note (`_check_pick_conflicts`). Returns the invoice
+    lines, products and picked units."""
+    # serial units FOR UPDATE (after the invoice and note rows): pick
+    # conflicts are checked under their locks
+    _lock_unit_ids(db, {sid for ln in items for sid in ln.serial_ids})
     ilines = _invoice_lines(db, inv.id)
     prods = _products(db, {il.product_id for il in ilines.values()})
     returned = _returned(db, inv.id)
@@ -357,38 +376,64 @@ def _check_body(
     return ilines, prods, picked
 
 
+def _lock_unit_ids(db: Session, ids: Iterable[uuid.UUID]) -> list[SerialUnit]:
+    want = sorted(set(ids))
+    if not want:
+        return []
+    return list(
+        db.scalars(
+            select(SerialUnit)
+            .where(SerialUnit.id.in_(want))
+            .order_by(SerialUnit.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
 def _check_pick_conflicts(
     db: Session,
     inv: SalesInvoice,
     note_id: uuid.UUID | None,
     units: list[SerialUnit],
 ) -> None:
-    """A unit picked on another draft credit note of this invoice can't be
-    picked again (a stale pick on another invoice's draft is overwritten)."""
-    line_ids = {u.credit_note_line_id for u in units if u.credit_note_line_id}
-    if not line_ids:
+    """Callers hold the units' locks. A unit can be on one live pick at a
+    time: refused when another draft credit note (any invoice) has it, or a
+    confirmed one of this invoice took it back. A confirmed note of an
+    earlier sale doesn't block it: the unit was sold again since (it is
+    returnable here), so it can come back again; that older note's cancel is
+    refused by its own checks."""
+    if not units:
         return
+    by_id = {u.id: u for u in units}
     conds = [
-        CreditNoteLine.id.in_(line_ids),
-        CreditNote.status == "draft",
-        CreditNote.invoice_id == inv.id,
+        CreditNoteLineSerial.serial_unit_id.in_(list(by_id)),
+        CreditNote.status != "cancelled",
+        or_(CreditNote.status == "draft", CreditNote.invoice_id == inv.id),
     ]
     if note_id is not None:
         conds.append(CreditNote.id != note_id)
-    busy = set(
-        db.scalars(
-            select(CreditNoteLine.id)
-            .join(CreditNote, CreditNote.id == CreditNoteLine.credit_note_id)
-            .where(*conds)
+    rows = db.execute(
+        select(
+            CreditNoteLineSerial.serial_unit_id, CreditNote.status, SalesInvoice.number
         )
-    )
-    for u in units:
-        if u.credit_note_line_id in busy:
-            raise CreditNoteError(
-                f"Serial {u.serial} is already picked on another draft credit "
-                "note of this invoice",
-                422,
-            )
+        .join(
+            CreditNoteLine,
+            CreditNoteLine.id == CreditNoteLineSerial.credit_note_line_id,
+        )
+        .join(CreditNote, CreditNote.id == CreditNoteLine.credit_note_id)
+        .join(SalesInvoice, SalesInvoice.id == CreditNote.invoice_id)
+        .where(*conds)
+        .order_by(CreditNoteLineSerial.serial_unit_id)
+    ).all()
+    if rows:
+        uid, status, inv_no = rows[0]
+        where = (
+            f"another draft credit note (invoice {inv_no})"
+            if status == "draft"
+            else "a confirmed credit note of this invoice"
+        )
+        raise CreditNoteError(f"Serial {by_id[uid].serial} is already on {where}", 422)
 
 
 # --- amounts -----------------------------------------------------------------------
@@ -457,8 +502,7 @@ def _replace_lines(
     db: Session, inv: SalesInvoice, note: CreditNote, items: list[CreditNoteLineIn]
 ) -> list[CreditNoteLine]:
     ilines, _, picked = _check_body(db, inv, note.id, items)
-    _clear_picks(db, note.id)
-    for old in _lines(db, note.id):
+    for old in _lines(db, note.id):  # their picks go with them (cascade)
         db.delete(old)
     db.flush()
     rows = [
@@ -475,39 +519,32 @@ def _replace_lines(
     ]
     db.add_all(rows)
     db.flush()
-    for row, ln in zip(rows, items, strict=True):
-        for sid in ln.serial_ids:
-            picked[sid].credit_note_line_id = row.id
+    db.add_all(
+        CreditNoteLineSerial(credit_note_line_id=row.id, serial_unit_id=sid)
+        for row, ln in zip(rows, items, strict=True)
+        for sid in ln.serial_ids
+        if sid in picked
+    )
     _price(db, inv, note, rows, ilines)
     db.flush()
     return rows
 
 
-def _clear_picks(db: Session, note_id: uuid.UUID) -> None:
-    """Draft picks of the note's lines are let go (units unchanged)."""
-    for u in db.scalars(
-        select(SerialUnit)
-        .join(CreditNoteLine, CreditNoteLine.id == SerialUnit.credit_note_line_id)
-        .where(CreditNoteLine.credit_note_id == note_id)
-        .execution_options(populate_existing=True)
-    ):
-        u.credit_note_line_id = None
-    db.flush()
-
-
 def _picks(
     db: Session, line_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, list[SerialUnit]]:
+    """Units on each note line (draft picks / taken back), by serial."""
     out: dict[uuid.UUID, list[SerialUnit]] = {lid: [] for lid in line_ids}
     if not line_ids:
         return out
-    for u in db.scalars(
-        select(SerialUnit)
-        .where(SerialUnit.credit_note_line_id.in_(line_ids))
+    for lid, u in db.execute(
+        select(CreditNoteLineSerial.credit_note_line_id, SerialUnit)
+        .join(SerialUnit, SerialUnit.id == CreditNoteLineSerial.serial_unit_id)
+        .where(CreditNoteLineSerial.credit_note_line_id.in_(line_ids))
         .order_by(SerialUnit.serial)
         .execution_options(populate_existing=True)
-    ):
-        out[u.credit_note_line_id].append(u)  # type: ignore[index]
+    ).all():
+        out[lid].append(u)
     return out
 
 
@@ -595,8 +632,7 @@ def delete_note(db: Session, actor: User, note_id: uuid.UUID) -> None:
     if note.status != "draft":
         raise CreditNoteError("Only a draft can be deleted", 409)
     _audit(db, actor, note, "deleted", before=_head_audit(note, _lines(db, note.id)))
-    _clear_picks(db, note.id)
-    db.delete(note)
+    db.delete(note)  # lines and their picks cascade
     db.flush()
 
 
@@ -623,25 +659,22 @@ def _lock_balances(
     }
 
 
-def _lock_units(db: Session, line_ids: Sequence[uuid.UUID]) -> list[SerialUnit]:
-    """Units linked to the note's lines, FOR UPDATE in id order."""
-    if not line_ids:
-        return []
-    ids = list(
-        db.scalars(
-            select(SerialUnit.id).where(SerialUnit.credit_note_line_id.in_(line_ids))
-        )
-    )
-    if not ids:
-        return []
-    units = db.scalars(
-        select(SerialUnit)
-        .where(SerialUnit.id.in_(ids))
-        .order_by(SerialUnit.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
+def _lock_units(
+    db: Session, line_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[SerialUnit]]:
+    """Units on the note's lines (from credit_note_line_serials), FOR UPDATE
+    in id order; by line."""
+    links = db.execute(
+        select(
+            CreditNoteLineSerial.credit_note_line_id,
+            CreditNoteLineSerial.serial_unit_id,
+        ).where(CreditNoteLineSerial.credit_note_line_id.in_(list(line_ids)))
     ).all()
-    return [u for u in units if u.credit_note_line_id in set(line_ids)]
+    units = {u.id: u for u in _lock_unit_ids(db, [uid for _, uid in links])}
+    out: dict[uuid.UUID, list[SerialUnit]] = {}
+    for lid, uid in links:
+        out.setdefault(lid, []).append(units[uid])
+    return out
 
 
 def _sale_costs(db: Session, inv: SalesInvoice) -> dict[uuid.UUID, Decimal]:
@@ -704,12 +737,12 @@ def confirm_note(db: Session, actor: User | None, note_id: uuid.UUID) -> CreditN
         wh = main_warehouse(db)
         back = [ln for ln in lines if ln.back_in_stock]
         _lock_balances(db, {ln.product_id for ln in back}, wh)
-        units = _lock_units(db, [ln.id for ln in lines])
+        by_line = _lock_units(db, [ln.id for ln in lines])
+        _check_pick_conflicts(
+            db, inv, note.id, [u for us in by_line.values() for u in us]
+        )
         _, ok = _returnable_units(db, inv, list(ilines))
         sold = _sold_units(db, list(ilines))
-        by_line: dict[uuid.UUID, list[SerialUnit]] = {}
-        for u in units:
-            by_line.setdefault(u.credit_note_line_id, []).append(u)  # type: ignore[arg-type]
         for ln in lines:
             p = prods[ln.product_id]
             picked = by_line.get(ln.id, [])
@@ -733,9 +766,15 @@ def confirm_note(db: Session, actor: User | None, note_id: uuid.UUID) -> CreditN
                 ln.stock_value = None
                 continue
             il = ilines[ln.invoice_line_id]
-            cost = costs.get(ln.product_id)
+            # The invoice line's unit_cost is the unit cost of its own
+            # sales_dispatch movement (issue writes both from one figure), so
+            # it ties each line to its dispatch even when a product was sent
+            # out at different costs on one invoice. Movements carry no line
+            # id: the product's first dispatch movement is only the fallback
+            # for lines with no cost recorded.
+            cost = il.unit_cost
             if cost is None:
-                cost = il.unit_cost if il.unit_cost is not None else Decimal(0)
+                cost = costs.get(ln.product_id, Decimal(0))
             receive_stock(
                 db,
                 actor=actor,
@@ -864,10 +903,12 @@ def _elsewhere(
     inv: SalesInvoice,
     holder: CustomerPayment,
     rows: list[PaymentAllocation],
-) -> list[str]:
-    """Where the holder's money is, other than the original invoice or
-    unapplied credit (and what active refunds took from it)."""
-    out: list[str] = []
+) -> tuple[list[str], list[str]]:
+    """Where the holder's money is besides the original invoice and unapplied
+    credit: (on other invoices - can't be moved back, movable: order
+    advance, opening balance, active refunds that drew from it)."""
+    used: list[str] = []
+    movable: list[str] = []
     for r in rows:
         if r.target == "credit":
             continue
@@ -875,12 +916,12 @@ def _elsewhere(
             continue
         if r.target == "invoice":
             other = db.get(SalesInvoice, r.sales_invoice_id)
-            out.append(f"₹{r.amount} on invoice {other.number if other else '?'}")
+            used.append(f"₹{r.amount} on invoice {other.number if other else '?'}")
         elif r.target == "order":
             o = db.get(SalesOrder, r.sales_order_id)
-            out.append(f"₹{r.amount} as advance on order {o.number if o else '?'}")
+            movable.append(f"₹{r.amount} as advance on order {o.number if o else '?'}")
         else:
-            out.append(f"₹{r.amount} on the opening balance")
+            movable.append(f"₹{r.amount} on the opening balance")
     R = aliased(CustomerPayment)
     for number, amount in db.execute(
         select(R.number, RefundSource.amount)
@@ -888,8 +929,42 @@ def _elsewhere(
         .where(RefundSource.payment_id == holder.id, R.status == "active")
         .order_by(R.number)
     ).all():
-        out.append(f"₹{amount} refunded ({number})")
-    return out
+        movable.append(f"₹{amount} refunded ({number})")
+    return used, movable
+
+
+def _later_note(
+    db: Session, inv: SalesInvoice, note_id: uuid.UUID, unit_ids: list[uuid.UUID]
+) -> str | None:
+    """Why the note's units can't go back to the customer: a live credit
+    note (draft or confirmed) of a later sale of the unit has one of them."""
+    if not unit_ids:
+        return None
+    row = db.execute(
+        select(SerialUnit.serial, CreditNote.number)
+        .join(
+            CreditNoteLineSerial, CreditNoteLineSerial.serial_unit_id == SerialUnit.id
+        )
+        .join(
+            CreditNoteLine,
+            CreditNoteLine.id == CreditNoteLineSerial.credit_note_line_id,
+        )
+        .join(CreditNote, CreditNote.id == CreditNoteLine.credit_note_id)
+        .join(SalesInvoice, SalesInvoice.id == CreditNote.invoice_id)
+        .where(
+            SerialUnit.id.in_(unit_ids),
+            CreditNote.id != note_id,
+            CreditNote.status != "cancelled",
+            SalesInvoice.issued_at > inv.issued_at,
+        )
+        .order_by(SerialUnit.serial)
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    serial, number = row
+    on = f"credit note {number}" if number else "a draft credit note"
+    return f"Cannot cancel: serial {serial} is on {on}"
 
 
 def cancel_note(
@@ -916,21 +991,31 @@ def cancel_note(
         )
         prods = _products(db, {m.product_id for m in movements})
         _lock_balances(db, set(prods), main_warehouse(db))
-        units = _lock_units(db, [ln.id for ln in lines])
+        by_line = _lock_units(db, [ln.id for ln in lines])
+        units = [u for us in by_line.values() for u in us]
         back = {ln.id: ln.back_in_stock for ln in lines}
-        for u in units:
-            want = "in_stock" if back[u.credit_note_line_id] else "defective"  # type: ignore[index]
-            if u.status != want or u.customer_id is not None:
-                raise CancelBlocked(
-                    f"Cannot cancel: serial {u.serial} is now "
-                    f"{u.status.replace('_', ' ')}"
-                )
+        for lid, us in by_line.items():
+            want = "in_stock" if back[lid] else "defective"
+            for u in us:
+                if u.status != want or u.customer_id is not None:
+                    raise CancelBlocked(
+                        f"Cannot cancel: serial {u.serial} is "
+                        f"{u.status.replace('_', ' ')}"
+                    )
+        later = _later_note(db, inv, note.id, [u.id for u in units])
+        if later:
+            raise CancelBlocked(later)
+        # free stock per product (one product may come back on several lines)
+        want_out: dict[uuid.UUID, Decimal] = {}
         for mv in movements:
+            want_out[mv.product_id] = want_out.get(mv.product_id, Decimal(0)) + mv.qty
+        wh_ids = {mv.product_id: mv.warehouse_id for mv in movements}
+        for pid, qty in want_out.items():
             bal = db.scalar(
                 select(StockBalance)
                 .where(
-                    StockBalance.product_id == mv.product_id,
-                    StockBalance.warehouse_id == mv.warehouse_id,
+                    StockBalance.product_id == pid,
+                    StockBalance.warehouse_id == wh_ids[pid],
                 )
                 .execution_options(populate_existing=True)
             )
@@ -939,11 +1024,11 @@ def cancel_note(
                 if bal
                 else Decimal(0)
             )
-            if mv.qty > free:
+            if qty > free:
                 raise CancelBlocked(
                     f"Cannot cancel: only {fmt_qty(free)} of "
-                    f"{prods[mv.product_id].name} is free to take back out; this "
-                    f"credit note returned {fmt_qty(mv.qty)}"
+                    f"{prods[pid].name} is free to take back out; this "
+                    f"credit note returned {fmt_qty(qty)}"
                 )
         holder = _holder(db, note.id)
         rows: list[PaymentAllocation] = []
@@ -958,10 +1043,18 @@ def cancel_note(
                     .execution_options(populate_existing=True)
                 )
             )
-            where = _elsewhere(db, inv, holder, rows)
-            if where:
+            used, movable = _elsewhere(db, inv, holder, rows)
+            if used:
+                first, *rest = used
                 raise CreditNoteError(
-                    "Move the credit back first: " + "; ".join(where), 409
+                    "This credit note can't be cancelled: "
+                    + first.replace(" on invoice", " of its credit is used on invoice")
+                    + "".join(f"; {x}" for x in rest),
+                    409,
+                )
+            if movable:
+                raise CreditNoteError(
+                    "Move the credit back first: " + "; ".join(movable), 409
                 )
         # --- every check passed: undo -------------------------------------
         for mv in movements:
@@ -982,7 +1075,6 @@ def cancel_note(
             u.status = "sold"
             u.customer_id = inv.customer_id
             u.sold_at = inv.issued_at
-            u.credit_note_line_id = None
             _serial_audit(db, actor, u, before, note)
         today = today_ist()
         if holder is not None:

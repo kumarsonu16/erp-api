@@ -16,7 +16,7 @@ from app.accounting.models import JournalEntry
 from app.audit.models import AuditLog
 from app.auth.service import create_user
 from app.credit_notes import service as svc
-from app.credit_notes.models import CreditNote, CreditNoteLine
+from app.credit_notes.models import CreditNote, CreditNoteLine, CreditNoteLineSerial
 from app.customers.models import Customer
 from app.inventory.models import Product, StockMovement
 from app.invoices import service as isvc
@@ -153,6 +153,16 @@ def amounts(e: JournalEntry) -> dict[tuple[str, str], D]:
                 out.get((x.account.code, "Cr"), D(0)) + x.credit
             )
     return out
+
+
+def links(db, unit_id) -> list[uuid.UUID]:
+    return list(
+        db.scalars(
+            select(CreditNoteLineSerial.credit_note_line_id).where(
+                CreditNoteLineSerial.serial_unit_id == unit_id
+            )
+        )
+    )
 
 
 def balanced(e: JournalEntry) -> bool:
@@ -549,8 +559,10 @@ def test_cancel_refused_when_credit_on_another_invoice(client, db, ctx):
     assert r.status_code == 200, r.text
     r = cancel(client, ctx, n["id"])
     assert r.status_code == 409
-    assert "Move the credit back first" in r.json()["detail"]
-    assert other.inv["number"] in r.json()["detail"]
+    assert r.json()["detail"] == (
+        "This credit note can't be cancelled: ₹1000.00 of its credit is used "
+        f"on invoice {other.inv['number']}"
+    )
 
 
 def test_cancel_refused_when_restocked_goods_gone(client, db, ctx):
@@ -703,7 +715,7 @@ def test_not_back_in_stock_serial_defective(client, db, ctx):
     db.expire_all()
     u = db.get(SerialUnit, units["S1"].id)
     assert u.status == "defective" and u.customer_id is None
-    assert str(u.credit_note_line_id) == n["lines"][0]["id"]
+    assert links(db, units["S1"].id) == [uuid.UUID(n["lines"][0]["id"])]
     assert balance(db, p.id).on_hand == on_hand  # no stock movement
     assert (
         db.scalar(
@@ -729,7 +741,8 @@ def test_not_back_in_stock_serial_defective(client, db, ctx):
     for sname in ("S1", "S2"):
         u = db.get(SerialUnit, units[sname].id)
         assert u.status == "sold" and u.customer_id == e.c.id
-        assert u.credit_note_line_id is None
+    # provenance is kept on the cancelled notes
+    assert links(db, units["S1"].id) == [uuid.UUID(n["lines"][0]["id"])]
     assert balance(db, p.id).on_hand == on_hand
 
 
@@ -750,6 +763,75 @@ def test_cancel_refused_when_returned_serial_resold(client, db, ctx):
     # not returnable on the first invoice any more
     r = client.get(f"{INV}/{inv['id']}/returnable", headers=ctx.hdr).json()
     assert r["lines"][0]["serials_returnable"] == []
+
+
+def test_resold_serial_provenance_survives_later_drafts(client, db, ctx):
+    """CN1 returns S; S is sold again on INV2; a draft CN2 on INV2 picks S
+    (and another is created and deleted): CN1 still knows its unit and its
+    cancel is refused because S is sold."""
+    p = serialized_product(db)
+    units = serial_units(client, db, ctx, p, ["S"])
+    sid = units["S"].id
+    e = confirmed(client, db, ctx, qty="1", stock=None, p=p)
+    inv1 = issue(client, ctx, draft(client, ctx, e, "1", serials=[sid])["id"]).json()
+    cn1 = confirmed_note(client, ctx, inv1, [ln(inv1["lines"][0], "1", serials=[sid])])
+    e2 = confirmed(client, db, ctx, qty="1", stock=None, p=p)
+    inv2 = issue(client, ctx, draft(client, ctx, e2, "1", serials=[sid])["id"]).json()
+    line2 = inv2["lines"][0]
+    gone = note(client, ctx, inv2, [ln(line2, "1", serials=[sid])])
+    assert client.delete(f"{CN}/{gone['id']}", headers=ctx.hdr).status_code == 204
+    cn2 = note(client, ctx, inv2, [ln(line2, "1", back=False, serials=[sid])])
+    assert [x["serial"] for x in cn2["lines"][0]["serials"]] == ["S"]
+    # a second draft can't take it while CN2 holds it
+    r = new_note(client, ctx, inv2, [ln(line2, "1", serials=[sid])])
+    assert r.status_code == 422 and "another draft" in r.text
+    assert uuid.UUID(cn1["lines"][0]["id"]) in links(db, sid)
+    r = cancel(client, ctx, cn1["id"])
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Cannot cancel: serial S is sold"
+    # CN2 confirmed (S defective now, not with any customer): still refused,
+    # S belongs to CN2's return now
+    assert confirm(client, ctx, cn2["id"]).status_code == 200
+    r = cancel(client, ctx, cn1["id"])
+    assert r.status_code == 409
+    assert r.json()["detail"].startswith("Cannot cancel: serial S is")
+    db.expire_all()
+    assert db.get(SerialUnit, sid).status == "defective"
+    # cancel CN2 first, then S is sold on INV2 again: CN1 stays refused
+    assert cancel(client, ctx, cn2["id"]).status_code == 200
+    r = cancel(client, ctx, cn1["id"])
+    assert r.json()["detail"] == "Cannot cancel: serial S is sold"
+    r = client.get(f"{CN}/{cn1['id']}", headers=ctx.hdr).json()
+    assert [x["serial"] for x in r["lines"][0]["serials"]] == ["S"]
+
+
+def test_cancel_free_stock_summed_per_product(client, db, ctx):
+    c = cust(db)
+    p = _product(db, hsn=_hsn_code(db))
+    stock_in(db, p, "4", "500")
+    o = _order(client, ctx, c, [_ln(p, "2", price=PRICE), _ln(p, "2", price=PRICE)])
+    o = _act(client, ctx.hdr, o["id"], "confirm").json()
+    r = client.post(
+        f"{SO}/{o['id']}/invoices",
+        headers=ctx.hdr,
+        json={
+            "lines": [
+                {"sales_order_line_id": x["id"], "qty": "2", "serial_unit_ids": []}
+                for x in o["lines"]
+            ]
+        },
+    )
+    inv = issue(client, ctx, r.json()["id"]).json()
+    n = confirmed_note(
+        client, ctx, inv, [ln(inv["lines"][0], "2"), ln(inv["lines"][1], "2")]
+    )
+    assert balance(db, p.id).on_hand == 4
+    # reserve 1 of the 4: each movement (2) fits, the note's 4 don't
+    o2 = _order(client, ctx, c, [_ln(p, "1", price=PRICE)])
+    assert _act(client, ctx.hdr, o2["id"], "confirm").status_code == 200
+    r = cancel(client, ctx, n["id"])
+    assert r.status_code == 409
+    assert "only 3 of" in r.json()["detail"] and "returned 4" in r.json()["detail"]
 
 
 # --- invoice guard, list, permissions ------------------------------------------------

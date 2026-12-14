@@ -126,3 +126,25 @@ class DebitNoteLine(UUIDPk, Base):
     # inventory value of the stock moved, set when the note is confirmed
     stock_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class DebitNoteLineSerial(UUIDPk, Base):
+    """A serial unit picked on (draft) or taken back by (confirmed /
+    cancelled) a debit note line."""
+
+    __tablename__ = "debit_note_line_serials"
+    __table_args__ = (
+        UniqueConstraint(
+            "debit_note_line_id", "serial_unit_id", name="uq_debit_note_line_serials"
+        ),
+    )
+
+    debit_note_line_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("debit_note_lines.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    serial_unit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("serial_units.id"), nullable=False, index=True
+    )
