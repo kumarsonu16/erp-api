@@ -78,5 +78,14 @@
 - [ ] Whole-branch review; one fix wave. Verification DB `erp_rounds` (see the business summary plan's Final) migrated and backfilled; try an adjustment there.
 
 ## Execution notes
+- API: 4b680ab schema 0027 · fa511a3 service/API/journal · 76c72c4 fix (serials written off no longer count as held; cancel reason required) · 693d4c7 stock report · 69df42b fix (CSV formula guard, from>to 422, wildcard escape, truncated flag) · 01552b8 final fixes (adjustment date rule, serial write-off flag, mapping tests). Full suite 1210 passed.
+- CRM: b786396 adjustments screens · 9ac132a Stock in/out page + product history filter · 98facbc final fixes (no ₹0 cost prefill, date limits, serial table). Vitest 703.
+- My calls during the build: In lines must send a unit cost (the screen prefills the average cost when it is above zero); confirm/edit/delete-draft use `stock_adjustments.create` like opening stock (the `.edit` permission is unused); report periods use the date stock actually moved (confirmation time); in/out breakdown keeps all six kinds and shows cancellations on the opposite side.
+- Built on `feat/accounting-rounds`; migration 0027 chains to 0025 (another session's uncommitted 0026 is on the dev DB — a merge revision joins them later).
+- Verified on the copy DB `erp_rounds` (migrated 0025→0028, backfill dry run balanced 148,934.00): "Found" adjustment SA/26-27/00001 +1 at ₹2,966.10 → stock 1→2, report shows it as Adjustment, journal Dr Inventory / Cr Inventory Adjustments 2,966.10, cancel restored stock 1.
 
 ## Follow-ups
+- Cancelling an In line after the average cost fell can leave Inventory (1200) different from stock value (same pattern exists for purchase cancel).
+- Report periods use confirmation time; the journal uses the adjustment date — a back-dated adjustment appears in different months.
+- A serial-tracked Out line can't be written off until its serials are entered; add a hint.
+- `stock_adjustments.edit` permission is unused (Roles screen checkbox has no effect).
