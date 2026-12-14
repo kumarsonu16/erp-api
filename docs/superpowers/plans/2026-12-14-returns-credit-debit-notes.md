@@ -62,5 +62,13 @@
 - [ ] Whole-branch review; one fix wave. Verify on `erp_rounds` DB.
 
 ## Execution notes
+- API: ea002c4 schema 0028 · 04506e8 credit notes · 31ef280 fix (serial provenance in `credit_note_line_serials` / `debit_note_line_serials` — 0028 amended before any DB applied it; honest cancel message; per-product stock check) · e0213d6 debit notes · c058467 PDFs · 2328acb final fixes (`serials_required`, debit PDF tax type from the bill, PDF tests, note links on payments and product history). Full suite 1264 passed.
+- CRM: defcc9f credit notes · b3e7b2a debit notes (shared `src/routes/returns/shared.tsx`) · final fixes (PDF buttons, picks only when `serials_required`, note-holder rows on payments screens, wording). Vitest 743.
+- My calls during the build: a note's money is held as a payment of kind `credit_note` / `debit_note` numbered like the note and applied to its invoice/bill; a credit note can't be cancelled once its credit is used on another invoice (plain message); a resold unit can be returned again (the earlier note's cancel is guarded instead); full-return total on a debit note excludes the bill's other charges (freight); rupee rounding on a debit note only when the bill total is whole rupees; draft totals on screen are an estimate, the saved draft shows exact amounts.
+- Known limitation: goods a customer returned as damaged (not back in stock) can't go back to the supplier on a debit note — they never re-entered stock.
+- Verified on copy DB `erp_rounds` (0028, backfill dry run balanced 154,866.20): full return of INV/26-27/00002 → CN/26-27/00001 ₹1,770 (taxable 1,500, CGST 135, SGST 135); invoice due 1,770 → 0; journal Dr 4000 1,500, Dr 2100 135, Dr 2101 135, Cr 2300 1,770, restock Dr 1200 / Cr 5000 1,000; cancel restored due 1,770.
 
 ## Follow-ups
+- Return damaged / defective goods to the supplier (separate flow).
+- Remove-at-bill-cost can leave Inventory (1200) different from stock value when the average has moved a lot (same pattern as bill cancel).
+- `BillReturnable.invoice_date` field name; shared PDF template for both notes.
