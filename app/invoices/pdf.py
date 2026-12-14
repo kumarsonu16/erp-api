@@ -8,6 +8,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader
 from markupsafe import Markup
 from sqlalchemy.orm import Session
 
+from app.company import bank_accounts as banks
 from app.company.models import CompanyProfile
 from app.company.service import get_profile
 from app.invoices import service as svc
@@ -44,6 +45,9 @@ def invoice_banner(status: str) -> str | None:
     return status.upper() if status in ("draft", "cancelled") else None
 
 
+_ACCOUNT_TYPES = {"savings": "Savings", "current": "Current"}
+
+
 def _bank(seller: Any) -> dict[str, str | None] | None:
     fields = {
         "account_name": seller.bank_account_name,
@@ -51,23 +55,26 @@ def _bank(seller: Any) -> dict[str, str | None] | None:
         "account_number": seller.bank_account_number,
         "ifsc": seller.bank_ifsc,
         "branch": seller.bank_branch,
+        "type": _ACCOUNT_TYPES.get(getattr(seller, "bank_account_type", None) or ""),
         "upi": seller.upi_id,
     }
     return fields if any(fields.values()) else None
 
 
-def _seller(inv: SalesInvoice, profile: CompanyProfile) -> Any:
+def _seller(db: Session, inv: SalesInvoice, profile: CompanyProfile) -> Any:
     """Issued / cancelled: the company details frozen at issue; a draft: the
-    live profile. (The logo always comes from the live profile.)"""
+    live profile and the invoice's bank account (its pick, else the default).
+    (The logo always comes from the live profile.)"""
     snap = inv.seller_snapshot
     if inv.status != "draft" and snap:
-        return SimpleNamespace(**{f: snap.get(f) for f in svc.SELLER_FIELDS})
-    return profile
+        return SimpleNamespace(**{f: snap.get(f) for f in svc.SNAPSHOT_FIELDS})
+    bank = banks.resolve_for_invoice(db, inv.bank_account_id)
+    return SimpleNamespace(**svc.seller_snapshot(profile, bank))
 
 
 def invoice_html(db: Session, inv: SalesInvoice, copy: Copy = "original") -> str:
     profile = get_profile(db)
-    seller = _seller(inv, profile)
+    seller = _seller(db, inv, profile)
     lines = svc.get_lines(db, inv.id)
     serials = svc.serials_by_line(db, [ln.id for ln in lines])
     rows = [

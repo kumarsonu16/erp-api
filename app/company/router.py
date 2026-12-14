@@ -1,5 +1,7 @@
 import logging
-from typing import Annotated
+import uuid
+from collections.abc import Callable
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -7,7 +9,10 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser
 from app.auth.models import User
-from app.company.schemas import CompanyIn, CompanyOut
+from app.company import bank_accounts as bsvc
+from app.company.bank_accounts import BankAccountError
+from app.company.models import CompanyBankAccount
+from app.company.schemas import BankAccountIn, BankAccountOut, CompanyIn, CompanyOut
 from app.company.service import (
     LOGO_MAX_BYTES,
     CompanyError,
@@ -152,3 +157,129 @@ def get_logo(
             "Cache-Control": "private, no-store",
         },
     )
+
+
+# --- bank accounts ------------------------------------------------------------
+
+BANK = "/bank-accounts"
+
+
+def _bank_http_error(e: BankAccountError) -> HTTPException:
+    loc = ["body", e.field] if e.field else None
+    detail = [{"type": "value_error", "loc": loc, "msg": str(e)}] if loc else str(e)
+    return HTTPException(e.status_code, detail)
+
+
+def _bank_out(db: Session, acc: CompanyBankAccount) -> BankAccountOut:
+    used = bool(bsvc.in_use_ids(db, [acc.id]))
+    return BankAccountOut.model_validate(bsvc.view(acc, used))
+
+
+def _bank_write(db: Session, fn: Callable[[], CompanyBankAccount]) -> BankAccountOut:
+    try:
+        acc = fn()
+        db.commit()
+    except BankAccountError as e:
+        db.rollback()
+        raise _bank_http_error(e) from e
+    db.refresh(acc)
+    return _bank_out(db, acc)
+
+
+_BANK_ERRORS: dict[int | str, dict[str, Any]] = {
+    404: {"description": "Bank account not found"},
+    409: {"description": "Duplicate account / UPI ID, or a default-account rule"},
+}
+
+
+@router.get(BANK, response_model=list[BankAccountOut])
+def list_bank_accounts(
+    _: CurrentUser,
+    db: Annotated[Session, Depends(get_db)],
+    include_inactive: bool = True,
+) -> list[BankAccountOut]:
+    """Default first. Readable by every signed-in user (invoice editors pick
+    from it)."""
+    rows = bsvc.list_accounts(db, include_inactive=include_inactive)
+    used = bsvc.in_use_ids(db, [a.id for a in rows])
+    return [BankAccountOut.model_validate(bsvc.view(a, a.id in used)) for a in rows]
+
+
+@router.post(
+    BANK, response_model=BankAccountOut, status_code=201, responses=_BANK_ERRORS
+)
+def create_bank_account(
+    body: BankAccountIn,
+    user: Annotated[User, Depends(require("settings.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> BankAccountOut:
+    return _bank_write(db, lambda: bsvc.create_account(db, user, body))
+
+
+@router.get(BANK + "/{aid}", response_model=BankAccountOut, responses=_BANK_ERRORS)
+def get_bank_account(
+    aid: uuid.UUID, _: CurrentUser, db: Annotated[Session, Depends(get_db)]
+) -> BankAccountOut:
+    try:
+        acc = bsvc.get_account(db, aid)
+    except BankAccountError as e:
+        raise _bank_http_error(e) from e
+    return _bank_out(db, acc)
+
+
+@router.put(BANK + "/{aid}", response_model=BankAccountOut, responses=_BANK_ERRORS)
+def update_bank_account(
+    aid: uuid.UUID,
+    body: BankAccountIn,
+    user: Annotated[User, Depends(require("settings.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> BankAccountOut:
+    return _bank_write(db, lambda: bsvc.update_account(db, user, aid, body))
+
+
+@router.post(
+    BANK + "/{aid}/make-default", response_model=BankAccountOut, responses=_BANK_ERRORS
+)
+def make_default_bank_account(
+    aid: uuid.UUID,
+    user: Annotated[User, Depends(require("settings.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> BankAccountOut:
+    return _bank_write(db, lambda: bsvc.set_default(db, user, aid))
+
+
+@router.post(
+    BANK + "/{aid}/deactivate", response_model=BankAccountOut, responses=_BANK_ERRORS
+)
+def deactivate_bank_account(
+    aid: uuid.UUID,
+    user: Annotated[User, Depends(require("settings.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> BankAccountOut:
+    return _bank_write(db, lambda: bsvc.set_active(db, user, aid, False))
+
+
+@router.post(
+    BANK + "/{aid}/activate", response_model=BankAccountOut, responses=_BANK_ERRORS
+)
+def activate_bank_account(
+    aid: uuid.UUID,
+    user: Annotated[User, Depends(require("settings.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> BankAccountOut:
+    return _bank_write(db, lambda: bsvc.set_active(db, user, aid, True))
+
+
+@router.delete(BANK + "/{aid}", status_code=204, responses=_BANK_ERRORS)
+def delete_bank_account(
+    aid: uuid.UUID,
+    user: Annotated[User, Depends(require("settings.edit"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    try:
+        bsvc.delete_account(db, user, aid)
+        db.commit()
+    except BankAccountError as e:
+        db.rollback()
+        raise _bank_http_error(e) from e
+    return Response(status_code=204)

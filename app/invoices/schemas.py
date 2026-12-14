@@ -38,6 +38,10 @@ class InvoiceIn(BaseModel):
     vehicle_number: Annotated[str | None, Field(max_length=30)] = None
     notes: Annotated[str | None, Field(max_length=5000)] = None
     terms: Annotated[str | None, Field(max_length=5000)] = None
+    bank_account_id: uuid.UUID | None = Field(
+        default=None,
+        description="Bank account printed on the invoice; null = the default",
+    )
     lines: Annotated[list[InvoiceLineIn], Field(min_length=1, max_length=500)]
 
     @field_validator("transporter_name", "vehicle_number", "notes", "terms")
@@ -125,6 +129,14 @@ class InvoicePreview(BaseModel):
     vehicle_number: str | None
     notes: str | None
     terms: str | None
+    bank_account_id: uuid.UUID | None = Field(
+        description="The invoice's own pick (null = the default at issue); "
+        "issue stores the one it used"
+    )
+    bank_account_label: str | None = Field(
+        description="The account that prints (the pick, else the current "
+        "default); null when the company has no bank account"
+    )
     taxable_total: Decimal
     cgst_total: Decimal
     sgst_total: Decimal

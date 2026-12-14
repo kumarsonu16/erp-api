@@ -132,7 +132,7 @@
 <div class="block bank"><div class="label">Bank details</div>
 {% if bank.account_name %}<div>Account name: {{ bank.account_name }}</div>{% endif %}
 {% if bank.bank %}<div>Bank: {{ bank.bank }}</div>{% endif %}
-{% if bank.account_number %}<div>Account no.: {{ bank.account_number }}</div>{% endif %}
+{% if bank.account_number %}<div>Account no.: {{ bank.account_number }}{% if bank.type %} ({{ bank.type }}){% endif %}</div>{% endif %}
 {% if bank.ifsc %}<div>IFSC: {{ bank.ifsc }}</div>{% endif %}
 {% if bank.branch %}<div>Branch: {{ bank.branch }}</div>{% endif %}
 {% if bank.upi %}<div>UPI: {{ bank.upi }}</div>{% endif %}</div>

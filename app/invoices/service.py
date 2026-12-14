@@ -17,6 +17,8 @@ from app.accounting.posting import post_sales_invoice, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
+from app.company import bank_accounts as banks
+from app.company.bank_accounts import BankAccountError
 from app.company.models import CompanyProfile
 from app.company.service import get_profile, require_profile_ready
 from app.customers.models import Customer
@@ -54,7 +56,7 @@ from app.settlements.service import active_settlements, undo_all_for
 _ZERO = Decimal(0)
 DRAFT_EXISTS = "Finish or delete the draft invoice first"
 ONE_DRAFT_INDEX = "uq_sales_invoices_one_draft"
-_HEADER = ("transporter_name", "vehicle_number", "notes", "terms")
+_HEADER = ("transporter_name", "vehicle_number", "notes", "terms", "bank_account_id")
 
 
 class InvoiceError(QuotationError):
@@ -113,6 +115,7 @@ def _audit_state(
         "status": inv.status,
         "sales_order_id": str(inv.sales_order_id),
         "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
+        "bank_account_id": str(inv.bank_account_id) if inv.bank_account_id else None,
         "grand_total": str(inv.grand_total),
         "lines": [
             {
@@ -282,6 +285,16 @@ def _set_totals(inv: SalesInvoice, t: tax.Totals) -> None:
     inv.grand_total = t.grand_total
 
 
+def _check_bank(db: Session, data: InvoiceIn) -> None:
+    """A bank account the draft names must be active."""
+    if "bank_account_id" not in data.model_fields_set:
+        return
+    try:
+        banks.check_pickable(db, data.bank_account_id)
+    except BankAccountError as e:
+        raise InvoiceError(str(e), 422, ["body", "bank_account_id"]) from e
+
+
 def _apply_header(inv: SalesInvoice, data: InvoiceIn, *, partial: bool) -> None:
     fs = data.model_fields_set
     for f in _HEADER:
@@ -338,18 +351,33 @@ SELLER_FIELDS = (
     "state",
     "phone",
     "email",
-    "bank_account_name",
-    "bank_name",
-    "bank_account_number",
-    "bank_ifsc",
-    "bank_branch",
-    "upi_id",
 )
+SNAPSHOT_FIELDS = SELLER_FIELDS + banks.BANK_SNAPSHOT_KEYS
 
 
-def seller_snapshot(profile: CompanyProfile) -> dict[str, Any]:
-    """Company details as printed on the invoice, frozen at issue."""
-    return {f: getattr(profile, f) for f in SELLER_FIELDS}
+def seller_snapshot(profile: CompanyProfile, bank: Any = None) -> dict[str, Any]:
+    """Company details as printed on the invoice (frozen at issue): the
+    profile plus the invoice's bank account."""
+    return {
+        **{f: getattr(profile, f) for f in SELLER_FIELDS},
+        **banks.bank_fields(bank),
+    }
+
+
+def issue_bank(db: Session, inv: SalesInvoice) -> Any:
+    """The account an invoice prints at issue: its pick (must still be
+    active), else the default; None without any account."""
+    if inv.bank_account_id is not None:
+        acc = banks.resolve_for_invoice(db, inv.bank_account_id, share=True)
+        if acc is None or acc.id != inv.bank_account_id or not acc.is_active:
+            raise InvoiceError(
+                "The bank account picked for this invoice is deactivated. "
+                "Pick another one.",
+                422,
+                ["body", "bank_account_id"],
+            )
+        return acc
+    return banks.default_account(db, share=True)
 
 
 def _save_lines(
@@ -381,6 +409,7 @@ def create_draft(
         raise InvoiceError(DRAFT_EXISTS, 409)
     if data.invoice_date is not None:
         _check_fy_bound(data.invoice_date, ["body", "invoice_date"])
+    _check_bank(db, data)
     lines, serials, totals = _build(db, o, data)
     try:
         with db.begin_nested():
@@ -432,6 +461,7 @@ def update_draft(
     fs = data.model_fields_set
     if "invoice_date" in fs and data.invoice_date is not None:
         _check_fy_bound(data.invoice_date, ["body", "invoice_date"])
+    _check_bank(db, data)
     old = get_lines(db, inv.id)
     before = _audit_state(inv, old)
     lines, serials, totals = _build(db, o, data)
@@ -553,6 +583,7 @@ def issue(
     if d > today_ist():
         raise InvoiceError("Invoice date can't be in the future", 422)
     _check_fy_bound(d)
+    bank = issue_bank(db, inv)
     customer = _refresh_party(db, inv, o)
     _check_gstin_state(customer, inv.place_of_supply)
     lines = get_lines(db, inv.id)
@@ -640,7 +671,8 @@ def issue(
         if customer.payment_terms_days is not None
         else None
     )
-    inv.seller_snapshot = seller_snapshot(get_profile(db))
+    inv.bank_account_id = bank.id if bank is not None else None
+    inv.seller_snapshot = seller_snapshot(get_profile(db), bank)
     inv.issued_at = sold_at
     inv.issued_by = actor.id if actor else None
     inv.updated_by = actor.id if actor else None
@@ -835,6 +867,23 @@ def _draft_warnings(
     return out
 
 
+def _bank_label(db: Session, inv: SalesInvoice) -> str | None:
+    """Draft / preview: the pick, else today's default. Issued / cancelled:
+    the account frozen at issue (never today's default)."""
+    if inv.status in (None, "draft"):
+        acc = banks.resolve_for_invoice(db, inv.bank_account_id)
+        return banks.label(acc) if acc is not None else None
+    if inv.bank_account_id is not None:
+        acc = db.get(banks.CompanyBankAccount, inv.bank_account_id)
+        if acc is not None:
+            return banks.label(acc)
+    snap = inv.seller_snapshot or {}
+    bank, num = snap.get("bank_name"), snap.get("bank_account_number") or ""
+    if not bank and not num:
+        return None
+    return f"{bank or 'Bank account'} ••{num[-4:]}" if num else bank
+
+
 def _view(
     db: Session,
     inv: SalesInvoice,
@@ -874,6 +923,8 @@ def _view(
         "vehicle_number": inv.vehicle_number,
         "notes": inv.notes,
         "terms": inv.terms,
+        "bank_account_id": inv.bank_account_id,
+        "bank_account_label": _bank_label(db, inv),
         "taxable_total": inv.taxable_total,
         "cgst_total": inv.cgst_total,
         "sgst_total": inv.sgst_total,

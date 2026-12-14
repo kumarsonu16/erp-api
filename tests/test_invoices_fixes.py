@@ -17,7 +17,13 @@ from app.invoices.schemas import InvoiceIn
 from app.sales import orders as osvc
 from app.sales.models import SalesOrder, SalesOrderLine
 from app.serials.models import SerialUnit
-from tests.helpers_sales import SO, assert_reservation_invariant, make_ctx, stock_in
+from tests.helpers_sales import (
+    SO,
+    add_bank,
+    assert_reservation_invariant,
+    make_ctx,
+    stock_in,
+)
 from tests.test_invoices_cancel import cancel
 from tests.test_invoices_issue import (  # noqa: F401
     INV,
@@ -278,9 +284,8 @@ def test_seller_snapshot_frozen_at_issue(client, db, ctx):
     from app.invoices import pdf as pdf_svc
 
     ctx.prof.gstin = "27AAPFU0939F1ZV"
-    ctx.prof.bank_name = "HDFC Bank"
-    ctx.prof.upi_id = "acme@hdfc"
     db.commit()
+    acc = add_bank(db)
     e = confirmed(client, db, ctx, qty="5")
     d = draft(client, ctx, e)
     assert db.get(SalesInvoice, d["id"]).seller_snapshot is None
@@ -290,8 +295,9 @@ def test_seller_snapshot_frozen_at_issue(client, db, ctx):
     assert snap["legal_name"] == "Acme Pvt Ltd" and snap["gstin"] == "27AAPFU0939F1ZV"
     assert snap["state_code"] == "27" and snap["bank_name"] == "HDFC Bank"
     assert snap["upi_id"] == "acme@hdfc"
+    assert snap["bank_account_type"] == "current" and inv.bank_account_id == acc.id
     ctx.prof.legal_name = "Newco Pvt Ltd"
-    ctx.prof.bank_name = "SBI"
+    acc.bank_name = "SBI"
     db.commit()
     html = pdf_svc.invoice_html(db, inv)
     assert "Acme Pvt Ltd" in html and "HDFC Bank" in html
@@ -447,25 +453,6 @@ def test_cancel_closed_order_message(client, db, ctx):
     r = _act(client, ctx.hdr, o["id"], "cancel", {"reason": "x"})
     assert r.status_code == 409
     assert r.json()["detail"] == "Order is closed and can't be cancelled"
-
-
-def test_bank_text_blank_is_null(client, db, ctx):
-    r = client.put(
-        "/api/crm/company",
-        headers=ctx.hdr,
-        json={
-            "legal_name": "Acme Pvt Ltd",
-            "state_code": "27",
-            "bank_account_name": "  ",
-            "bank_name": "",
-            "bank_account_number": " ",
-            "bank_branch": "",
-        },
-    )
-    assert r.status_code == 200, r.text
-    j = r.json()
-    for f in ("bank_account_name", "bank_name", "bank_account_number", "bank_branch"):
-        assert j[f] is None, f
 
 
 def test_references_permission(client, db, ctx):

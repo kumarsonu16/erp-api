@@ -170,7 +170,13 @@ def test_0022_check_constraints_reject_bad_rows(db):
     bad(line, {**largs, "id": uuid.uuid4(), "q": 1, "price": -1, "disc": 0})
     bad(line, {**largs, "id": uuid.uuid4(), "q": 1, "price": 1, "disc": 101})
     bad(
-        "UPDATE company_profile SET bank_ifsc = 'ABCD1234567'",
+        "INSERT INTO company_bank_accounts (id, account_type, ifsc) "
+        "VALUES (gen_random_uuid(), 'current', 'ABCD1234567')",
+        {},
+    )
+    bad(
+        "INSERT INTO company_bank_accounts (id, account_type) "
+        "VALUES (gen_random_uuid(), 'fixed')",
         {},
     )
     bad("UPDATE sales_orders SET status = 'bogus' WHERE id = :o", {"o": o.id})
