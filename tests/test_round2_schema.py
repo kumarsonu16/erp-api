@@ -102,7 +102,7 @@ def test_constants():
         "payment_cancel",
     )
     assert C_TARGETS == ("order", "invoice", "credit", "opening")
-    assert PAYMENT_KINDS == ("receipt", "refund", "opening")
+    assert PAYMENT_KINDS == ("receipt", "refund", "opening", "credit_note")
     assert {
         "vendor_payment",
         "vendor_payment_move",

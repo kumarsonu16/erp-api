@@ -21,6 +21,7 @@ from app.company import bank_accounts as banks
 from app.company.bank_accounts import BankAccountError
 from app.company.models import CompanyProfile
 from app.company.service import get_profile, require_profile_ready
+from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.inventory.models import Product
 from app.inventory.service import (
@@ -702,6 +703,11 @@ def cancel(
     reason = (reason or "").strip() or None
     if reason is None:
         raise InvoiceError("Give a reason", 422, ["body", "reason"])
+    # the invoice row is locked: a credit note confirm waits on it
+    notes = credit_note_refs(db, inv.id, status="confirmed")
+    if notes:
+        numbers = ", ".join(n["number"] for n in notes)
+        raise InvoiceError(f"Cancel credit note {numbers} first", 409)
     o = osvc.get_order(db, inv.sales_order_id)
     lines = get_lines(db, inv.id)
     olines = _order_lines(db, o)
@@ -936,6 +942,30 @@ def _view(
     }
 
 
+def credit_note_refs(
+    db: Session, invoice_id: uuid.UUID, *, status: str | None = None
+) -> list[dict[str, Any]]:
+    """The invoice's credit notes (any status unless given), oldest first:
+    {id, number, date, total, status}."""
+    q = select(CreditNote).where(CreditNote.invoice_id == invoice_id)
+    if status is not None:
+        q = q.where(CreditNote.status == status)
+    return [
+        {
+            "id": n.id,
+            "number": n.number,
+            "date": n.note_date,
+            "total": n.total,
+            "status": n.status,
+        }
+        for n in db.scalars(
+            q.order_by(CreditNote.created_at, CreditNote.id).execution_options(
+                populate_existing=True
+            )
+        )
+    ]
+
+
 def payment_block(db: Session, inv: SalesInvoice) -> dict[str, Any]:
     """The invoice's payment figures (shown with payments.view only)."""
     paid = palloc.invoice_paid(db, inv.id)
@@ -987,6 +1017,7 @@ def invoice_view(
         "cancelled_at": inv.cancelled_at,
         "cancelled_by": inv.cancelled_by,
         "cancel_reason": inv.cancel_reason,
+        "credit_notes": credit_note_refs(db, inv.id),
         "created_by": inv.created_by,
         "created_at": inv.created_at,
         "updated_at": inv.updated_at,

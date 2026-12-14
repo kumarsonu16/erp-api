@@ -14,7 +14,10 @@ from app.accounting.models import JournalEntry, JournalLine
 from app.accounting.service import LineIn, post_journal, reverse_journal
 from app.auth.models import User
 from app.common.time import to_ist_date, today_ist
+from app.credit_notes.models import CreditNote, CreditNoteLine
 from app.customers.models import Customer
+from app.debit_notes.models import DebitNote, DebitNoteLine
+from app.gst.models import GstPayment
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.openings.models import PartyOpeningBalance
@@ -22,6 +25,7 @@ from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
 from app.sales.quotations import customer_name
 from app.settlements.models import DocumentSettlement
+from app.stock_adjustments.models import StockAdjustment, StockAdjustmentLine
 from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
@@ -39,6 +43,10 @@ SOURCE_TYPES: tuple[str, ...] = (
     "vendor_payment_move",
     "party_opening",
     "settlement",
+    "stock_adjustment",
+    "credit_note",
+    "debit_note",
+    "gst_payment",
 )
 
 _CASH_ACCOUNTS = {
@@ -208,6 +216,38 @@ def post_opening_stock(
     )
 
 
+def post_stock_adjustment(
+    db: Session, adj: StockAdjustment, actor: User | None
+) -> JournalEntry | None:
+    """Netted per document: stock in worth more than stock out is
+    Dr 1200 inventory / Cr 5200 adjustments; the other way round reverses the
+    sides. Nothing is posted when the lines net to zero."""
+    net = Decimal(0)
+    for ln in db.scalars(
+        select(StockAdjustmentLine).where(StockAdjustmentLine.adjustment_id == adj.id)
+    ):
+        v = ln.value or Decimal(0)
+        net += v if ln.direction == "in" else -v
+    net = net.quantize(_PAISE)
+    if net == 0:
+        return None
+    gain = abs(net)
+    inv, adjust = (
+        (LineIn("1200", debit=gain), LineIn("5200", credit=gain))
+        if net > 0
+        else (LineIn("5200", debit=gain), LineIn("1200", credit=gain))
+    )
+    return post(
+        db,
+        entry_date=adj.adj_date,
+        narration=f"Stock adjustment {adj.number}",
+        lines=[inv, adjust],
+        actor=actor,
+        source_type="stock_adjustment",
+        source_id=adj.id,
+    )
+
+
 def post_sales_invoice(
     db: Session,
     inv: SalesInvoice,
@@ -270,6 +310,122 @@ def post_sales_invoice(
             source_id=inv.id,
         )
     return sale, cost
+
+
+def post_credit_note(
+    db: Session, note: CreditNote, actor: User | None
+) -> JournalEntry | None:
+    """Sales return, dated the note date: Dr 4000 Sales (taxable), Dr
+    2100 / 2101 / 2102 output GST, round-off to 4900 / Cr 2300 Customer
+    Advances (the customer) for the total; goods back in stock Dr 1200 /
+    Cr 5000 at the cost they left at. None when every amount is zero."""
+    zero = Decimal(0)
+    debits = [
+        ("4000", note.taxable_total or zero),
+        ("2100", note.cgst or zero),
+        ("2101", note.sgst or zero),
+        ("2102", note.igst or zero),
+    ]
+    total = note.total or zero
+    lines = [LineIn(code, debit=amt) for code, amt in debits]
+    diff = total - sum((amt for _, amt in debits), zero)
+    if diff > 0:
+        lines.append(LineIn("4900", debit=diff))
+    elif diff < 0:
+        lines.append(LineIn("4900", credit=-diff))
+    lines.append(
+        LineIn("2300", credit=total, party_type="customer", party_id=note.customer_id)
+    )
+    stock = sum(
+        (
+            v or zero
+            for v in db.scalars(
+                select(CreditNoteLine.stock_value).where(
+                    CreditNoteLine.credit_note_id == note.id,
+                    CreditNoteLine.back_in_stock.is_(True),
+                )
+            )
+        ),
+        zero,
+    ).quantize(_PAISE)
+    if stock:
+        lines += [LineIn("1200", debit=stock), LineIn("5000", credit=stock)]
+    if not stock and total == 0 and not any(amt for _, amt in debits):
+        return None
+    inv = db.get(SalesInvoice, note.invoice_id)
+    narration = (
+        f"Credit note {note.number} \u2014 {_customer_name(db, note.customer_id)}"
+    )
+    if inv is not None and inv.number:
+        narration += f" (invoice {inv.number})"
+    return post(
+        db,
+        entry_date=note.note_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="credit_note",
+        source_id=note.id,
+    )
+
+
+def post_debit_note(
+    db: Session, note: DebitNote, actor: User | None
+) -> JournalEntry | None:
+    """Purchase return, dated the note date: Dr 1400 Vendor Advances (the
+    vendor) for the total / Cr 1200 inventory for the stock value that left,
+    Cr 1300 / 1301 / 1302 input GST, Cr 1303 cess; the gap between the
+    returned taxable value and that stock value to 5200, round-off to 4900.
+    None when every amount is zero."""
+    zero = Decimal(0)
+    total = note.total or zero
+    taxable = note.taxable_total or zero
+    stock = sum(
+        (
+            v or zero
+            for v in db.scalars(
+                select(DebitNoteLine.stock_value).where(
+                    DebitNoteLine.debit_note_id == note.id
+                )
+            )
+        ),
+        zero,
+    ).quantize(_PAISE)
+    credits = [
+        ("1200", stock),
+        ("1300", note.cgst or zero),
+        ("1301", note.sgst or zero),
+        ("1302", note.igst or zero),
+        ("1303", note.cess or zero),
+    ]
+    lines = [LineIn("1400", debit=total, party_type="vendor", party_id=note.vendor_id)]
+    lines += [LineIn(code, credit=amt) for code, amt in credits]
+    gap = taxable - stock  # returned value above (below) its stock value
+    if gap > 0:
+        lines.append(LineIn("5200", credit=gap))
+    elif gap < 0:
+        lines.append(LineIn("5200", debit=-gap))
+    diff = total - taxable - sum((amt for code, amt in credits if code != "1200"), zero)
+    if diff > 0:
+        lines.append(LineIn("4900", credit=diff))
+    elif diff < 0:
+        lines.append(LineIn("4900", debit=-diff))
+    if total == 0 and not stock and not any(amt for _, amt in credits) and not gap:
+        return None
+    bill = db.get(PurchaseInvoice, note.bill_id)
+    vendor = db.get(Vendor, note.vendor_id)
+    narration = f"Debit note {note.number} \u2014 {vendor.name if vendor else '?'}"
+    if bill is not None and bill.number:
+        narration += f" (bill {bill.number})"
+    return post(
+        db,
+        entry_date=note.note_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="debit_note",
+        source_id=note.id,
+    )
 
 
 def _customer_name(db: Session, customer_id: uuid.UUID) -> str:
@@ -388,6 +544,30 @@ def post_vendor_payment(
         ],
         actor=actor,
         source_type="vendor_payment",
+        source_id=p.id,
+    )
+
+
+GST_HEADS = (("cgst", "2100"), ("sgst", "2101"), ("igst", "2102"))
+
+
+def post_gst_payment(db: Session, p: GstPayment, actor: User | None) -> JournalEntry:
+    """Dr output CGST / SGST / IGST (each head above zero) / Cr cash (mode
+    cash) or bank (other modes), dated the day paid. There is no output cess
+    account, so cess is never posted (it is always 0)."""
+    lines = [
+        LineIn(code, debit=getattr(p, head))
+        for head, code in GST_HEADS
+        if getattr(p, head)
+    ]
+    lines.append(LineIn(cash_account(p.mode), credit=p.total))
+    return post(
+        db,
+        entry_date=p.paid_on,
+        narration=f"GST payment {p.number} \u2014 {p.for_month:%Y-%m}",
+        lines=lines,
+        actor=actor,
+        source_type="gst_payment",
         source_id=p.id,
     )
 
@@ -529,7 +709,7 @@ def _add_round2(db: Session, report: BackfillReport, user: User, add) -> None:
     ).all()
     vby = {p.id: p for p in vpays}
     for p in vpays:
-        if p.kind == "opening":  # an advance holder moved no cash
+        if p.kind in ("opening", "debit_note"):  # an advance holder: no cash moved
             continue
         add(
             p.payment_date,
@@ -731,6 +911,71 @@ def backfill(
                 ),
             )
 
+    for sa in db.scalars(
+        select(StockAdjustment)
+        .where(
+            StockAdjustment.status.in_(("confirmed", "cancelled")),
+            StockAdjustment.number.is_not(None),
+        )
+        .order_by(StockAdjustment.created_at, StockAdjustment.id)
+    ):
+        add(
+            sa.adj_date,
+            0,
+            lambda sa=sa: _post_once(
+                db,
+                report,
+                "stock_adjustment",
+                sa.id,
+                lambda: post_stock_adjustment(db, sa, user),
+            ),
+        )
+        if sa.status == "cancelled":
+            on = to_ist_date(sa.cancelled_at) if sa.cancelled_at else sa.adj_date
+            add(
+                max(on, sa.adj_date),
+                2,
+                lambda sa=sa, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "stock_adjustment",
+                    sa.id,
+                    actor=user,
+                    reason=sa.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    for gp in db.scalars(
+        select(GstPayment).order_by(GstPayment.created_at, GstPayment.id)
+    ):
+        add(
+            gp.paid_on,
+            0,
+            lambda gp=gp: _post_once(
+                db,
+                report,
+                "gst_payment",
+                gp.id,
+                lambda: post_gst_payment(db, gp, user),
+            ),
+        )
+        if gp.status == "cancelled":
+            on = to_ist_date(gp.cancelled_at) if gp.cancelled_at else gp.paid_on
+            add(
+                max(on, gp.paid_on),
+                2,
+                lambda gp=gp, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "gst_payment",
+                    gp.id,
+                    actor=user,
+                    reason=gp.cancel_reason,
+                    on=on,
+                ),
+            )
+
     def post_invoice(inv: SalesInvoice) -> None:
         # the sale and cost entries are independent sources
         need_sale = original_entry(db, "sales_invoice", inv.id) is None
@@ -773,11 +1018,81 @@ def backfill(
                 lambda inv=inv, on=on: reverse_invoice(inv, on),
             )
 
+    for cn in db.scalars(
+        select(CreditNote)
+        .where(
+            CreditNote.status.in_(("confirmed", "cancelled")),
+            CreditNote.number.is_not(None),
+        )
+        .order_by(CreditNote.created_at, CreditNote.id)
+    ):
+        add(
+            cn.note_date,
+            0,
+            lambda cn=cn: _post_once(
+                db,
+                report,
+                "credit_note",
+                cn.id,
+                lambda: post_credit_note(db, cn, user),
+            ),
+        )
+        if cn.status == "cancelled":
+            on = to_ist_date(cn.cancelled_at) if cn.cancelled_at else cn.note_date
+            add(
+                max(on, cn.note_date),
+                2,
+                lambda cn=cn, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "credit_note",
+                    cn.id,
+                    actor=user,
+                    reason=cn.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    for dn in db.scalars(
+        select(DebitNote)
+        .where(
+            DebitNote.status.in_(("confirmed", "cancelled")),
+            DebitNote.number.is_not(None),
+        )
+        .order_by(DebitNote.created_at, DebitNote.id)
+    ):
+        add(
+            dn.note_date,
+            0,
+            lambda dn=dn: _post_once(
+                db,
+                report,
+                "debit_note",
+                dn.id,
+                lambda: post_debit_note(db, dn, user),
+            ),
+        )
+        if dn.status == "cancelled":
+            on = to_ist_date(dn.cancelled_at) if dn.cancelled_at else dn.note_date
+            add(
+                max(on, dn.note_date),
+                2,
+                lambda dn=dn, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "debit_note",
+                    dn.id,
+                    actor=user,
+                    reason=dn.cancel_reason,
+                    on=on,
+                ),
+            )
+
     payments = db.scalars(
         select(CustomerPayment).order_by(CustomerPayment.created_at, CustomerPayment.id)
     ).all()
     for p in payments:
-        if p.kind == "opening":  # a credit holder: its entry is the opening's
+        if p.kind in ("opening", "credit_note"):  # a credit holder: no cash moved
             continue
         refund = p.kind == "refund"
         src = "customer_refund" if refund else "customer_payment"

@@ -11,6 +11,7 @@ from app.accounting import posting
 from app.accounting.service import LineIn
 from app.auth.service import create_user
 from app.business_summary import router as bsrouter
+from app.gst.models import GstPayment
 from app.invoices import service as isvc
 from app.ledgers import service as lsvc
 from app.payments import service as psvc
@@ -118,7 +119,7 @@ def test_gst_month_to_pay(pclient, padmin, db, root):
     got = get(pclient, padmin)
     assert got["gst"] == {
         "month": "2026-12", "collected": "1800.00", "paid": "900.00",
-        "to_pay": "900.00", "credit_carried": "0.00",
+        "paid_to_govt": "0.00", "to_pay": "900.00", "credit_carried": "0.00",
     }  # fmt: skip
 
 
@@ -159,6 +160,36 @@ def test_cancel_in_later_month(pclient, padmin, db, root):
     assert m["2026-11"] == (D(400), 0, 0, D(600))
 
 
+def test_gst_payment_nets_in_for_month(pclient, padmin, db, root):
+    output(db, date(2026, 11, 2), "1000")
+    sid = uuid.uuid4()
+    gp = GstPayment(
+        id=sid, number="GSTP/26-27/00001", for_month=date(2026, 11, 1),
+        paid_on=TODAY, mode="cash", cgst=D(400), sgst=0, igst=0, cess=0,
+        total=D(400), status="confirmed",
+    )  # fmt: skip
+    db.add(gp)
+    db.flush()
+    jv(
+        db, TODAY, [LineIn("2100", debit=D(400)), LineIn("1000", credit=D(400))],
+        kind="gst_payment", sid=sid,
+    )  # fmt: skip
+    got = get(pclient, padmin)
+    nov = next(m for m in got["gst_months"] if m["month"] == "2026-11")
+    assert nov["paid_to_govt"] == "400.00" and nov["to_pay"] == "600.00"
+    dec = got["gst"]
+    assert dec["month"] == "2026-12" and dec["paid_to_govt"] == "0.00"
+    assert dec["to_pay"] == "0.00"
+    # overpaid November carries into December
+    jv(
+        db, TODAY, [LineIn("2100", debit=D(700)), LineIn("1000", credit=D(700))],
+        kind="gst_payment", sid=sid,
+    )  # fmt: skip
+    got = get(pclient, padmin)
+    assert months(got)["2026-11"] == (D(1000), 0, 0, D(100))
+    assert got["gst"]["credit_carried"] == "100.00"
+
+
 def test_all_months_listed(pclient, padmin, db, root):
     got = get(pclient, padmin)
     assert [m["month"] for m in got["gst_months"]] == [
@@ -197,6 +228,7 @@ def test_recent_cash_order_and_reversals(pclient, padmin, db, root):
         ("2026-12-01", "cash", D(100), 0),
     ]
     assert rows[1]["label"] == "Paid rent"
+    assert rows[0]["label"].startswith("Cancelled: ")
     assert rows[0]["source_type"] == "customer_payment"
     for n in range(25):
         jv(

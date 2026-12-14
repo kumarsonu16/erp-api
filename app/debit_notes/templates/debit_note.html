@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ number }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<table class="head"><tr>
+  <td>
+    {% if company.logo %}<img class="logo" src="{{ company.logo }}" alt=""><br>{% endif %}
+    <div class="co-name">{{ company.name }}</div>
+    {% if company.trade_name and company.trade_name != company.name %}<div class="muted">{{ company.trade_name }}</div>{% endif %}
+    {% for l in company.address %}<div>{{ l }}</div>{% endfor %}
+    {% if company.gstin %}<div>GSTIN: {{ company.gstin }}</div>{% endif %}
+    {% if company.phone %}<div>Phone: {{ company.phone }}</div>{% endif %}
+    {% if company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+  </td>
+  <td>
+    <h1 class="title">{{ title }}</h1>
+    {% if banner %}<div class="banner">{{ banner }}</div>{% endif %}
+    <table class="meta">
+      <tr><td class="k">{{ title }} no.</td><td>{{ number }}</td></tr>
+      <tr><td class="k">Date</td><td>{{ date }}</td></tr>
+      <tr><td class="k">Reason</td><td>{{ reason }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<table class="parties"><tr>
+  <td>
+    <div class="label">{{ party_label }}</div>
+    <strong>{{ party.name }}</strong>
+    {% for l in party.address %}<div>{{ l }}</div>{% endfor %}
+    {% if party.gstin %}<div>GSTIN: {{ party.gstin }}</div>{% endif %}
+    {% if party.state %}<div>State: {{ party.state }}</div>{% endif %}
+  </td>
+  <td>
+    <div class="label">Against</div>
+    <div>{{ against }}</div>
+  </td>
+</tr></table>
+
+<table class="items">
+  <thead><tr>
+    <th>#</th><th>Description</th><th>HSN</th>
+    <th class="r">Qty</th><th>Unit</th><th class="r">Rate</th>
+    <th class="r">Taxable value</th><th class="r">GST %</th>
+    {% if has_cess %}<th class="r">Cess</th>{% endif %}
+    <th class="r">Amount</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td>{{ loop.index }}</td>
+    <td>{{ r.description }}{% if r.serials %}<div class="muted">S/N: {{ r.serials | join(", ") }}</div>{% endif %}</td>
+    <td>{{ r.hsn or "" }}</td>
+    <td class="r">{{ r.qty | qty }}</td><td>{{ r.unit or "" }}</td>
+    <td class="r">{{ r.rate | inr }}</td>
+    <td class="r">{{ r.taxable | inr }}</td>
+    <td class="r">{{ r.gst_rate | qty }}</td>
+    {% if has_cess %}<td class="r">{{ r.cess | inr }}</td>{% endif %}
+    <td class="r">{{ r.total | inr }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<table class="totals"><tr>
+  <td>
+    <table class="tax">
+      <thead><tr>
+        <th>GST rate</th><th class="r">Taxable</th>
+        {% if intra %}<th class="r">CGST</th><th class="r">SGST</th>{% else %}<th class="r">IGST</th>{% endif %}
+      </tr></thead>
+      {% for s in summary %}
+      <tr>
+        <td>{{ s.rate | qty }}%</td><td class="r">{{ s.taxable | inr }}</td>
+        {% if intra %}<td class="r">{{ s.cgst | inr }}</td><td class="r">{{ s.sgst | inr }}</td>
+        {% else %}<td class="r">{{ s.igst | inr }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+  </td>
+  <td>
+    <table class="sum">
+      <tr><td>Taxable value</td><td class="r">{{ note.taxable_total | inr }}</td></tr>
+      {% if intra %}
+      <tr><td>CGST</td><td class="r">{{ note.cgst | inr }}</td></tr>
+      <tr><td>SGST</td><td class="r">{{ note.sgst | inr }}</td></tr>
+      {% else %}
+      <tr><td>IGST</td><td class="r">{{ note.igst | inr }}</td></tr>
+      {% endif %}
+      {% if has_cess %}<tr><td>Cess</td><td class="r">{{ note.cess | inr }}</td></tr>{% endif %}
+      <tr><td>Round off</td><td class="r">{{ note.round_off | inr }}</td></tr>
+      <tr class="grand"><td>Total (INR)</td><td class="r">{{ note.total | inr }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+<div class="words">{{ words }}</div>
+{% if note.notes %}<div class="block"><div class="label">Notes</div>{{ note.notes }}</div>{% endif %}
+<div class="foot">
+  <div class="r" style="margin-top:30px">For {{ issuer }}<br><br><br>Authorised Signatory</div>
+</div>
+</body>
+</html>

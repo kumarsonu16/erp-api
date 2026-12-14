@@ -21,7 +21,7 @@ from app.models_base import Base, Timestamps, UUIDPk
 from app.payments.models import PAYMENT_MODES, PAYMENT_STATUSES
 from app.sales.models import _fk, _in
 
-VENDOR_PAYMENT_KINDS = ("payment", "opening")
+VENDOR_PAYMENT_KINDS = ("payment", "opening", "debit_note")
 ALLOC_TARGETS = ("bill", "opening", "advance")
 ALLOC_SOURCES = (
     "manual",
@@ -62,8 +62,12 @@ class VendorPayment(UUIDPk, Timestamps, Base):
         ),
         CheckConstraint(
             f"(mode IS NOT NULL AND {_in('mode', PAYMENT_MODES)}) OR "
-            "(kind = 'opening' AND mode IS NULL)",
+            "(kind IN ('opening', 'debit_note') AND mode IS NULL)",
             name="ck_vendor_payments_mode",
+        ),
+        CheckConstraint(
+            "(kind = 'debit_note') = (debit_note_id IS NOT NULL)",
+            name="ck_vendor_payments_debit_note",
         ),
         CheckConstraint(
             _in("status", PAYMENT_STATUSES), name="ck_vendor_payments_status"
@@ -85,6 +89,8 @@ class VendorPayment(UUIDPk, Timestamps, Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     proof_file_id: Mapped[uuid.UUID | None] = _fk("stored_files.id")
+    # set iff kind='debit_note': the note whose advance this row holds
+    debit_note_id: Mapped[uuid.UUID | None] = _fk("debit_notes.id", index=True)
     status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active", nullable=False
     )

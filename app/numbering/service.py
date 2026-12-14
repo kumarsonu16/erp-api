@@ -21,6 +21,10 @@ DOC_PREFIXES: dict[str, str] = {
     "opening_balance": "OB",
     "journal": "JV",
     "opening_stock": "OS",
+    "stock_adjustment": "SA",
+    "credit_note": "CN",
+    "debit_note": "DN",
+    "gst_payment": "GSTP",
 }
 
 

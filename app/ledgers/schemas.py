@@ -7,7 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 PartyKind = Literal["vendor", "customer"]
 DocKind = Literal[
-    "purchase_invoice", "sales_invoice", "vendor_payment", "customer_payment"
+    "purchase_invoice",
+    "sales_invoice",
+    "vendor_payment",
+    "customer_payment",
+    "credit_note",
+    "debit_note",
 ]
 
 

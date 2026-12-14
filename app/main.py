@@ -10,13 +10,20 @@ from app.accounting.router import router as accounting_router
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
 from app.business_summary.router import router as business_summary_router
+from app.cash_report.router import router as cash_report_router
 from app.company.router import router as company_router
 from app.config import get_settings
+from app.credit_notes.router import invoice_router as credit_note_invoice_router
+from app.credit_notes.router import router as credit_notes_router
 from app.customers.router import gstin_router
 from app.customers.router import meta_router as crm_meta_router
 from app.customers.router import router as customers_router
+from app.debit_notes.router import bill_router as debit_note_bill_router
+from app.debit_notes.router import router as debit_notes_router
 from app.files.router import router as files_router
 from app.files.storage import Storage, get_storage
+from app.gst.report_router import router as gst_report_router
+from app.gst.router import router as gst_router
 from app.inventory.router import products_router
 from app.inventory.router import router as inventory_router
 from app.invoices.router import router as invoices_router
@@ -34,6 +41,8 @@ from app.sales.router_orders import router as sales_orders_router
 from app.sales.router_quotations import router as quotations_router
 from app.serials.router import router as serials_router
 from app.settlements.router import router as settlements_router
+from app.stock_adjustments.router import router as stock_adjustments_router
+from app.stock_report.router import router as stock_report_router
 from app.vendor_payments.router import crm_router as vendor_payments_crm_router
 from app.vendor_payments.router import router as vendor_payments_router
 from app.vendors.router import router as vendors_router
@@ -98,19 +107,28 @@ def create_app() -> FastAPI:
     app.include_router(purchases_router)
     app.include_router(serials_router)
     app.include_router(opening_stock_router)
+    app.include_router(stock_adjustments_router)
+    app.include_router(gst_router)
+    app.include_router(gst_report_router)
+    app.include_router(stock_report_router)
     app.include_router(customers_router)
     app.include_router(company_router)
     app.include_router(quotations_router)
     app.include_router(sales_orders_router)
     app.include_router(invoices_router)
+    app.include_router(credit_notes_router)
+    app.include_router(credit_note_invoice_router)
     app.include_router(payments_router)
     app.include_router(payments_crm_router)
     app.include_router(vendor_payments_router)
+    app.include_router(debit_notes_router)
+    app.include_router(debit_note_bill_router)
     app.include_router(vendor_payments_crm_router)
     app.include_router(settlements_router)
     app.include_router(openings_router)
     app.include_router(ledgers_router)
     app.include_router(business_summary_router)
+    app.include_router(cash_report_router)
     app.include_router(brands_router)
     app.include_router(categories_router)
     app.include_router(hsn_router)

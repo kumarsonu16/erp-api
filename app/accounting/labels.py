@@ -4,7 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounting.models import JournalEntry
+from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
+from app.debit_notes.models import DebitNote
+from app.gst.models import GstPayment
 from app.invoices.models import SalesInvoice
 from app.opening_stock.models import OpeningStockEntry
 from app.openings.models import PartyOpeningBalance
@@ -12,6 +15,7 @@ from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.payments.service import customer_name_sql
 from app.purchases.models import PurchaseInvoice
 from app.settlements.models import DocumentSettlement
+from app.stock_adjustments.models import StockAdjustment
 from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
@@ -23,6 +27,10 @@ _LABEL_MODELS = {
     "customer_payment": CustomerPayment,
     "customer_refund": CustomerPayment,
     "vendor_payment": VendorPayment,
+    "stock_adjustment": StockAdjustment,
+    "credit_note": CreditNote,
+    "debit_note": DebitNote,
+    "gst_payment": GstPayment,
 }
 
 

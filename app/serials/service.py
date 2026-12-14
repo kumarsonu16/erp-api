@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import today_ist
+from app.debit_notes.models import DebitNote, DebitNoteLine, DebitNoteLineSerial
 from app.inventory.models import Product, StockBalance
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
@@ -26,12 +27,19 @@ from app.serials.schemas import (
     UnitIn,
     normalise_serial,
 )
+from app.stock_adjustments.models import StockAdjustment, StockAdjustmentLine
 from app.vendors.models import Vendor
 
 __all__ = ["normalise_serial"]
 
 # A unit still on the shelf; sold/returned units no longer count against stock.
 HELD = ("in_stock", "defective")
+
+
+_REMOVED_MESSAGE = (
+    "Serial {} was taken out of stock by a stock adjustment; "
+    "cancel that adjustment to bring it back"
+)
 
 
 class SerialError(Exception):
@@ -63,7 +71,12 @@ def serials_pending_by_product(
     held = dict(
         db.execute(
             select(SerialUnit.product_id, func.count())
-            .where(SerialUnit.product_id.in_(ids), SerialUnit.status.in_(HELD))
+            .where(
+                SerialUnit.product_id.in_(ids),
+                SerialUnit.status.in_(HELD),
+                # taken out of stock by a stock adjustment: not on the shelf
+                SerialUnit.removed_by_adjustment_line_id.is_(None),
+            )
             .group_by(SerialUnit.product_id)
         ).all()
     )
@@ -155,6 +168,38 @@ def _lock_source(db: Session, source: SerialSource) -> _Source:
             inv.vendor_id,
             inv.invoice_date,
         )
+    if source.stock_adjustment_line_id is not None:
+        al = db.get(StockAdjustmentLine, source.stock_adjustment_line_id)
+        if al is None:
+            raise SerialError("Source line not found", 404)
+        adj = db.scalar(
+            select(StockAdjustment)
+            .where(StockAdjustment.id == al.adjustment_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        assert adj is not None
+        if adj.status != "confirmed":
+            raise SerialError(
+                "Serials can only be added to a confirmed stock adjustment", 422
+            )
+        if al.direction != "in":
+            raise SerialError(
+                "Serials are added to lines that bring stock in; "
+                "an out line takes the serials you picked at confirm",
+                422,
+            )
+        return _Source(
+            "stock_adjustment",
+            adj.id,
+            adj.number,
+            al.id,
+            al.position,
+            al.qty,
+            al.product_id,
+            None,
+            adj.adj_date,
+        )
     assert source.opening_stock_line_id is not None
     ol = db.get(OpeningStockLine, source.opening_stock_line_id)
     if ol is None:
@@ -192,7 +237,9 @@ def line_serial_counts(
     if not ids:
         return {}
     lid = func.coalesce(
-        SerialUnit.purchase_invoice_line_id, SerialUnit.opening_stock_line_id
+        SerialUnit.purchase_invoice_line_id,
+        SerialUnit.opening_stock_line_id,
+        SerialUnit.stock_adjustment_line_id,
     )
     return dict(
         db.execute(select(lid, func.count()).where(lid.in_(ids)).group_by(lid)).all()
@@ -301,6 +348,9 @@ def _out_query() -> Select:
             OpeningStockLine.line_no,
             OpeningStockEntry.id,
             OpeningStockEntry.number,
+            StockAdjustmentLine.position,
+            StockAdjustment.id,
+            StockAdjustment.number,
         )
         .join(Product, Product.id == SerialUnit.product_id)
         .outerjoin(Vendor, Vendor.id == SerialUnit.vendor_id)
@@ -316,6 +366,13 @@ def _out_query() -> Select:
             OpeningStockLine, OpeningStockLine.id == SerialUnit.opening_stock_line_id
         )
         .outerjoin(OpeningStockEntry, OpeningStockEntry.id == OpeningStockLine.entry_id)
+        .outerjoin(
+            StockAdjustmentLine,
+            StockAdjustmentLine.id == SerialUnit.stock_adjustment_line_id,
+        )
+        .outerjoin(
+            StockAdjustment, StockAdjustment.id == StockAdjustmentLine.adjustment_id
+        )
     )
 
 
@@ -328,6 +385,14 @@ def _to_out(row, today: date) -> SerialOut:
             line_id=u.purchase_invoice_line_id,
             number=row[5],
             line_no=row[3],
+        )
+    elif u.stock_adjustment_line_id is not None:
+        source = SourceRef(
+            type="stock_adjustment",
+            id=row[10],
+            line_id=u.stock_adjustment_line_id,
+            number=row[11],
+            line_no=row[9],
         )
     else:
         assert u.opening_stock_line_id is not None
@@ -355,6 +420,7 @@ def _to_out(row, today: date) -> SerialOut:
         customer_id=u.customer_id,
         sold_at=u.sold_at,
         notes=u.notes,
+        written_off_by_adjustment=u.removed_by_adjustment_line_id is not None,
         created_at=u.created_at,
     )
 
@@ -412,6 +478,8 @@ def list_units(
         conds.append(SerialUnit.purchase_invoice_line_id.is_not(None))
     elif source_type == "opening_stock":
         conds.append(SerialUnit.opening_stock_line_id.is_not(None))
+    elif source_type == "stock_adjustment":
+        conds.append(SerialUnit.stock_adjustment_line_id.is_not(None))
     total = db.scalar(select(func.count()).select_from(SerialUnit).where(*conds))
     today = today_ist()
     rows = db.execute(
@@ -456,11 +524,11 @@ def create_units(
     todo = [u for u in units if u.serial is not None]
     if not todo:
         raise SerialError("Enter at least one serial", 422, "units")
-    lid_col = (
-        SerialUnit.purchase_invoice_line_id
-        if src.type == "purchase_invoice"
-        else SerialUnit.opening_stock_line_id
-    )
+    lid_col = {
+        "purchase_invoice": SerialUnit.purchase_invoice_line_id,
+        "opening_stock": SerialUnit.opening_stock_line_id,
+        "stock_adjustment": SerialUnit.stock_adjustment_line_id,
+    }[src.type]
     entered = (
         db.scalar(
             select(func.count()).select_from(SerialUnit).where(lid_col == src.line_id)
@@ -529,6 +597,9 @@ def create_units(
                 src.line_id if src.type == "purchase_invoice" else None
             ),
             opening_stock_line_id=src.line_id if src.type == "opening_stock" else None,
+            stock_adjustment_line_id=(
+                src.line_id if src.type == "stock_adjustment" else None
+            ),
             vendor_id=u.vendor_id if u.vendor_id is not None else src.vendor_id,
             purchase_date=src.purchase_date,
             vendor_warranty_until=(
@@ -589,6 +660,8 @@ def update_unit(
 ) -> SerialUnit:
     """Change the fields sent; flushed, not committed."""
     u = _lock_unit(db, unit_id)
+    if u.removed_by_adjustment_line_id is not None:
+        raise SerialError(_REMOVED_MESSAGE.format(u.serial), 409)
     sent = body.model_fields_set
     product = db.get(Product, u.product_id)
     assert product is not None
@@ -686,7 +759,34 @@ def _issued_invoice_number(db: Session, unit_id: uuid.UUID) -> str | None:
 
 
 def _deletable(u: SerialUnit) -> bool:
-    return u.status in HELD and u.customer_id is None
+    return (
+        u.status in HELD
+        and u.customer_id is None
+        and u.removed_by_adjustment_line_id is None
+    )
+
+
+def _debit_note_block(db: Session, u: SerialUnit) -> str | None:
+    """Why the unit can't be deleted on its own: it is picked on a draft
+    debit note (a confirmed one has it 'returned', not deletable)."""
+    row = db.execute(
+        select(PurchaseInvoice.number)
+        .select_from(DebitNoteLineSerial)
+        .join(DebitNoteLine, DebitNoteLine.id == DebitNoteLineSerial.debit_note_line_id)
+        .join(DebitNote, DebitNote.id == DebitNoteLine.debit_note_id)
+        .join(PurchaseInvoice, PurchaseInvoice.id == DebitNote.bill_id)
+        .where(
+            DebitNoteLineSerial.serial_unit_id == u.id,
+            DebitNote.status == "draft",
+        )
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return (
+        f"Serial {u.serial} is picked on a draft debit note for bill {row[0]}; "
+        "remove it there first"
+    )
 
 
 def _delete(db: Session, actor: User | None, u: SerialUnit, reason: str | None):
@@ -698,6 +798,11 @@ def _delete(db: Session, actor: User | None, u: SerialUnit, reason: str | None):
         entity_id=u.id,
         before=_snapshot(u),
         after={"reason": reason} if reason is not None else None,
+    )
+    # debit note records of the unit: draft picks (its bill is being
+    # cancelled, so those drafts are dead) and cancelled notes' history
+    db.execute(
+        delete(DebitNoteLineSerial).where(DebitNoteLineSerial.serial_unit_id == u.id)
     )
     db.delete(u)
 
@@ -745,12 +850,14 @@ def _invoice_block(db: Session, units: Sequence[SerialUnit]) -> str | None:
 def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
     """Hard delete; the unit goes back to pending. Flushed, not committed."""
     u = _lock_unit(db, unit_id)
+    if u.removed_by_adjustment_line_id is not None:
+        raise SerialError(_REMOVED_MESSAGE.format(u.serial), 409)
     if not _deletable(u):
         raise SerialError(
             "Only in-stock or defective units not sold to a customer can be deleted",
             409,
         )
-    blocked = _invoice_block(db, [u])
+    blocked = _invoice_block(db, [u]) or _debit_note_block(db, u)
     if blocked:
         raise SerialError(blocked, 409)
     _delete(db, actor, u, None)
@@ -758,6 +865,8 @@ def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
 
 
 def _blocked_word(u: SerialUnit) -> str:
+    if u.removed_by_adjustment_line_id is not None:
+        return "written off by a stock adjustment"
     return u.status if u.status in ("sold", "returned") else "sold"
 
 

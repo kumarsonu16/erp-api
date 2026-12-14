@@ -25,7 +25,9 @@ from sqlalchemy.orm import Session
 
 from app.accounting.models import Account, JournalEntry, JournalLine
 from app.common.time import today_ist
+from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
+from app.debit_notes.models import DebitNote
 from app.invoices.models import SalesInvoice
 from app.openings.models import PartyOpeningBalance
 from app.payments import allocations as palloc
@@ -46,6 +48,7 @@ WORDING: dict[str, dict[str, tuple[str, str]]] = {
     "vendor": {
         "purchase_invoice": ("Bill", "Bill cancelled"),
         "vendor_payment": ("Payment", "Payment cancelled"),
+        "debit_note": ("Debit note", "Debit note cancelled"),
         "settlement": ("Settled for less", "Settlement undone"),
         "party_opening": ("Opening balance", "Opening balance changed"),
     },
@@ -53,6 +56,7 @@ WORDING: dict[str, dict[str, tuple[str, str]]] = {
         "sales_invoice": ("Invoice", "Invoice cancelled"),
         "customer_payment": ("Receipt", "Receipt cancelled"),
         "customer_refund": ("Refund", "Refund cancelled"),
+        "credit_note": ("Credit note", "Credit note cancelled"),
         "settlement": ("Settled for less", "Settlement undone"),
         "party_opening": ("Opening balance", "Opening balance changed"),
     },
@@ -63,6 +67,8 @@ DOC_KIND = {
     "vendor_payment": "vendor_payment",
     "customer_payment": "customer_payment",
     "customer_refund": "customer_payment",
+    "credit_note": "credit_note",
+    "debit_note": "debit_note",
 }
 
 
@@ -132,6 +138,8 @@ def _doc_lookup(
         "vendor_payment": (VendorPayment, "vendor_payment"),
         "customer_payment": (CustomerPayment, "customer_payment"),
         "customer_refund": (CustomerPayment, "customer_payment"),
+        "credit_note": (CreditNote, "credit_note"),
+        "debit_note": (DebitNote, "debit_note"),
     }
     numbers: dict[tuple[str, uuid.UUID], str | None] = {}
     for src, (model, kind) in tables.items():

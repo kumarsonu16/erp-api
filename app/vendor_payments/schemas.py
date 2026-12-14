@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.payments.schemas import Money, PaymentMode, PaymentStatusName
 
-VendorPaymentKind = Literal["payment", "opening"]
+VendorPaymentKind = Literal["payment", "opening", "debit_note"]
 AllocTarget = Literal["bill", "opening", "advance"]
 AllocSource = Literal[
     "manual",
@@ -117,6 +117,8 @@ class VendorPaymentOut(BaseModel):
     id: uuid.UUID
     number: str
     kind: VendorPaymentKind
+    # kind 'debit_note': the debit note whose advance this entry holds
+    debit_note_id: uuid.UUID | None = None
     vendor_id: uuid.UUID
     vendor_name: str
     payment_date: date
@@ -153,6 +155,7 @@ class VendorPaymentRow(BaseModel):
     id: uuid.UUID
     number: str
     kind: VendorPaymentKind
+    debit_note_id: uuid.UUID | None = None
     vendor_id: uuid.UUID
     vendor_name: str
     payment_date: date

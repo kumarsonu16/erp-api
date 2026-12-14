@@ -23,6 +23,12 @@ class ProductMovementRow(BaseModel):
     opening_stock_number: str | None = None
     sales_invoice_id: uuid.UUID | None = None
     sales_invoice_number: str | None = None
+    stock_adjustment_id: uuid.UUID | None = None
+    stock_adjustment_number: str | None = None
+    credit_note_id: uuid.UUID | None = None
+    credit_note_number: str | None = None
+    debit_note_id: uuid.UUID | None = None
+    debit_note_number: str | None = None
 
 
 class Ref(BaseModel):
@@ -68,6 +74,8 @@ class ProductDetail(BaseModel):
     avg_cost: Decimal
     can_delete: bool
     movements: list[ProductMovementRow]
+    # true when a from/to filter matched more rows than the 500 returned
+    movements_truncated: bool = False
     open_orders: list[OpenOrderRow]
 
 

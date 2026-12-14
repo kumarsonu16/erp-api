@@ -18,6 +18,7 @@ class GstMonth(BaseModel):
     month: str  # YYYY-MM
     collected: Money
     paid: Money
+    paid_to_govt: Money
     to_pay: Money
     credit_carried: Money
 
@@ -27,7 +28,7 @@ class CashBank(BaseModel):
     bank: Money
 
 
-class CashRow(BaseModel):
+class RecentCashRow(BaseModel):
     date: date
     label: str
     source_type: str | None
@@ -44,4 +45,4 @@ class BusinessSummary(BaseModel):
     gst: GstMonth
     cash: CashBank
     gst_months: list[GstMonth]
-    recent_cash: list[CashRow]
+    recent_cash: list[RecentCashRow]

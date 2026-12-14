@@ -13,6 +13,7 @@ from app.accounting.posting import post_purchase_invoice, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import fiscal_year, today_ist
+from app.debit_notes.models import DebitNote
 from app.files.models import StoredFile
 from app.files.service import ALLOWED_TYPES, new_file_key, save_upload
 from app.files.storage import Storage, get_storage
@@ -568,8 +569,33 @@ def build_draft_out(
         corrected_by_number=_corrected_by_number(db, draft),
         corrects_id=draft.corrects_id,
         corrected_by_id=_corrected_by_id(db, draft),
+        debit_notes=debit_note_refs(db, draft.id) if draft.status != "draft" else [],
         **_payment_fields(db, draft, payments),
     )
+
+
+def debit_note_refs(
+    db: Session, bill_id: uuid.UUID, *, status: str | None = None
+) -> list[dict[str, object]]:
+    """The bill's debit notes (any status unless given), oldest first:
+    {id, number, date, total, status}."""
+    q = select(DebitNote).where(DebitNote.bill_id == bill_id)
+    if status is not None:
+        q = q.where(DebitNote.status == status)
+    return [
+        {
+            "id": n.id,
+            "number": n.number,
+            "date": n.note_date,
+            "total": n.total,
+            "status": n.status,
+        }
+        for n in db.scalars(
+            q.order_by(DebitNote.created_at, DebitNote.id).execution_options(
+                populate_existing=True
+            )
+        )
+    ]
 
 
 def _payment_fields(
@@ -1489,8 +1515,15 @@ def _apply_cancel(
     db: Session, inv: PurchaseInvoice, actor: User, reason: str | None
 ) -> None:
     """Reverse a confirmed invoice's stock and mark it cancelled; flushed, not
-    committed. Raises CancelBlocked when a balance would go below zero or a
-    serial unit on the invoice has left the shelf."""
+    committed. Raises CancelBlocked when a balance would go below zero, a
+    serial unit on the invoice has left the shelf, or a debit note against it
+    is confirmed (the bill row is locked: a debit note confirm waits on it).
+    Draft debit notes stay (dead: they can't be confirmed any more); their
+    serial picks go with the deleted units."""
+    notes = debit_note_refs(db, inv.id, status="confirmed")
+    if notes:
+        numbers = ", ".join(str(n["number"]) for n in notes)
+        raise CancelBlocked(f"Cancel debit note {numbers} first")
     # Lock order note: this locks serial units *before* balances, the reverse
     # of sales-invoice issue/cancel (balances -> serial units). That's safe
     # only because delete_units_for_invoice runs _invoice_block first and
