@@ -17,6 +17,8 @@ from app.credit_notes.router import router as credit_notes_router
 from app.customers.router import gstin_router
 from app.customers.router import meta_router as crm_meta_router
 from app.customers.router import router as customers_router
+from app.debit_notes.router import bill_router as debit_note_bill_router
+from app.debit_notes.router import router as debit_notes_router
 from app.files.router import router as files_router
 from app.files.storage import Storage, get_storage
 from app.inventory.router import products_router
@@ -114,6 +116,8 @@ def create_app() -> FastAPI:
     app.include_router(payments_router)
     app.include_router(payments_crm_router)
     app.include_router(vendor_payments_router)
+    app.include_router(debit_notes_router)
+    app.include_router(debit_note_bill_router)
     app.include_router(vendor_payments_crm_router)
     app.include_router(settlements_router)
     app.include_router(openings_router)

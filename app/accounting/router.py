@@ -14,11 +14,12 @@ from app.auth.models import User
 from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.db import get_db
+from app.debit_notes.models import DebitNote
 from app.payments.models import CustomerPayment, PaymentAllocationMove
 from app.payments.service import customer_name_sql
 from app.rbac.deps import require
 from app.settlements.models import DocumentSettlement
-from app.vendor_payments.models import VendorPaymentMove
+from app.vendor_payments.models import VendorPayment, VendorPaymentMove
 from app.vendors.models import Vendor
 
 router = APIRouter(prefix="/api/crm", tags=["accounting"])
@@ -156,6 +157,7 @@ def list_journals(
     bill_id: uuid.UUID | None = None,
     stock_adjustment_id: uuid.UUID | None = None,
     credit_note_id: uuid.UUID | None = None,
+    debit_note_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -164,9 +166,10 @@ def list_journals(
     (reversals included) and the entries of the allocation moves touching it;
     `invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a
     vendor payment's entry and its move entries; `bill_id` a bill's entry,
-    the vendor moves touching it and its settlements. `invoice_id` also
-    returns its credit notes' entries; `credit_note_id` is a credit note's
-    entry (and reversal) and the moves of the payment holding its credit."""
+    the vendor moves touching it and its settlements. `invoice_id` / `bill_id`
+    also return their credit / debit notes' entries; `credit_note_id` /
+    `debit_note_id` is a note's entry (and reversal) and the moves of the
+    payment holding its amount."""
     J = JournalEntry
     conds = []
     if date_from:
@@ -217,6 +220,10 @@ def list_journals(
                 (J.source_type == "vendor_payment_move") & J.source_id.in_(vmoves),
                 (J.source_type == "settlement")
                 & J.source_id.in_(_settlement_ids("purchase_invoice", bill_id)),
+                (J.source_type == "debit_note")
+                & J.source_id.in_(
+                    select(DebitNote.id).where(DebitNote.bill_id == bill_id)
+                ),
             )
         )
     if stock_adjustment_id:
@@ -233,6 +240,21 @@ def list_journals(
                 (J.source_type == "payment_move")
                 & J.source_id.in_(
                     _move_ids(PaymentAllocationMove.payment_id.in_(holders))
+                ),
+            )
+        )
+    if debit_note_id:
+        dholders = select(VendorPayment.id).where(
+            VendorPayment.debit_note_id == debit_note_id
+        )
+        conds.append(
+            or_(
+                (J.source_type == "debit_note") & (J.source_id == debit_note_id),
+                (J.source_type == "vendor_payment_move")
+                & J.source_id.in_(
+                    select(VendorPaymentMove.id).where(
+                        VendorPaymentMove.payment_id.in_(dholders)
+                    )
                 ),
             )
         )

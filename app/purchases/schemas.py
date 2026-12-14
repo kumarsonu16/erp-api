@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.invoice_ai.schema import ExtractedInvoice, InvoiceData
 from app.purchases.validation import Issue
@@ -100,6 +100,14 @@ class CancelRequest(BaseModel):
     reason: str | None = None
 
 
+class DebitNoteRef(BaseModel):
+    id: uuid.UUID
+    number: str | None  # null on a draft
+    date: date
+    total: Decimal
+    status: Literal["draft", "confirmed", "cancelled"]
+
+
 class DraftOut(BaseModel):
     id: uuid.UUID
     status: InvoiceStatus
@@ -146,6 +154,11 @@ class DraftOut(BaseModel):
     vendor_advance: Decimal | None = None
     payments: list[BillPaymentOut] | None = None
     settlements: list[SettlementOut] | None = None
+    debit_notes: list[DebitNoteRef] = Field(
+        default_factory=list,
+        description="Debit notes against this bill (any status), oldest first; "
+        "empty on drafts",
+    )
 
 
 class CorrectRequest(BaseModel):

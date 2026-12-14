@@ -12,6 +12,7 @@ DocKind = Literal[
     "vendor_payment",
     "customer_payment",
     "credit_note",
+    "debit_note",
 ]
 
 

@@ -16,6 +16,7 @@ from app.auth.models import User
 from app.common.time import to_ist_date, today_ist
 from app.credit_notes.models import CreditNote, CreditNoteLine
 from app.customers.models import Customer
+from app.debit_notes.models import DebitNote, DebitNoteLine
 from app.invoices.models import SalesInvoice, SalesInvoiceLine
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.openings.models import PartyOpeningBalance
@@ -362,6 +363,65 @@ def post_credit_note(
         lines=lines,
         actor=actor,
         source_type="credit_note",
+        source_id=note.id,
+    )
+
+
+def post_debit_note(
+    db: Session, note: DebitNote, actor: User | None
+) -> JournalEntry | None:
+    """Purchase return, dated the note date: Dr 1400 Vendor Advances (the
+    vendor) for the total / Cr 1200 inventory for the stock value that left,
+    Cr 1300 / 1301 / 1302 input GST, Cr 1303 cess; the gap between the
+    returned taxable value and that stock value to 5200, round-off to 4900.
+    None when every amount is zero."""
+    zero = Decimal(0)
+    total = note.total or zero
+    taxable = note.taxable_total or zero
+    stock = sum(
+        (
+            v or zero
+            for v in db.scalars(
+                select(DebitNoteLine.stock_value).where(
+                    DebitNoteLine.debit_note_id == note.id
+                )
+            )
+        ),
+        zero,
+    ).quantize(_PAISE)
+    credits = [
+        ("1200", stock),
+        ("1300", note.cgst or zero),
+        ("1301", note.sgst or zero),
+        ("1302", note.igst or zero),
+        ("1303", note.cess or zero),
+    ]
+    lines = [LineIn("1400", debit=total, party_type="vendor", party_id=note.vendor_id)]
+    lines += [LineIn(code, credit=amt) for code, amt in credits]
+    gap = taxable - stock  # returned value above (below) its stock value
+    if gap > 0:
+        lines.append(LineIn("5200", credit=gap))
+    elif gap < 0:
+        lines.append(LineIn("5200", debit=-gap))
+    diff = total - taxable - sum((amt for code, amt in credits if code != "1200"), zero)
+    if diff > 0:
+        lines.append(LineIn("4900", credit=diff))
+    elif diff < 0:
+        lines.append(LineIn("4900", debit=-diff))
+    if total == 0 and not stock and not any(amt for _, amt in credits) and not gap:
+        return None
+    bill = db.get(PurchaseInvoice, note.bill_id)
+    vendor = db.get(Vendor, note.vendor_id)
+    narration = f"Debit note {note.number} \u2014 {vendor.name if vendor else '?'}"
+    if bill is not None and bill.number:
+        narration += f" (bill {bill.number})"
+    return post(
+        db,
+        entry_date=note.note_date,
+        narration=narration,
+        lines=lines,
+        actor=actor,
+        source_type="debit_note",
         source_id=note.id,
     )
 
@@ -933,6 +993,41 @@ def backfill(
                     cn.id,
                     actor=user,
                     reason=cn.cancel_reason,
+                    on=on,
+                ),
+            )
+
+    for dn in db.scalars(
+        select(DebitNote)
+        .where(
+            DebitNote.status.in_(("confirmed", "cancelled")),
+            DebitNote.number.is_not(None),
+        )
+        .order_by(DebitNote.created_at, DebitNote.id)
+    ):
+        add(
+            dn.note_date,
+            0,
+            lambda dn=dn: _post_once(
+                db,
+                report,
+                "debit_note",
+                dn.id,
+                lambda: post_debit_note(db, dn, user),
+            ),
+        )
+        if dn.status == "cancelled":
+            on = to_ist_date(dn.cancelled_at) if dn.cancelled_at else dn.note_date
+            add(
+                max(on, dn.note_date),
+                2,
+                lambda dn=dn, on=on: _reverse_if_open(
+                    db,
+                    report,
+                    "debit_note",
+                    dn.id,
+                    actor=user,
+                    reason=dn.cancel_reason,
                     on=on,
                 ),
             )

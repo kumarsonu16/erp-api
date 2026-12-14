@@ -246,12 +246,21 @@ def apply_advance(db: Session, actor: User | None, bill_id: uuid.UUID) -> Decima
 
 
 OPENING_SCREEN = "Use the opening balance screen"
+_HOLDER_ACTION = {
+    "opening": OPENING_SCREEN,
+    "debit_note": "This advance comes from a debit note; cancel the debit note",
+}
+ADVANCE_HOLDERS = ("opening", "debit_note")
 
 
-def _active_payment(p: VendorPayment, *, allow_opening: bool = False) -> None:
-    """Payments are active and real; an opening advance holder is allowed
-    only where its money may move (`allow_opening`), never cancelled."""
-    if p.kind != "payment" and not (allow_opening and p.kind == "opening"):
+def _active_payment(p: VendorPayment, *, allow_holder: bool = False) -> None:
+    """Payments are active and real. An advance holder (an opening balance
+    or a debit note: no money of its own) is allowed only where a vendor's
+    advance may move (`allow_holder`: re-allocate); it is never cancelled as
+    a payment - its own document does that."""
+    if p.kind in ADVANCE_HOLDERS and not allow_holder:
+        raise PaymentError(_HOLDER_ACTION[p.kind], 409)
+    if p.kind not in ("payment", *ADVANCE_HOLDERS):
         raise PaymentError(OPENING_SCREEN, 409)
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}", 409)
@@ -264,7 +273,7 @@ def reallocate(
     vendor (up to its due) or the opening balance (up to what is due). Money
     on a bill or the opening balance only leaves by cancelling the payment."""
     p = get_payment(db, payment_id)  # unlocked: bills come first
-    _active_payment(p, allow_opening=True)
+    _active_payment(p, allow_holder=True)
     a = db.get(VendorPaymentAllocation, data.from_allocation_id)
     here: list[str | int] = ["body", "from_allocation_id"]
     if a is None or a.payment_id != p.id:
@@ -282,7 +291,7 @@ def reallocate(
     if data.target == "opening":
         get_opening(db, "vendor", p.vendor_id, lock=True)
     alloc.lock_payments(db, [p.id])  # refreshes p
-    _active_payment(p, allow_opening=True)
+    _active_payment(p, allow_holder=True)
     a = db.scalar(
         select(VendorPaymentAllocation)
         .where(VendorPaymentAllocation.id == data.from_allocation_id)
@@ -480,6 +489,7 @@ def payment_view(db: Session, p: VendorPayment) -> dict[str, Any]:
         "id": p.id,
         "number": p.number,
         "kind": p.kind,
+        "debit_note_id": p.debit_note_id,
         "vendor_id": p.vendor_id,
         "vendor_name": v.name if v else "",
         "payment_date": p.payment_date,

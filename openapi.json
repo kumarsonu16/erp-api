@@ -687,6 +687,183 @@
         "title": "BillPaymentOut",
         "type": "object"
       },
+      "BillReturnable": {
+        "properties": {
+          "bill_id": {
+            "format": "uuid",
+            "title": "Bill Id",
+            "type": "string"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BillReturnableLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Id"
+          },
+          "vendor_invoice_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Invoice No"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bill_id",
+          "bill_number",
+          "vendor_invoice_no",
+          "invoice_date",
+          "status",
+          "vendor_id",
+          "vendor_name",
+          "lines"
+        ],
+        "title": "BillReturnable",
+        "type": "object"
+      },
+      "BillReturnableLine": {
+        "properties": {
+          "bill_line_id": {
+            "format": "uuid",
+            "title": "Bill Line Id",
+            "type": "string"
+          },
+          "billed_qty": {
+            "title": "Billed Qty",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "free_qty": {
+            "title": "Free Qty",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "product": {
+            "$ref": "#/components/schemas/DebitNoteProduct"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "string"
+          },
+          "returnable_qty": {
+            "title": "Returnable Qty",
+            "type": "string"
+          },
+          "returned_qty": {
+            "title": "Returned Qty",
+            "type": "string"
+          },
+          "serials_returnable": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteSerial"
+            },
+            "title": "Serials Returnable",
+            "type": "array"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_taxable": {
+            "title": "Unit Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bill_line_id",
+          "line_no",
+          "product",
+          "description",
+          "hsn_code",
+          "unit",
+          "rate",
+          "unit_taxable",
+          "gst_rate",
+          "billed_qty",
+          "returned_qty",
+          "returnable_qty",
+          "free_qty",
+          "serials_returnable"
+        ],
+        "title": "BillReturnableLine",
+        "type": "object"
+      },
       "Body_attach_invoice_file_api_crm_purchase_invoices__invoice_id__file_post": {
         "properties": {
           "file": {
@@ -3780,6 +3957,922 @@
         "title": "CustomerUpdate",
         "type": "object"
       },
+      "DebitNoteBill": {
+        "properties": {
+          "grand_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grand Total"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "vendor_invoice_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Invoice No"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "vendor_invoice_no",
+          "invoice_date",
+          "grand_total",
+          "status"
+        ],
+        "title": "DebitNoteBill",
+        "type": "object"
+      },
+      "DebitNoteCancelIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DebitNoteCancelIn",
+        "type": "object"
+      },
+      "DebitNoteIn": {
+        "additionalProperties": false,
+        "description": "POST body: a draft against a confirmed bill.",
+        "properties": {
+          "bill_id": {
+            "format": "uuid",
+            "title": "Bill Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Date"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "excess",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "lines",
+          "bill_id"
+        ],
+        "title": "DebitNoteIn",
+        "type": "object"
+      },
+      "DebitNoteLineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bill_line_id": {
+            "format": "uuid",
+            "title": "Bill Line Id",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "serial_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Serial Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bill_line_id",
+          "qty"
+        ],
+        "title": "DebitNoteLineIn",
+        "type": "object"
+      },
+      "DebitNoteLineOut": {
+        "properties": {
+          "bill_line_id": {
+            "format": "uuid",
+            "title": "Bill Line Id",
+            "type": "string"
+          },
+          "bill_line_no": {
+            "title": "Bill Line No",
+            "type": "integer"
+          },
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "gst_rate": {
+            "title": "Gst Rate",
+            "type": "string"
+          },
+          "hsn_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "line_no": {
+            "title": "Line No",
+            "type": "integer"
+          },
+          "product": {
+            "$ref": "#/components/schemas/DebitNoteProduct"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "serials": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteSerial"
+            },
+            "title": "Serials",
+            "type": "array"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "stock_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Value"
+          },
+          "taxable": {
+            "title": "Taxable",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_cost": {
+            "title": "Unit Cost",
+            "type": "string"
+          },
+          "unit_taxable": {
+            "title": "Unit Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "line_no",
+          "bill_line_id",
+          "bill_line_no",
+          "product",
+          "description",
+          "hsn_code",
+          "unit",
+          "qty",
+          "unit_taxable",
+          "gst_rate",
+          "taxable",
+          "cgst",
+          "sgst",
+          "igst",
+          "cess",
+          "total",
+          "unit_cost",
+          "stock_value",
+          "serials"
+        ],
+        "title": "DebitNoteLineOut",
+        "type": "object"
+      },
+      "DebitNoteOut": {
+        "properties": {
+          "advance_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Left"
+          },
+          "applied": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied"
+          },
+          "bill": {
+            "$ref": "#/components/schemas/DebitNoteBill"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "cancelled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled By"
+          },
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "note_date": {
+            "format": "date",
+            "title": "Note Date",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Id"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "excess",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_label": {
+            "title": "Reason Label",
+            "type": "string"
+          },
+          "reversal_entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Entry Id"
+          },
+          "round_off": {
+            "title": "Round Off",
+            "type": "string"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "taxable_total": {
+            "title": "Taxable Total",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "vendor_id": {
+            "format": "uuid",
+            "title": "Vendor Id",
+            "type": "string"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "bill",
+          "vendor_id",
+          "vendor_name",
+          "note_date",
+          "reason",
+          "reason_label",
+          "notes",
+          "taxable_total",
+          "cgst",
+          "sgst",
+          "igst",
+          "cess",
+          "round_off",
+          "total",
+          "payment_id",
+          "applied",
+          "advance_left",
+          "journal_entry_id",
+          "reversal_entry_id",
+          "lines",
+          "warnings",
+          "created_at",
+          "created_by",
+          "confirmed_at",
+          "confirmed_by",
+          "cancelled_at",
+          "cancelled_by",
+          "cancel_reason"
+        ],
+        "title": "DebitNoteOut",
+        "type": "object"
+      },
+      "DebitNotePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "DebitNotePage",
+        "type": "object"
+      },
+      "DebitNoteProduct": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tracking_type": {
+            "title": "Tracking Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tracking_type"
+        ],
+        "title": "DebitNoteProduct",
+        "type": "object"
+      },
+      "DebitNoteRef": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "date",
+          "total",
+          "status"
+        ],
+        "title": "DebitNoteRef",
+        "type": "object"
+      },
+      "DebitNoteRow": {
+        "properties": {
+          "bill_id": {
+            "format": "uuid",
+            "title": "Bill Id",
+            "type": "string"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note_date": {
+            "format": "date",
+            "title": "Note Date",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "excess",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "vendor_id": {
+            "format": "uuid",
+            "title": "Vendor Id",
+            "type": "string"
+          },
+          "vendor_invoice_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Invoice No"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "note_date",
+          "bill_id",
+          "bill_number",
+          "vendor_invoice_no",
+          "vendor_id",
+          "vendor_name",
+          "reason",
+          "total",
+          "created_at"
+        ],
+        "title": "DebitNoteRow",
+        "type": "object"
+      },
+      "DebitNoteSerial": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "serial": {
+            "title": "Serial",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "serial",
+          "imei",
+          "status"
+        ],
+        "title": "DebitNoteSerial",
+        "type": "object"
+      },
+      "DebitNoteUpdateIn": {
+        "additionalProperties": false,
+        "description": "PUT body: replaces the date, reason, notes and all lines of a draft\n(the bill can't change).",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteLineIn"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "note_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Date"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reason": {
+            "enum": [
+              "returned",
+              "damaged",
+              "excess",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "lines"
+        ],
+        "title": "DebitNoteUpdateIn",
+        "type": "object"
+      },
+      "DebitNoteWarning": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "line_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line No"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "line_no",
+          "message"
+        ],
+        "title": "DebitNoteWarning",
+        "type": "object"
+      },
       "DocPayment": {
         "description": "Money from one payment on an invoice (or, on an order, on the order\nand its invoices).",
         "properties": {
@@ -3936,6 +5029,14 @@
           },
           "data": {
             "$ref": "#/components/schemas/InvoiceData-Output"
+          },
+          "debit_notes": {
+            "description": "Debit notes against this bill (any status), oldest first; empty on drafts",
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteRef"
+            },
+            "title": "Debit Notes",
+            "type": "array"
           },
           "due": {
             "anyOf": [
@@ -8818,7 +9919,8 @@
                   "sales_invoice",
                   "vendor_payment",
                   "customer_payment",
-                  "credit_note"
+                  "credit_note",
+                  "debit_note"
                 ],
                 "type": "string"
               },
@@ -9079,7 +10181,8 @@
                   "sales_invoice",
                   "vendor_payment",
                   "customer_payment",
-                  "credit_note"
+                  "credit_note",
+                  "debit_note"
                 ],
                 "type": "string"
               },
@@ -15124,6 +16227,18 @@
             ],
             "title": "Created By Name"
           },
+          "debit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Note Id"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -20425,6 +21540,555 @@
         ]
       }
     },
+    "/api/crm/debit-notes": {
+      "get": {
+        "description": "Newest first. `q` matches the note number, bill number, the vendor's\nbill number or the vendor name.",
+        "operationId": "get_notes_api_crm_debit_notes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "confirmed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vendor Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bill_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bill Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNotePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Notes",
+        "tags": [
+          "debit-notes"
+        ]
+      },
+      "post": {
+        "description": "Draft debit note against a confirmed bill, priced from its lines.",
+        "operationId": "post_note_api_crm_debit_notes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebitNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid bill, date, lines or serial picks"
+          }
+        },
+        "summary": "Post Note",
+        "tags": [
+          "debit-notes"
+        ]
+      }
+    },
+    "/api/crm/debit-notes/{note_id}": {
+      "delete": {
+        "operationId": "delete_one_api_crm_debit_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete One",
+        "tags": [
+          "debit-notes"
+        ]
+      },
+      "get": {
+        "operationId": "get_one_api_crm_debit_notes__note_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "debit-notes"
+        ]
+      },
+      "put": {
+        "description": "Replace the date, reason, notes and all lines of a draft.",
+        "operationId": "put_note_api_crm_debit_notes__note_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebitNoteUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid bill, date, lines or serial picks"
+          }
+        },
+        "summary": "Put Note",
+        "tags": [
+          "debit-notes"
+        ]
+      }
+    },
+    "/api/crm/debit-notes/{note_id}/cancel": {
+      "post": {
+        "description": "Reverse the amount (refused while its advance is used on another\nbill or the opening balance), the stock, the serials and the journal\n(dated today).",
+        "operationId": "cancel_api_crm_debit_notes__note_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebitNoteCancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid bill, date, lines or serial picks"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "debit-notes"
+        ]
+      }
+    },
+    "/api/crm/debit-notes/{note_id}/confirm": {
+      "post": {
+        "description": "Take the next DN number, send the goods out at the bill's unit cost\n(refused when that would take reserved or missing stock: 409), mark the\npicked serials returned, post the journal and apply the amount to the\nbill up to its due (the rest is the vendor's advance).",
+        "operationId": "confirm_api_crm_debit_notes__note_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "409": {
+            "description": "Wrong status, or stock / serials / money block it"
+          },
+          "422": {
+            "description": "Invalid bill, date, lines or serial picks"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "debit-notes"
+        ]
+      }
+    },
     "/api/crm/files": {
       "post": {
         "operationId": "upload_api_crm_files_post",
@@ -21237,7 +22901,7 @@
     },
     "/api/crm/journals": {
       "get": {
-        "description": "Newest first. `invoice_id` / `payment_id` return that document's entries\n(reversals included) and the entries of the allocation moves touching it;\n`invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a\nvendor payment's entry and its move entries; `bill_id` a bill's entry,\nthe vendor moves touching it and its settlements. `invoice_id` also\nreturns its credit notes' entries; `credit_note_id` is a credit note's\nentry (and reversal) and the moves of the payment holding its credit.",
+        "description": "Newest first. `invoice_id` / `payment_id` return that document's entries\n(reversals included) and the entries of the allocation moves touching it;\n`invoice_id` / `bill_id` also its settlements. `vendor_payment_id` is a\nvendor payment's entry and its move entries; `bill_id` a bill's entry,\nthe vendor moves touching it and its settlements. `invoice_id` / `bill_id`\nalso return their credit / debit notes' entries; `credit_note_id` /\n`debit_note_id` is a note's entry (and reversal) and the moves of the\npayment holding its amount.",
         "operationId": "list_journals_api_crm_journals_get",
         "parameters": [
           {
@@ -21423,6 +23087,23 @@
                 }
               ],
               "title": "Credit Note Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "debit_note_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Debit Note Id"
             }
           },
           {
@@ -22983,6 +24664,69 @@
         "summary": "Post Apply Advance",
         "tags": [
           "vendor-payments"
+        ]
+      }
+    },
+    "/api/crm/purchase-invoices/{bill_id}/returnable": {
+      "get": {
+        "description": "What each bill line can still send back on a debit note.",
+        "operationId": "get_returnable_api_crm_purchase_invoices__bill_id__returnable_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillReturnable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bill not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Returnable",
+        "tags": [
+          "debit-notes"
         ]
       }
     },

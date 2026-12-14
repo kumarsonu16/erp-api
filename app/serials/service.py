@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import today_ist
+from app.debit_notes.models import DebitNote, DebitNoteLine, DebitNoteLineSerial
 from app.inventory.models import Product, StockBalance
 from app.opening_stock.models import OpeningStockEntry, OpeningStockLine
 from app.purchases.models import PurchaseInvoice, PurchaseInvoiceLine
@@ -765,6 +766,29 @@ def _deletable(u: SerialUnit) -> bool:
     )
 
 
+def _debit_note_block(db: Session, u: SerialUnit) -> str | None:
+    """Why the unit can't be deleted on its own: it is picked on a draft
+    debit note (a confirmed one has it 'returned', not deletable)."""
+    row = db.execute(
+        select(PurchaseInvoice.number)
+        .select_from(DebitNoteLineSerial)
+        .join(DebitNoteLine, DebitNoteLine.id == DebitNoteLineSerial.debit_note_line_id)
+        .join(DebitNote, DebitNote.id == DebitNoteLine.debit_note_id)
+        .join(PurchaseInvoice, PurchaseInvoice.id == DebitNote.bill_id)
+        .where(
+            DebitNoteLineSerial.serial_unit_id == u.id,
+            DebitNote.status == "draft",
+        )
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return (
+        f"Serial {u.serial} is picked on a draft debit note for bill {row[0]}; "
+        "remove it there first"
+    )
+
+
 def _delete(db: Session, actor: User | None, u: SerialUnit, reason: str | None):
     record(
         db,
@@ -774,6 +798,11 @@ def _delete(db: Session, actor: User | None, u: SerialUnit, reason: str | None):
         entity_id=u.id,
         before=_snapshot(u),
         after={"reason": reason} if reason is not None else None,
+    )
+    # debit note records of the unit: draft picks (its bill is being
+    # cancelled, so those drafts are dead) and cancelled notes' history
+    db.execute(
+        delete(DebitNoteLineSerial).where(DebitNoteLineSerial.serial_unit_id == u.id)
     )
     db.delete(u)
 
@@ -828,7 +857,7 @@ def delete_unit(db: Session, actor: User, unit_id: uuid.UUID) -> None:
             "Only in-stock or defective units not sold to a customer can be deleted",
             409,
         )
-    blocked = _invoice_block(db, [u])
+    blocked = _invoice_block(db, [u]) or _debit_note_block(db, u)
     if blocked:
         raise SerialError(blocked, 409)
     _delete(db, actor, u, None)

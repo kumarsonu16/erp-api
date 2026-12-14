@@ -117,6 +117,8 @@ class VendorPaymentOut(BaseModel):
     id: uuid.UUID
     number: str
     kind: VendorPaymentKind
+    # kind 'debit_note': the debit note whose advance this entry holds
+    debit_note_id: uuid.UUID | None = None
     vendor_id: uuid.UUID
     vendor_name: str
     payment_date: date
