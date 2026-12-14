@@ -15,26 +15,16 @@ Built in this stretch:
 
 **Where the work is.** Everything (including the bank-accounts work) is now merged into `feat/accounting` in your usual `erp-api` and `erp-crm` folders. Nothing is pushed. Your real database is still at 0026 and has **not** been upgraded.
 
-**Use a copy of your data, not the real one.** The new version adds three database changes (0027 stock adjustments, 0028 credit/debit notes, 0029 GST payments). I tested on a copy called `erp_rounds`, made from the backup `erp-api/var/backups/erp-before-0026-2026-12-14.dump`. To check the screens yourself, point the new server at that copy:
-
-First **stop your usual API and CRM** (the screens always talk to the server on port 8000). Then:
+**Running it.** Your local database is upgraded to the new version (a backup from just before is in `erp-api/var/backups/erp-before-0030-2026-12-14.dump`). Start things the usual way:
 
 ```bash
-cd erp-api
-uv run alembic -x url=postgresql+psycopg://erp:erp@localhost:5434/erp_rounds upgrade head
-DATABASE_URL=postgresql+psycopg://erp:erp@localhost:5434/erp_rounds uv run uvicorn app.main:create_app --factory --reload --port 8000
+cd erp-api && uv run uvicorn app.main:create_app --factory --reload --port 8000
+cd erp-crm && pnpm dev
 ```
 
-```bash
-cd erp-crm
-pnpm dev
-```
+Open http://localhost:5173 and log in as admin. (The copy `erp_rounds` I tested on is still there if you'd rather try things on it.)
 
-Open http://localhost:5173 and log in as admin as usual. When you're done, stop these two and start your usual ones again.
-
-> **Your real database.** The new version needs database changes 0027–0030 (0030 just joins the bank-accounts change with mine). When you're happy with the copy, I'll back up your real database and apply them — just say so. Until then, don't run the new version against it.
-
-**Easy way to undo anything you try:** every document here can be cancelled (with a reason), and a cancel puts back the stock and money exactly. Or simply drop the `erp_rounds` copy and restore it again from the backup.
+**Easy way to undo anything you try:** every document here can be cancelled (with a reason), and a cancel puts back the stock and money exactly. Or restore the backup above.
 
 ---
 
@@ -254,7 +244,6 @@ You can change any of these under Settings → Roles.
 - Returning damaged goods to suppliers.
 - Splitting the bank balance per bank account.
 - Small accounting tidy-ups noted in each plan's "Follow-ups" (`erp-api/docs/superpowers/plans/`).
-- Upgrading your real database to the new version (backup first).
 
 ## 11. Test results
 
