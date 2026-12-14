@@ -19800,6 +19800,71 @@
         ]
       }
     },
+    "/api/crm/credit-notes/{note_id}/pdf": {
+      "get": {
+        "description": "Credit note PDF (confirmed or cancelled; cancelled is watermarked).",
+        "operationId": "get_pdf_api_crm_credit_notes__note_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Credit note not found"
+          },
+          "409": {
+            "description": "Draft: confirm the credit note first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Pdf",
+        "tags": [
+          "credit-notes"
+        ]
+      }
+    },
     "/api/crm/customer-payments": {
       "get": {
         "description": "Newest first. `q` matches number, reference and customer name.",
@@ -22084,6 +22149,71 @@
           }
         },
         "summary": "Confirm",
+        "tags": [
+          "debit-notes"
+        ]
+      }
+    },
+    "/api/crm/debit-notes/{note_id}/pdf": {
+      "get": {
+        "description": "Debit note PDF (confirmed or cancelled; cancelled is watermarked).",
+        "operationId": "get_pdf_api_crm_debit_notes__note_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Debit note not found"
+          },
+          "409": {
+            "description": "Draft: confirm the debit note first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "PDF engine is not available on this server"
+          }
+        },
+        "summary": "Get Pdf",
         "tags": [
           "debit-notes"
         ]

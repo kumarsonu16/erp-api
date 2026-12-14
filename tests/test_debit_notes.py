@@ -627,7 +627,7 @@ def test_cancel_restores_stock_and_serials(pclient, padmin, db, fake):
     assert cancel(pclient, padmin, n["id"]).status_code == 409  # already cancelled
 
 
-def test_cancel_refused_when_returned_stock_is_reserved(pclient, padmin, db, fake):
+def test_cancel_allowed_when_returned_stock_is_reserved(pclient, padmin, db, fake):
     b = make_bill(pclient, padmin, fake, [("CHAIR-1", 2, "2000.00", 0)])
     (line,) = bill_lines(db, b)
     n = confirmed_note(pclient, padmin, b, [ln(line, "1")])

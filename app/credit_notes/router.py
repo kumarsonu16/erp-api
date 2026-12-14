@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
+from app.credit_notes import pdf as pdf_svc
 from app.credit_notes.models import REASONS
 from app.credit_notes.schemas import (
     CreditNoteCancelIn,
@@ -34,6 +35,7 @@ from app.db import get_db
 from app.inventory.service import InsufficientStock, ReservedStockConflict
 from app.purchases.service import CancelBlocked
 from app.rbac.deps import require
+from app.sales.pdf import PdfEngineUnavailable
 
 assert set(REASONS) == set(Reason.__args__)  # type: ignore[attr-defined]
 
@@ -148,6 +150,40 @@ def delete_one(
         db.rollback()
         raise _http(e) from e
     return Response(status_code=204)
+
+
+@router.get(
+    "/{note_id}/pdf",
+    responses={
+        200: {"content": {"application/pdf": {}}},
+        404: _ERRORS[404],
+        409: {"description": "Draft: confirm the credit note first"},
+        503: {"description": "PDF engine is not available on this server"},
+    },
+    response_class=Response,
+)
+def get_pdf(
+    note_id: uuid.UUID,
+    _: Annotated[User, Depends(require("credit_notes.view"))],
+    db: Db,
+) -> Response:
+    """Credit note PDF (confirmed or cancelled; cancelled is watermarked)."""
+    try:
+        note = get_note(db, note_id)
+    except CreditNoteError as e:
+        raise _http(e) from e
+    if note.status == "draft":
+        raise HTTPException(409, "Confirm the credit note first")
+    try:
+        body = pdf_svc.render_credit_note_pdf(db, note)
+    except PdfEngineUnavailable as e:
+        raise HTTPException(503, "PDF engine is not available on this server") from e
+    name = pdf_svc.filename(note)
+    return Response(
+        body,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.post("/{note_id}/confirm", response_model=CreditNoteOut, responses=_ERRORS)
