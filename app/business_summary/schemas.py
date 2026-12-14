@@ -18,6 +18,7 @@ class GstMonth(BaseModel):
     month: str  # YYYY-MM
     collected: Money
     paid: Money
+    paid_to_govt: Money
     to_pay: Money
     credit_carried: Money
 

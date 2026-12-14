@@ -4960,6 +4960,113 @@
         "title": "DocWarning",
         "type": "object"
       },
+      "DocumentRow": {
+        "properties": {
+          "cess": {
+            "title": "Cess",
+            "type": "string"
+          },
+          "cgst": {
+            "title": "Cgst",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "igst": {
+            "title": "Igst",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party"
+          },
+          "sgst": {
+            "title": "Sgst",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "taxable": {
+            "title": "Taxable",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "kind",
+          "label",
+          "source_type",
+          "source_id",
+          "party",
+          "gstin",
+          "taxable",
+          "cgst",
+          "sgst",
+          "igst",
+          "cess",
+          "total",
+          "group"
+        ],
+        "title": "DocumentRow",
+        "type": "object"
+      },
       "DraftOut": {
         "properties": {
           "cancel_reason": {
@@ -6232,6 +6339,10 @@
             "title": "Paid",
             "type": "string"
           },
+          "paid_to_govt": {
+            "title": "Paid To Govt",
+            "type": "string"
+          },
           "to_pay": {
             "title": "To Pay",
             "type": "string"
@@ -6241,6 +6352,7 @@
           "month",
           "collected",
           "paid",
+          "paid_to_govt",
           "to_pay",
           "credit_carried"
         ],
@@ -6475,6 +6587,62 @@
         "title": "GstPaymentOut",
         "type": "object"
       },
+      "GstReport": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "string"
+          },
+          "credit_carried": {
+            "title": "Credit Carried",
+            "type": "string"
+          },
+          "credit_in": {
+            "title": "Credit In",
+            "type": "string"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentRow"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "heads": {
+            "items": {
+              "$ref": "#/components/schemas/HeadRow"
+            },
+            "title": "Heads",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MonthRow"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "to_pay": {
+            "title": "To Pay",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "heads",
+          "credit_in",
+          "available",
+          "to_pay",
+          "credit_carried",
+          "months",
+          "documents"
+        ],
+        "title": "GstReport",
+        "type": "object"
+      },
       "GstinLookupResult": {
         "properties": {
           "existing_customer": {
@@ -6627,6 +6795,34 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeadRow": {
+        "properties": {
+          "collected": {
+            "title": "Collected",
+            "type": "string"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "paid_to_govt": {
+            "title": "Paid To Govt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "head",
+          "collected",
+          "paid",
+          "paid_to_govt"
+        ],
+        "title": "HeadRow",
         "type": "object"
       },
       "HistoryOut": {
@@ -10375,6 +10571,54 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "MonthRow": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "string"
+          },
+          "collected": {
+            "title": "Collected",
+            "type": "string"
+          },
+          "credit_carried": {
+            "title": "Credit Carried",
+            "type": "string"
+          },
+          "credit_in": {
+            "title": "Credit In",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "string"
+          },
+          "paid_to_govt": {
+            "title": "Paid To Govt",
+            "type": "string"
+          },
+          "to_pay": {
+            "title": "To Pay",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "collected",
+          "paid",
+          "paid_to_govt",
+          "credit_in",
+          "available",
+          "to_pay",
+          "credit_carried"
+        ],
+        "title": "MonthRow",
+        "type": "object"
+      },
       "NameMatch": {
         "properties": {
           "id": {
@@ -11211,6 +11455,31 @@
           "refunds_this_month"
         ],
         "title": "PaymentsSummary",
+        "type": "object"
+      },
+      "Period": {
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "label"
+        ],
+        "title": "Period",
         "type": "object"
       },
       "PermissionCatalog": {
@@ -23035,6 +23304,171 @@
         "summary": "Post Cancel",
         "tags": [
           "gst-payments"
+        ]
+      }
+    },
+    "/api/crm/gst-report": {
+      "get": {
+        "description": "Needs reports.view. GST for the month, quarter (Apr-Jun, Jul-Sep, Oct-Dec,\nJan-Mar) or financial year containing `month` (default this month); months\nafter the current one are left out. `credit_in` is the carry into the first\nmonth. Payments to the government count in the month they settle, other\nentries in the month of their date. `documents` lists every journal entry\ntouching GST accounts, cancelled documents with their reversals.",
+        "operationId": "get_gst_report_api_crm_gst_report_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "month",
+              "enum": [
+                "month",
+                "quarter",
+                "fy"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "description": "YYYY-MM",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM",
+              "title": "Month"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GstReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Bad period or month"
+          }
+        },
+        "summary": "Get Gst Report",
+        "tags": [
+          "gst-report"
+        ]
+      }
+    },
+    "/api/crm/gst-report.csv": {
+      "get": {
+        "description": "The document list of the same report, as CSV.",
+        "operationId": "get_gst_report_csv_api_crm_gst_report_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "month",
+              "enum": [
+                "month",
+                "quarter",
+                "fy"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "description": "YYYY-MM",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "YYYY-MM",
+              "title": "Month"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "422": {
+            "description": "Bad period or month"
+          }
+        },
+        "summary": "Get Gst Report Csv",
+        "tags": [
+          "gst-report"
         ]
       }
     },
