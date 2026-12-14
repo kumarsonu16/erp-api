@@ -57,5 +57,12 @@
 - [ ] Whole-branch review; one fix wave; verify on `erp_rounds`.
 
 ## Execution notes
+- API: 09f6445 GST payments (0029, GSTP numbering, journal Dr 2100/2101/2102 / Cr 1000 or 1010) · 6e2f16c GST report + b4b6bc4 fix (one month-walk shared with Business summary; period header follows the months; future-dated non-payment entries ignored) · db0dd10 cash in/out report · a259c14 final-review fixes (walk from the earliest GST month so March credit reaches April; payments list by for_month; "Cancelled:" labels on reversal rows; cash `to` clamped to today; schema names Gst*/RecentCashRow/CashReportRow; line order by line_no). Full suite 1319 passed.
+- CRM: e0668c4 GST page · ffa680c Cash & bank page · 6ad3905 final fixes (payments card only with gst.view; payments by for_month; "Collected on sales"; To max today). Vitest 765.
+- My calls: GST payment counts in its for_month; output cess always 0 (no output cess account); credit pooled across heads, set-off order left to filing; overpaying a month is allowed and becomes credit; cash report capped at 5,000 rows with totals still complete; journal link for a GST payment opens the GST page without a month.
+- Verified on copy DB `erp_rounds` (0029; backfill dry run balanced 163,946.20): Dec to pay 132.10 → GSTP/26-27/00001 ₹100 cash → to pay 32.10, cash closing 12,700 → 12,600 with a "GST paid" row; cancel restored both with a "Cancelled:" row.
 
 ## Follow-ups
+- Per-bank-account balances (receipts/payments don't record which bank account yet).
+- CSV marker when the cash report is cut at 5,000 rows.
+- Head-wise set-off (IGST first, etc.) if the owner wants filing-ready figures.
