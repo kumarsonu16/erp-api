@@ -25,6 +25,10 @@ class ProductMovementRow(BaseModel):
     sales_invoice_number: str | None = None
     stock_adjustment_id: uuid.UUID | None = None
     stock_adjustment_number: str | None = None
+    credit_note_id: uuid.UUID | None = None
+    credit_note_number: str | None = None
+    debit_note_id: uuid.UUID | None = None
+    debit_note_number: str | None = None
 
 
 class Ref(BaseModel):

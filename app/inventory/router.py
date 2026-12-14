@@ -9,7 +9,9 @@ from sqlalchemy import Date, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
+from app.credit_notes.models import CreditNote
 from app.db import get_db
+from app.debit_notes.models import DebitNote
 from app.inventory.models import Product, StockBalance, StockMovement
 from app.inventory.schemas import (
     HsnRef,
@@ -233,6 +235,8 @@ def _detail(
             OpeningStockEntry.number,
             SalesInvoice.number,
             StockAdjustment.number,
+            CreditNote.number,
+            DebitNote.number,
         )
         .outerjoin(Vendor, Vendor.id == StockMovement.vendor_id)
         .outerjoin(
@@ -246,6 +250,8 @@ def _detail(
         .outerjoin(
             StockAdjustment, StockAdjustment.id == StockMovement.stock_adjustment_id
         )
+        .outerjoin(CreditNote, CreditNote.id == StockMovement.credit_note_id)
+        .outerjoin(DebitNote, DebitNote.id == StockMovement.debit_note_id)
         .where(StockMovement.product_id == p.id)
     )
     if date_from is not None or date_to is not None:
@@ -303,8 +309,21 @@ def _detail(
                 sales_invoice_number=si_number,
                 stock_adjustment_id=m.stock_adjustment_id,
                 stock_adjustment_number=sa_number,
+                credit_note_id=m.credit_note_id,
+                credit_note_number=cn_number,
+                debit_note_id=m.debit_note_id,
+                debit_note_number=dn_number,
             )
-            for m, vendor_name, number, os_number, si_number, sa_number in rows
+            for (
+                m,
+                vendor_name,
+                number,
+                os_number,
+                si_number,
+                sa_number,
+                cn_number,
+                dn_number,
+            ) in rows
         ],
         movements_truncated=truncated,
         open_orders=_open_orders(db, p.id),

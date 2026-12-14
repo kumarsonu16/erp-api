@@ -1212,6 +1212,7 @@ def note_out(db: Session, note: CreditNote) -> CreditNoteOut:
     elif note.status != "draft":
         applied = credit_left = ZERO
     entry = original_entry(db, "credit_note", note.id)
+    sold_all = _sold_units(db, list(ilines))
     return CreditNoteOut(
         id=note.id,
         number=note.number,
@@ -1263,6 +1264,7 @@ def note_out(db: Session, note: CreditNote) -> CreditNoteOut:
                 total=ln.total,
                 stock_value=ln.stock_value,
                 serials=[_serial_ref(u) for u in picks.get(ln.id, [])],
+                serials_required=bool(sold_all.get(ln.invoice_line_id)),
             )
             for ln in lines
         ],
@@ -1356,7 +1358,7 @@ def returnable(db: Session, invoice_id: uuid.UUID) -> InvoiceReturnable:
     ilines = _invoice_lines(db, inv.id)
     prods = _products(db, {il.product_id for il in ilines.values()})
     returned = _returned(db, inv.id)
-    _, ok = _returnable_units(db, inv, list(ilines))
+    sold, ok = _returnable_units(db, inv, list(ilines))
     issued = inv.status == "issued"
     c = db.get(Customer, inv.customer_id)
     out = []
@@ -1380,6 +1382,7 @@ def returnable(db: Session, invoice_id: uuid.UUID) -> InvoiceReturnable:
                 serials_returnable=[_serial_ref(u) for u in ok.get(il.id, [])]
                 if issued
                 else [],
+                serials_required=bool(sold.get(il.id)),
             )
         )
     return InvoiceReturnable(

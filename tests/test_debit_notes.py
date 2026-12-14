@@ -285,6 +285,9 @@ def test_draft_priced_from_the_bill_line(pclient, padmin, db, fake):
         "2.000",
     )
     assert D(rl["free_qty"]) == 2 and rl["serials_returnable"] == []
+    assert (
+        rl["serials_required"] is False and n["lines"][0]["serials_required"] is False
+    )
     assert detail(pclient, padmin, b["id"])["debit_notes"] == [
         {
             "id": n["id"],
@@ -597,6 +600,8 @@ def test_cancel_restores_stock_and_serials(pclient, padmin, db, fake):
     # returnable now: only S3
     rr = pclient.get(f"{URL}/{b['id']}/returnable", headers=padmin).json()
     assert [s["serial"] for s in rr["lines"][0]["serials_returnable"]] == ["S3"]
+    assert rr["lines"][0]["serials_required"] is True
+    assert n["lines"][0]["serials_required"] is True
     assert rr["lines"][0]["returnable_qty"] == "1.000"
     identities(db, vid)
 
@@ -817,3 +822,34 @@ def test_backfill_debit_note(pclient, padmin, db, fake, monkeypatch):
     assert amounts(ea)[("1400", "Dr")] == D("1180.00")
     again = posting.backfill(db, None)
     assert again.posted.get("debit_note") is None and count() == 3
+
+
+def test_serialized_product_without_recorded_serials_needs_no_picks(
+    pclient, padmin, db, fake
+):
+    serialized(db)
+    b = make_bill(pclient, padmin, fake, [("SER-1", 2, "2000.00", 18)])
+    (line,) = bill_lines(db, b)
+    # stock came in without serial records (none were captured on the bill)
+    rl = pclient.get(f"{URL}/{b['id']}/returnable", headers=padmin).json()["lines"][0]
+    assert rl["serials_required"] is False
+    n = note(pclient, padmin, b, [ln(line, "1", [])])
+    assert n["lines"][0]["serials_required"] is False
+    assert confirm(pclient, padmin, n["id"]).status_code == 200
+
+
+def test_payment_views_and_product_history_link_the_note(pclient, padmin, db, fake):
+    b = make_bill(pclient, padmin, fake, ONE)
+    (line,) = bill_lines(db, b)
+    n = confirmed_note(pclient, padmin, b, [ln(line, "1")])
+    p = holder(db, n["id"])
+    d = pclient.get(f"{VP}/{p.id}", headers=padmin).json()
+    assert d["kind"] == "debit_note" and d["debit_note_id"] == n["id"]
+    items = pclient.get(VP, headers=padmin, params={"limit": 50}).json()["items"]
+    row = next(i for i in items if i["id"] == str(p.id))
+    assert row["kind"] == "debit_note" and row["debit_note_id"] == n["id"]
+    mv = pclient.get(f"/api/crm/products/{line.product_id}", headers=padmin).json()[
+        "movements"
+    ]
+    out = next(m for m in mv if m["debit_note_id"] == n["id"])
+    assert out["debit_note_number"] == n["number"] and out["credit_note_id"] is None

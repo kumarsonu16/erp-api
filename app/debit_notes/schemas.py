@@ -109,6 +109,7 @@ class DebitNoteLineOut(BaseModel):
     stock_value: Decimal | None
     # draft: the units picked; confirmed / cancelled: the units it sent back
     serials: list[DebitNoteSerial]
+    serials_required: bool
 
 
 class DebitNoteWarning(BaseModel):
@@ -195,6 +196,8 @@ class BillReturnableLine(BaseModel):
     # serial-tracked: units received on this line still in stock and not on
     # another live debit note
     serials_returnable: list[DebitNoteSerial]
+    # true when a note must pick serials for this line (units were received)
+    serials_required: bool
 
 
 class BillReturnable(BaseModel):

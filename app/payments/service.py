@@ -1140,6 +1140,7 @@ def list_payments(
             "id": p.id,
             "number": p.number,
             "kind": p.kind,
+            "credit_note_id": p.credit_note_id,
             "customer_id": p.customer_id,
             "customer_name": cname,
             "payment_date": p.payment_date,

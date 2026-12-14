@@ -630,6 +630,7 @@ def list_payments(
             "id": p.id,
             "number": p.number,
             "kind": p.kind,
+            "debit_note_id": p.debit_note_id,
             "vendor_id": p.vendor_id,
             "vendor_name": vname,
             "payment_date": p.payment_date,

@@ -822,6 +822,10 @@
             "title": "Returned Qty",
             "type": "string"
           },
+          "serials_required": {
+            "title": "Serials Required",
+            "type": "boolean"
+          },
           "serials_returnable": {
             "items": {
               "$ref": "#/components/schemas/DebitNoteSerial"
@@ -859,7 +863,8 @@
           "returned_qty",
           "returnable_qty",
           "free_qty",
-          "serials_returnable"
+          "serials_returnable",
+          "serials_required"
         ],
         "title": "BillReturnableLine",
         "type": "object"
@@ -2225,6 +2230,10 @@
             "title": "Serials",
             "type": "array"
           },
+          "serials_required": {
+            "title": "Serials Required",
+            "type": "boolean"
+          },
           "sgst": {
             "title": "Sgst",
             "type": "string"
@@ -2277,7 +2286,8 @@
           "cess",
           "total",
           "stock_value",
-          "serials"
+          "serials",
+          "serials_required"
         ],
         "title": "CreditNoteLineOut",
         "type": "object"
@@ -4205,6 +4215,10 @@
             "title": "Serials",
             "type": "array"
           },
+          "serials_required": {
+            "title": "Serials Required",
+            "type": "boolean"
+          },
           "sgst": {
             "title": "Sgst",
             "type": "string"
@@ -4268,7 +4282,8 @@
           "total",
           "unit_cost",
           "stock_value",
-          "serials"
+          "serials",
+          "serials_required"
         ],
         "title": "DebitNoteLineOut",
         "type": "object"
@@ -9231,6 +9246,10 @@
             "title": "Returned Qty",
             "type": "string"
           },
+          "serials_required": {
+            "title": "Serials Required",
+            "type": "boolean"
+          },
           "serials_returnable": {
             "items": {
               "$ref": "#/components/schemas/CreditNoteSerial"
@@ -9264,7 +9283,8 @@
           "invoiced_qty",
           "returned_qty",
           "returnable_qty",
-          "serials_returnable"
+          "serials_returnable",
+          "serials_required"
         ],
         "title": "InvoiceReturnableLine",
         "type": "object"
@@ -10818,6 +10838,18 @@
             "title": "Applied To",
             "type": "array"
           },
+          "credit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Note Id"
+          },
           "customer_id": {
             "format": "uuid",
             "title": "Customer Id",
@@ -11313,6 +11345,52 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "credit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Note Id"
+          },
+          "credit_note_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Note Number"
+          },
+          "debit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Note Id"
+          },
+          "debit_note_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Note Number"
           },
           "invoice_id": {
             "anyOf": [
@@ -16402,6 +16480,18 @@
             },
             "title": "Applied To",
             "type": "array"
+          },
+          "debit_note_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Note Id"
           },
           "id": {
             "format": "uuid",

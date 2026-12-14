@@ -247,6 +247,10 @@ def test_returnable_and_qty_cap(client, db, ctx):
     assert r.status_code == 200, r.text
     row = r.json()["lines"][0]
     assert row["invoice_line_id"] == s.line["id"]
+    assert row["serials_required"] is False
+    d0 = note(client, ctx, s.inv, [ln(s.line, "1")])
+    assert d0["lines"][0]["serials_required"] is False
+    client.delete(f"{CN}/{d0['id']}", headers=ctx.hdr)
     assert (row["invoiced_qty"], row["returned_qty"], row["returnable_qty"]) == (
         "3.000",
         "0.000",
@@ -687,6 +691,7 @@ def test_not_back_in_stock_serial_defective(client, db, ctx):
     line = inv["lines"][0]
     r = client.get(f"{INV}/{inv['id']}/returnable", headers=ctx.hdr).json()
     assert {x["serial"] for x in r["lines"][0]["serials_returnable"]} == {"S1", "S2"}
+    assert r["lines"][0]["serials_required"] is True
     # serial picks are required, from this invoice line only
     r = new_note(client, ctx, inv, [ln(line, "1", serials=[units["S3"].id])])
     assert r.status_code == 422 and "S3" in r.text
@@ -706,6 +711,7 @@ def test_not_back_in_stock_serial_defective(client, db, ctx):
     )
     assert r.status_code == 200, r.text
     assert [x["serial"] for x in r.json()["lines"][0]["serials"]] == ["S1"]
+    assert r.json()["lines"][0]["serials_required"] is True
     # another draft can't take the same unit
     r = new_note(client, ctx, inv, [ln(line, "1", serials=[units["S1"].id])])
     assert r.status_code == 422 and "another draft" in r.text
@@ -946,3 +952,18 @@ def test_backfill_credit_note(client, db, ctx, monkeypatch):
     assert len(eb) == 2 and ("1200", "Dr") not in amounts(eb[0])
     again = posting.backfill(db, None)
     assert again.posted.get("credit_note") is None and count() == 3
+
+
+def test_payment_views_and_product_history_link_the_note(client, db, ctx):
+    s = sold(client, db, ctx, "2")
+    n = confirmed_note(client, ctx, s.inv, [ln(s.line, "1")])
+    p = holder(db, n["id"])
+    d = client.get(f"{PAY}/{p.id}", headers=ctx.hdr).json()
+    assert d["kind"] == "credit_note" and d["credit_note_id"] == n["id"]
+    items = client.get(PAY, headers=ctx.hdr, params={"limit": 50}).json()["items"]
+    row = next(i for i in items if i["id"] == str(p.id))
+    assert row["kind"] == "credit_note" and row["credit_note_id"] == n["id"]
+    mv = client.get(f"/api/crm/products/{s.p.id}", headers=ctx.hdr).json()["movements"]
+    back = next(m for m in mv if m["credit_note_id"] == n["id"])
+    assert back["credit_note_number"] == n["number"]
+    assert back["debit_note_id"] is None

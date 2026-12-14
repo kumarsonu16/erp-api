@@ -1124,6 +1124,7 @@ def note_out(db: Session, note: DebitNote) -> DebitNoteOut:
     elif note.status != "draft":
         applied = advance_left = ZERO
     entry = original_entry(db, "debit_note", note.id)
+    units_all = _line_units(db, list(blines))
     return DebitNoteOut(
         id=note.id,
         number=note.number,
@@ -1176,6 +1177,7 @@ def note_out(db: Session, note: DebitNote) -> DebitNoteOut:
                 unit_cost=_unit_cost(blines[ln.bill_line_id]),
                 stock_value=ln.stock_value,
                 serials=[_serial_ref(u) for u in picks.get(ln.id, [])],
+                serials_required=bool(units_all.get(ln.bill_line_id)),
             )
             for ln in lines
         ],
@@ -1298,6 +1300,7 @@ def returnable(db: Session, bill_id: uuid.UUID) -> BillReturnable:
                 ]
                 if ok
                 else [],
+                serials_required=bool(units.get(bl.id)),
             )
         )
     return BillReturnable(

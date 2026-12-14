@@ -110,6 +110,7 @@ class CreditNoteLineOut(BaseModel):
     stock_value: Decimal | None
     # draft: the units picked; confirmed / cancelled: the units it took back
     serials: list[CreditNoteSerial]
+    serials_required: bool
 
 
 class CreditNoteWarning(BaseModel):
@@ -191,6 +192,8 @@ class InvoiceReturnableLine(BaseModel):
     returnable_qty: Decimal
     # serial-tracked: units sold on this line that can come back now
     serials_returnable: list[CreditNoteSerial]
+    # true when a note must pick serials for this line (units were sold on it)
+    serials_required: bool
 
 
 class InvoiceReturnable(BaseModel):

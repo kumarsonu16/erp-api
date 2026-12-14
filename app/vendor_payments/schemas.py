@@ -155,6 +155,7 @@ class VendorPaymentRow(BaseModel):
     id: uuid.UUID
     number: str
     kind: VendorPaymentKind
+    debit_note_id: uuid.UUID | None = None
     vendor_id: uuid.UUID
     vendor_name: str
     payment_date: date

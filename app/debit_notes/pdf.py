@@ -123,7 +123,14 @@ def debit_note_html(db: Session, note: DebitNote) -> str:
         "against": ref,
         "rows": rows,
         "has_cess": note.cess > 0,
-        "intra": note.igst == 0,
+        "intra": not (
+            (bill.igst or 0) > 0
+            or any(
+                (b.igst_pct is not None and b.cgst_pct is None)
+                or (b.igst_amount or 0) > 0
+                for b in bill_lines.values()
+            )
+        ),
         "summary": summary,
         "note": note,
         "words": amount_in_words(note.total),

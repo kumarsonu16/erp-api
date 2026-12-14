@@ -241,6 +241,7 @@ class PaymentRow(BaseModel):
     id: uuid.UUID
     number: str
     kind: PaymentKind
+    credit_note_id: uuid.UUID | None = None
     customer_id: uuid.UUID
     customer_name: str
     payment_date: date
