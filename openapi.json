@@ -638,6 +638,272 @@
         "title": "AuditLogOut",
         "type": "object"
       },
+      "BankAccountIn": {
+        "additionalProperties": false,
+        "description": "POST/PUT body. `upis` replaces the account's UPI list; at most one is\nprimary (printed on invoices); none marked = the first. `is_default` on\nPOST/PUT makes this the default (the first account always is).",
+        "properties": {
+          "account_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Account Name",
+            "type": "string"
+          },
+          "account_number": {
+            "maxLength": 40,
+            "minLength": 4,
+            "title": "Account Number",
+            "type": "string"
+          },
+          "account_type": {
+            "enum": [
+              "savings",
+              "current"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "bank_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Bank Name",
+            "type": "string"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "ifsc": {
+            "maxLength": 11,
+            "title": "Ifsc",
+            "type": "string"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "upis": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BankUpiIn"
+            },
+            "maxItems": 20,
+            "title": "Upis",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_name",
+          "bank_name",
+          "account_number",
+          "ifsc",
+          "account_type"
+        ],
+        "title": "BankAccountIn",
+        "type": "object"
+      },
+      "BankAccountOut": {
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
+          },
+          "account_type": {
+            "enum": [
+              "savings",
+              "current"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ifsc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ifsc"
+          },
+          "in_use": {
+            "description": "Some invoice uses it (delete refused)",
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "Short name for pickers: nickname, else bank + last 4",
+            "title": "Label",
+            "type": "string"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "upis": {
+            "items": {
+              "$ref": "#/components/schemas/BankUpiOut"
+            },
+            "title": "Upis",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "nickname",
+          "account_name",
+          "bank_name",
+          "account_number",
+          "ifsc",
+          "branch",
+          "account_type",
+          "is_default",
+          "is_active",
+          "upis",
+          "label",
+          "in_use",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BankAccountOut",
+        "type": "object"
+      },
+      "BankUpiIn": {
+        "additionalProperties": false,
+        "properties": {
+          "is_primary": {
+            "default": false,
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "upi_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Upi Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upi_id"
+        ],
+        "title": "BankUpiIn",
+        "type": "object"
+      },
+      "BankUpiOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "upi_id": {
+            "title": "Upi Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "upi_id",
+          "is_primary"
+        ],
+        "title": "BankUpiOut",
+        "type": "object"
+      },
       "BillPaymentOut": {
         "description": "Money from one vendor payment on the bill.",
         "properties": {
@@ -1568,66 +1834,6 @@
             ],
             "title": "Address Line2"
           },
-          "bank_account_name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Account Name"
-          },
-          "bank_account_number": {
-            "anyOf": [
-              {
-                "maxLength": 40,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Account Number"
-          },
-          "bank_branch": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Branch"
-          },
-          "bank_ifsc": {
-            "anyOf": [
-              {
-                "maxLength": 11,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Ifsc"
-          },
-          "bank_name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Name"
-          },
           "city": {
             "anyOf": [
               {
@@ -1778,18 +1984,6 @@
               }
             ],
             "title": "Trade Name"
-          },
-          "upi_id": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Upi Id"
           }
         },
         "title": "CompanyIn",
@@ -1818,61 +2012,6 @@
               }
             ],
             "title": "Address Line2"
-          },
-          "bank_account_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Account Name"
-          },
-          "bank_account_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Account Number"
-          },
-          "bank_branch": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Branch"
-          },
-          "bank_ifsc": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Ifsc"
-          },
-          "bank_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bank Name"
           },
           "city": {
             "anyOf": [
@@ -2020,17 +2159,6 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
-          },
-          "upi_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Upi Id"
           }
         },
         "required": [
@@ -2047,12 +2175,6 @@
           "phone",
           "email",
           "logo_file_id",
-          "bank_account_name",
-          "bank_name",
-          "bank_account_number",
-          "bank_ifsc",
-          "bank_branch",
-          "upi_id",
           "invoice_terms",
           "quotation_terms",
           "quotation_validity_days",
@@ -8201,6 +8323,19 @@
         "additionalProperties": false,
         "description": "POST/PUT body for a draft. Lines are replaced; header fields left out\nkeep their stored value on PUT (`terms` takes the company default on\ncreate); null or blank clears them. A draft keeps only an `invoice_date`\nthe client sent (null = decide at issue: body date, else today); it must\nfall in this or the previous financial year.",
         "properties": {
+          "bank_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bank account printed on the invoice; null = the default",
+            "title": "Bank Account Id"
+          },
           "invoice_date": {
             "anyOf": [
               {
@@ -8877,6 +9012,31 @@
       },
       "InvoiceOut": {
         "properties": {
+          "bank_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The invoice's own pick (null = the default at issue); issue stores the one it used",
+            "title": "Bank Account Id"
+          },
+          "bank_account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account that prints (the pick, else the current default); null when the company has no bank account",
+            "title": "Bank Account Label"
+          },
           "cancel_reason": {
             "anyOf": [
               {
@@ -9334,6 +9494,8 @@
           "vehicle_number",
           "notes",
           "terms",
+          "bank_account_id",
+          "bank_account_label",
           "taxable_total",
           "cgst_total",
           "sgst_total",
@@ -9394,6 +9556,31 @@
       },
       "InvoicePreview": {
         "properties": {
+          "bank_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The invoice's own pick (null = the default at issue); issue stores the one it used",
+            "title": "Bank Account Id"
+          },
+          "bank_account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account that prints (the pick, else the current default); null when the company has no bank account",
+            "title": "Bank Account Label"
+          },
           "cgst_total": {
             "title": "Cgst Total",
             "type": "string"
@@ -9573,6 +9760,8 @@
           "vehicle_number",
           "notes",
           "terms",
+          "bank_account_id",
+          "bank_account_label",
           "taxable_total",
           "cgst_total",
           "sgst_total",
@@ -9588,6 +9777,19 @@
       "InvoicePreviewIn": {
         "additionalProperties": false,
         "properties": {
+          "bank_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bank account printed on the invoice; null = the default",
+            "title": "Bank Account Id"
+          },
           "invoice_date": {
             "anyOf": [
               {
@@ -20071,6 +20273,522 @@
           }
         },
         "summary": "Put Company",
+        "tags": [
+          "company"
+        ]
+      }
+    },
+    "/api/crm/company/bank-accounts": {
+      "get": {
+        "description": "Default first. Readable by every signed-in user (invoice editors pick\nfrom it).",
+        "operationId": "list_bank_accounts_api_crm_company_bank_accounts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BankAccountOut"
+                  },
+                  "title": "Response List Bank Accounts Api Crm Company Bank Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Bank Accounts",
+        "tags": [
+          "company"
+        ]
+      },
+      "post": {
+        "operationId": "create_bank_account_api_crm_company_bank_accounts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankAccountIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Bank Account",
+        "tags": [
+          "company"
+        ]
+      }
+    },
+    "/api/crm/company/bank-accounts/{aid}": {
+      "delete": {
+        "operationId": "delete_bank_account_api_crm_company_bank_accounts__aid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Bank Account",
+        "tags": [
+          "company"
+        ]
+      },
+      "get": {
+        "operationId": "get_bank_account_api_crm_company_bank_accounts__aid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Bank Account",
+        "tags": [
+          "company"
+        ]
+      },
+      "put": {
+        "operationId": "update_bank_account_api_crm_company_bank_accounts__aid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankAccountIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Bank Account",
+        "tags": [
+          "company"
+        ]
+      }
+    },
+    "/api/crm/company/bank-accounts/{aid}/activate": {
+      "post": {
+        "operationId": "activate_bank_account_api_crm_company_bank_accounts__aid__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Bank Account",
+        "tags": [
+          "company"
+        ]
+      }
+    },
+    "/api/crm/company/bank-accounts/{aid}/deactivate": {
+      "post": {
+        "operationId": "deactivate_bank_account_api_crm_company_bank_accounts__aid__deactivate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deactivate Bank Account",
+        "tags": [
+          "company"
+        ]
+      }
+    },
+    "/api/crm/company/bank-accounts/{aid}/make-default": {
+      "post": {
+        "operationId": "make_default_bank_account_api_crm_company_bank_accounts__aid__make_default_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Bank account not found"
+          },
+          "409": {
+            "description": "Duplicate account / UPI ID, or a default-account rule"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Default Bank Account",
         "tags": [
           "company"
         ]
