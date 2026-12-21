@@ -17,6 +17,7 @@ from app.customers.gst import (
 from app.customers.models import Customer
 from app.customers.schemas import (
     CustomerCreate,
+    CustomerDetail,
     CustomerOut,
     CustomerPage,
     CustomerUpdate,
@@ -30,6 +31,7 @@ from app.customers.service import (
     update_customer,
 )
 from app.db import get_db
+from app.openings.service import opening_view
 from app.rbac.deps import require, require_any
 from app.vendors.gstin import is_valid_gstin, normalise_gstin
 
@@ -82,13 +84,19 @@ def get_customers(
     )
 
 
-@router.get("/{customer_id}", response_model=CustomerOut)
+@router.get("/{customer_id}", response_model=CustomerDetail)
 def get_customer(
     customer_id: uuid.UUID,
     _: Annotated[User, Depends(require("customers.view"))],
     db: Annotated[Session, Depends(get_db)],
-) -> Customer:
-    return _get(db, customer_id)
+) -> CustomerDetail:
+    c = _get(db, customer_id)
+    opening = opening_view(db, "customer", c.id)
+    return CustomerDetail(
+        **CustomerOut.model_validate(c).model_dump(),
+        opening_balance=opening,
+        opening_warning=bool(opening and opening["warning"]),
+    )
 
 
 @router.post("", response_model=CustomerOut, status_code=201, responses=_ERRORS)

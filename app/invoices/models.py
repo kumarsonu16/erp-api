@@ -55,8 +55,15 @@ class SalesInvoice(UUIDPk, Timestamps, _Totals, Base):
     seller_state_code: Mapped[str | None] = mapped_column(String(2))
     # company details frozen at issue (the PDF of an issued invoice uses them)
     seller_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # bank account printed on the invoice; null on a draft = the default at
+    # issue (issue stores the one it used)
+    bank_account_id: Mapped[uuid.UUID | None] = _fk(
+        "company_bank_accounts.id", index=True
+    )
     # a draft keeps only a date the user chose; issue always sets one
     invoice_date: Mapped[date | None] = mapped_column(Date)
+    # invoice_date + the customer's payment terms, set at issue
+    due_date: Mapped[date | None] = mapped_column(Date)
     customer_po_number: Mapped[str | None] = mapped_column(String(100))
     irn: Mapped[str | None] = mapped_column(String(64))
     irn_ack_no: Mapped[str | None] = mapped_column(String(30))

@@ -1,4 +1,4 @@
-from sqlalchemy import String, Text
+from sqlalchemy import CheckConstraint, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models_base import Base, Timestamps, UUIDPk
@@ -6,6 +6,12 @@ from app.models_base import Base, Timestamps, UUIDPk
 
 class Vendor(UUIDPk, Timestamps, Base):
     __tablename__ = "vendors"
+    __table_args__ = (
+        CheckConstraint(
+            "payment_terms_days IS NULL OR payment_terms_days >= 0",
+            name="ck_vendors_payment_terms",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     gstin: Mapped[str | None] = mapped_column(String(15), unique=True)
@@ -21,3 +27,9 @@ class Vendor(UUIDPk, Timestamps, Base):
         String(20), default="active", server_default="active", nullable=False
     )
     notes: Mapped[str | None] = mapped_column(Text)
+    payment_terms_days: Mapped[int | None] = mapped_column(Integer)
+    bank_account_name: Mapped[str | None] = mapped_column(String(200))
+    bank_account_number: Mapped[str | None] = mapped_column(String(50))
+    bank_ifsc: Mapped[str | None] = mapped_column(String(11))
+    bank_name: Mapped[str | None] = mapped_column(String(200))
+    bank_upi: Mapped[str | None] = mapped_column(String(100))

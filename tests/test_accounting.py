@@ -54,11 +54,11 @@ def _count(db, model):
     return db.scalar(select(func.count()).select_from(model))
 
 
-def test_seed_creates_32_accounts_idempotently(db):
+def test_seed_creates_36_accounts_idempotently(db):
     seed_chart_of_accounts(db)
     seed_chart_of_accounts(db)
     db.commit()
-    assert _count(db, Account) == 32
+    assert _count(db, Account) == 36
     cash = db.scalar(select(Account).where(Account.code == "1000"))
     assert (cash.name, cash.type, cash.is_system, cash.is_active) == (
         "Cash in Hand",
@@ -277,7 +277,7 @@ def test_accounts_route_lists_by_code(client, db):
     r = client.get("/api/crm/accounts", headers=hdr)
     assert r.status_code == 200
     codes = [a["code"] for a in r.json()]
-    assert len(codes) == 32 and codes == sorted(codes)
+    assert len(codes) == 36 and codes == sorted(codes)
     assert client.get("/api/crm/accounts").status_code == 401
 
 
@@ -296,6 +296,7 @@ def test_journal_route(client, db):
         "credit": "0.00",
         "party_type": None,
         "party_id": None,
+        "party_name": None,
     }
     assert (
         client.get(f"/api/crm/journals/{uuid.uuid4()}", headers=hdr).status_code == 404

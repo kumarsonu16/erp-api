@@ -3,7 +3,9 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.openings.schemas import OpeningOut
 
 
 class VendorOut(BaseModel):
@@ -22,6 +24,12 @@ class VendorOut(BaseModel):
     email: str | None
     status: str
     notes: str | None
+    payment_terms_days: int | None
+    bank_account_name: str | None
+    bank_account_number: str | None
+    bank_ifsc: str | None
+    bank_name: str | None
+    bank_upi: str | None
 
 
 class VendorInvoiceRow(BaseModel):
@@ -34,9 +42,14 @@ class VendorInvoiceRow(BaseModel):
 
 
 class VendorDetail(VendorOut):
+    """`opening_balance`: the optional opening balance (null when none);
+    `opening_warning`: the vendor has bills dated before its `as_of`."""
+
     confirmed_invoice_count: int
     can_delete: bool
     recent_invoices: list[VendorInvoiceRow]
+    opening_balance: OpeningOut | None = None
+    opening_warning: bool = False
 
 
 class VendorUpdate(BaseModel):
@@ -54,3 +67,9 @@ class VendorUpdate(BaseModel):
     email: str | None = None
     notes: str | None = None
     status: Literal["active", "inactive"] | None = None
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    bank_account_name: str | None = None
+    bank_account_number: str | None = None
+    bank_ifsc: str | None = None
+    bank_name: str | None = None
+    bank_upi: str | None = None

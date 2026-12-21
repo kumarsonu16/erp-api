@@ -100,3 +100,43 @@ def make_ctx(client, db: Session) -> SimpleNamespace:
     prof.state_code = "27"
     db.commit()
     return SimpleNamespace(hdr=_hdr(client, "soadm@x.com"), prof=prof)
+
+
+def add_bank(
+    db: Session,
+    *,
+    bank_name: str = "HDFC Bank",
+    account_number: str = "50100012345678",
+    ifsc: str = "HDFC0001234",
+    account_name: str = "Acme Traders",
+    branch: str | None = "Pune Main",
+    account_type: str = "current",
+    upis: tuple[str, ...] = ("acme@hdfc",),
+    is_default: bool = True,
+):
+    """A company bank account straight in the DB (default unless told)."""
+    from app.company.models import CompanyBankAccount, CompanyBankUpi
+
+    if is_default:
+        for a in db.scalars(
+            select(CompanyBankAccount).where(CompanyBankAccount.is_default)
+        ):
+            a.is_default = False
+        db.flush()
+    acc = CompanyBankAccount(
+        bank_name=bank_name,
+        account_number=account_number,
+        ifsc=ifsc,
+        account_name=account_name,
+        branch=branch,
+        account_type=account_type,
+        is_default=is_default,
+        is_active=True,
+        upis=[
+            CompanyBankUpi(upi_id=u, is_primary=i == 0, position=i)
+            for i, u in enumerate(upis)
+        ],
+    )
+    db.add(acc)
+    db.commit()
+    return acc

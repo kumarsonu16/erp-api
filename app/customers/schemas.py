@@ -13,6 +13,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.customers.gst import STATES, CustomerType, RegistrationType
+from app.openings.schemas import OpeningOut
 from app.vendors.gstin import (
     is_valid_gstin,
     is_valid_pan,
@@ -141,6 +142,7 @@ class _CustomerFields(BaseModel):
     shipping_same_as_billing: bool = False
     place_of_supply: _opt(2) = None
     other_details: _opt(5000) = None
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
 
     @field_validator("gstin", mode="before")
     @classmethod
@@ -242,9 +244,18 @@ class CustomerOut(BaseModel):
     place_of_supply: str | None
     place_of_supply_manual: bool
     other_details: str | None
+    payment_terms_days: int | None
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+class CustomerDetail(CustomerOut):
+    """`opening_balance`: the optional opening balance (null when none);
+    `opening_warning`: the customer has invoices dated before its `as_of`."""
+
+    opening_balance: OpeningOut | None = None
+    opening_warning: bool = False
 
 
 class CustomerPage(BaseModel):

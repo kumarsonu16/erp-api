@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, func, select, text
 from testcontainers.community.postgres import PostgresContainer
 
 from alembic import command
+from app.auth.models import User
 from app.invoices import service as isvc
 from app.payments import allocations as alloc
 from app.payments import hooks
@@ -275,10 +276,11 @@ def test_customer_summary_open_orders_and_history_cap(client, db, ctx):
     ) == ("1000.00", "0.00", "4000.00")
     assert s["history_total"] == 1 and len(s["history"]) == 1
 
+    admin = db.scalar(select(User).where(User.email == "soadm@x.com"))
     for _ in range(50):
         psvc.record_receipt(
             db,
-            None,
+            admin,
             ReceiptIn(customer_id=c.id, payment_date=TODAY, mode="cash", amount=D("1")),
         )
         db.commit()

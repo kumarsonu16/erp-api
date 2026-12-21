@@ -28,6 +28,7 @@
     <table class="meta">
       <tr><td class="k">Invoice no.</td><td>{{ number }}</td></tr>
       <tr><td class="k">Date</td><td>{{ date }}</td></tr>
+      {% if due_date %}<tr><td class="k">Due date</td><td>{{ due_date }}</td></tr>{% endif %}
       {% if order_number %}<tr><td class="k">Order no.</td><td>{{ order_number }}</td></tr>{% endif %}
       {% if inv.customer_po_number %}<tr><td class="k">Customer PO</td><td>{{ inv.customer_po_number }}</td></tr>{% endif %}
       <tr><td class="k" colspan="2">Reverse charge: No</td></tr>
@@ -131,7 +132,7 @@
 <div class="block bank"><div class="label">Bank details</div>
 {% if bank.account_name %}<div>Account name: {{ bank.account_name }}</div>{% endif %}
 {% if bank.bank %}<div>Bank: {{ bank.bank }}</div>{% endif %}
-{% if bank.account_number %}<div>Account no.: {{ bank.account_number }}</div>{% endif %}
+{% if bank.account_number %}<div>Account no.: {{ bank.account_number }}{% if bank.type %} ({{ bank.type }}){% endif %}</div>{% endif %}
 {% if bank.ifsc %}<div>IFSC: {{ bank.ifsc }}</div>{% endif %}
 {% if bank.branch %}<div>Branch: {{ bank.branch }}</div>{% endif %}
 {% if bank.upi %}<div>UPI: {{ bank.upi }}</div>{% endif %}</div>

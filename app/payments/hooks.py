@@ -34,6 +34,7 @@ def on_invoice_issued(db: Session, actor: User | None, inv: SalesInvoice) -> Non
         "invoice",
         invoice_id=inv.id,
         source="auto_issue",
+        entry_date=inv.invoice_date,
     )
     if o.status == "invoiced":
         alloc.spill(db, actor, left, None, "credit", source="order_close")

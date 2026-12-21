@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -93,7 +94,14 @@ _MAX_LEN = {
     "pin": 10,
     "phone": 30,
     "email": 255,
+    "bank_account_name": 200,
+    "bank_account_number": 50,
+    "bank_ifsc": 11,
+    "bank_name": 200,
+    "bank_upi": 100,
 }
+_BANK_TEXT = ("bank_account_name", "bank_account_number", "bank_name", "bank_upi")
+_IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
 
 
 class VendorError(Exception):
@@ -117,6 +125,14 @@ def update_vendor(
         fields["name"] = name
     if "status" in fields and fields["status"] is None:
         raise VendorError("Invalid status", 422)
+    for key in _BANK_TEXT:  # trimmed; blank clears
+        if key in fields:
+            fields[key] = (fields[key] or "").strip() or None
+    if "bank_ifsc" in fields:
+        ifsc = (fields["bank_ifsc"] or "").strip().upper() or None
+        if ifsc is not None and not _IFSC.match(ifsc):
+            raise VendorError("Invalid IFSC", 422)
+        fields["bank_ifsc"] = ifsc
     if "gstin" in fields:
         g = normalise_gstin(fields["gstin"])
         if g is not None and not is_valid_gstin(g):

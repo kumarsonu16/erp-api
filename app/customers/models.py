@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, String, Text, false, text
+from sqlalchemy import Boolean, CheckConstraint, Integer, String, Text, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,10 @@ class Customer(UUIDPk, Timestamps, Base):
             name="ck_customers_reg_type",
         ),
         CheckConstraint("status IN ('active','inactive')", name="ck_customers_status"),
+        CheckConstraint(
+            "payment_terms_days IS NULL OR payment_terms_days >= 0",
+            name="ck_customers_payment_terms",
+        ),
     )
 
     client_id: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
@@ -67,6 +71,7 @@ class Customer(UUIDPk, Timestamps, Base):
         Boolean, nullable=False, default=False, server_default=false()
     )
     other_details: Mapped[str | None] = mapped_column(Text)
+    payment_terms_days: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active", nullable=False
     )

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.db import get_db
+from app.openings.service import opening_view as svc_opening_view
 from app.purchases.models import PurchaseInvoice
 from app.rbac.deps import require
 from app.vendors.models import Vendor
@@ -50,8 +51,11 @@ def _detail(db: Session, v: Vendor) -> VendorDetail:
         .limit(10)
     ).all()
     out = VendorOut.model_validate(v).model_dump()
+    opening = svc_opening_view(db, "vendor", v.id)
     return VendorDetail(
         **out,
+        opening_balance=opening,
+        opening_warning=bool(opening and opening["warning"]),
         confirmed_invoice_count=confirmed,
         can_delete=count == 0 and not has_movements,
         recent_invoices=[

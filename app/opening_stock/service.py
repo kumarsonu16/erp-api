@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.accounting.posting import post_opening_stock, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import today_ist
@@ -297,6 +298,8 @@ def confirm_entry(db: Session, actor: User, entry_id: uuid.UUID) -> OpeningStock
                 "lines": _lines_audit(lines),
             },
         )
+        db.flush()
+        post_opening_stock(db, entry, actor)
         db.commit()
     except BaseException:
         db.rollback()
@@ -370,6 +373,14 @@ def cancel_entry(
                 "returned": returned,
                 "serials_removed": serials_removed,
             },
+        )
+        db.flush()
+        reverse_source(
+            db,
+            "opening_stock",
+            entry.id,
+            actor=actor,
+            reason=entry.cancel_reason or "Cancelled",
         )
         db.commit()
     except BaseException:

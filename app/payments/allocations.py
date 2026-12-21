@@ -1,6 +1,7 @@
 """Where each rupee of a receipt sits (order advance / invoice / customer
 credit) and every move between those places. All money moves go through
-`add` (new money) or `move`; both write a `PaymentAllocationMove` row and an
+`add` (new money) or `move`; both write a `PaymentAllocationMove` row, its
+journal (`posting.post_move`: only moves on / off an invoice post) and an
 audit entry. Figures are computed from live allocation rows, never stored.
 
 Lock order, everywhere: order rows -> invoice rows -> customer_payments rows
@@ -17,6 +18,7 @@ Functions flush; routers commit."""
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 from weakref import WeakKeyDictionary
@@ -24,9 +26,12 @@ from weakref import WeakKeyDictionary
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, SessionTransaction, object_session
 
+from app.accounting.posting import post_move
 from app.audit.service import record
 from app.auth.models import User
+from app.common.time import today_ist
 from app.invoices.models import SalesInvoice
+from app.openings.due import opening_due
 from app.payments.models import (
     ALLOC_TARGETS,
     CustomerPayment,
@@ -35,6 +40,7 @@ from app.payments.models import (
 )
 from app.sales.models import SalesOrder
 from app.sales.quotations import QuotationError
+from app.settlements.models import DocumentSettlement
 
 ZERO = Decimal("0.00")
 PaymentStatus = Literal["unpaid", "partly_paid", "paid"]
@@ -60,29 +66,68 @@ def invoice_paid(db: Session, invoice_id: uuid.UUID) -> Decimal:
     )
 
 
-def invoice_due(db: Session, inv: SalesInvoice, paid: Decimal | None = None) -> Decimal:
-    """grand total - paid for an issued invoice; 0 for drafts / cancelled.
-    `paid` defaults to the live figure."""
+def invoice_settled(db: Session, invoice_id: uuid.UUID) -> Decimal:
+    """Σ active settlements of the invoice ("settled for less")."""
+    total = db.scalar(
+        select(func.sum(DocumentSettlement.amount)).where(
+            DocumentSettlement.doc_type == "sales_invoice",
+            DocumentSettlement.doc_id == invoice_id,
+            DocumentSettlement.status == "active",
+        )
+    )
+    return Decimal(total or 0).quantize(ZERO)
+
+
+def settled_by_invoice():
+    """Subquery (iid, settled): Σ active settlements per sales invoice."""
+    return (
+        select(
+            DocumentSettlement.doc_id.label("iid"),
+            func.sum(DocumentSettlement.amount).label("settled"),
+        )
+        .where(
+            DocumentSettlement.doc_type == "sales_invoice",
+            DocumentSettlement.status == "active",
+        )
+        .group_by(DocumentSettlement.doc_id)
+        .subquery()
+    )
+
+
+def invoice_due(
+    db: Session,
+    inv: SalesInvoice,
+    paid: Decimal | None = None,
+    settled: Decimal | None = None,
+) -> Decimal:
+    """grand total - paid - settled for an issued invoice; 0 for drafts /
+    cancelled. `paid` / `settled` default to the live figures."""
     if inv.status != "issued":
         return ZERO
     if paid is None:
         paid = invoice_paid(db, inv.id)
-    return (inv.grand_total - paid).quantize(ZERO)
+    if settled is None:
+        settled = invoice_settled(db, inv.id)
+    return (inv.grand_total - paid - settled).quantize(ZERO)
 
 
 def payment_status(
-    inv: SalesInvoice, paid: Decimal | None = None
+    inv: SalesInvoice,
+    paid: Decimal | None = None,
+    settled: Decimal | None = None,
 ) -> PaymentStatus | None:
-    """None unless issued. `paid` defaults to the live figure."""
+    """None unless issued. `paid` / `settled` default to the live figures."""
     if inv.status != "issued":
         return None
-    if paid is None:
+    if paid is None or settled is None:
         db = object_session(inv)
         assert db is not None, "invoice must be attached to a session"
-        paid = invoice_paid(db, inv.id)
-    if paid <= 0:
+        paid = invoice_paid(db, inv.id) if paid is None else paid
+        settled = invoice_settled(db, inv.id) if settled is None else settled
+    got = paid + settled
+    if got <= 0:
         return "unpaid"
-    return "paid" if paid >= inv.grand_total else "partly_paid"
+    return "paid" if got >= inv.grand_total else "partly_paid"
 
 
 def order_advance(db: Session, order_id: uuid.UUID) -> Decimal:
@@ -194,8 +239,15 @@ def customer_advance(db: Session, customer_id: uuid.UUID) -> Decimal:
     )
 
 
+def customer_opening_due(db: Session, customer_id: uuid.UUID) -> Decimal:
+    """What is still owed on the customer's opening balance (0 when none, or
+    a credit)."""
+    return opening_due(db, "customer", customer_id)
+
+
 def customer_outstanding(db: Session, customer_id: uuid.UUID) -> Decimal:
-    """Σ due over the customer's issued invoices."""
+    """Σ due over the customer's issued invoices plus the opening balance
+    due."""
     paid = (
         select(
             PaymentAllocation.sales_invoice_id.label("iid"),
@@ -205,16 +257,26 @@ def customer_outstanding(db: Session, customer_id: uuid.UUID) -> Decimal:
         .group_by(PaymentAllocation.sales_invoice_id)
         .subquery()
     )
+    settled = settled_by_invoice()
     total = db.scalar(
-        select(func.sum(SalesInvoice.grand_total - func.coalesce(paid.c.paid, 0)))
+        select(
+            func.sum(
+                SalesInvoice.grand_total
+                - func.coalesce(paid.c.paid, 0)
+                - func.coalesce(settled.c.settled, 0)
+            )
+        )
         .select_from(SalesInvoice)
         .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(
             SalesInvoice.customer_id == customer_id,
             SalesInvoice.status == "issued",
         )
     )
-    return Decimal(total or 0).quantize(ZERO)
+    return (Decimal(total or 0) + opening_due(db, "customer", customer_id)).quantize(
+        ZERO
+    )
 
 
 # --- locking --------------------------------------------------------------------
@@ -296,6 +358,7 @@ class LockedRows:
     order: list[PaymentAllocation] = field(default_factory=list)
     invoice: list[PaymentAllocation] = field(default_factory=list)
     credit: list[PaymentAllocation] = field(default_factory=list)
+    opening: list[PaymentAllocation] = field(default_factory=list)
     payments: dict[uuid.UUID, CustomerPayment] = field(default_factory=dict)
 
     def on_order(self, order_id: uuid.UUID) -> list[PaymentAllocation]:
@@ -311,11 +374,13 @@ def lock_for(
     order_ids: Iterable[uuid.UUID] = (),
     invoice_ids: Iterable[uuid.UUID] = (),
     credit_of: uuid.UUID | None = None,
+    opening_of: uuid.UUID | None = None,
 ) -> LockedRows:
     """One locking step for a money move. Collects every payment that has an
     allocation on the given orders / invoices, plus all of `credit_of`'s
-    payments, locks them in ONE `lock_payments` call (by id), then locks the
-    allocation rows on those orders / invoices / that customer's credit FOR
+    payments (and `opening_of`'s), locks them in ONE `lock_payments` call (by id),
+    then locks the allocation rows on those orders / invoices / that
+    customer's credit / opening balance FOR
     UPDATE (by id). Fresh values.
 
     Callers lock the order / invoice rows first (lock order), so no row can
@@ -337,22 +402,16 @@ def lock_for(
             & PaymentAllocation.sales_invoice_id.in_(iids)
         )
     pids: set[uuid.UUID] = set()
-    if credit_of is not None:
-        conds.append(
-            (PaymentAllocation.target == "credit")
-            & PaymentAllocation.payment_id.in_(
-                select(CustomerPayment.id).where(
-                    CustomerPayment.customer_id == credit_of
-                )
+    for customer_id, target in ((credit_of, "credit"), (opening_of, "opening")):
+        if customer_id is not None:
+            mine = select(CustomerPayment.id).where(
+                CustomerPayment.customer_id == customer_id
             )
-        )
-        pids.update(
-            db.scalars(
-                select(CustomerPayment.id).where(
-                    CustomerPayment.customer_id == credit_of
-                )
+            conds.append(
+                (PaymentAllocation.target == target)
+                & PaymentAllocation.payment_id.in_(mine)
             )
-        )
+            pids.update(db.scalars(mine))
     if not conds:
         return LockedRows()
     pids.update(
@@ -475,6 +534,26 @@ def _land(
     return row
 
 
+def _post(
+    db: Session,
+    actor: User | None,
+    mv: PaymentAllocationMove,
+    entry_date: date | None,
+) -> None:
+    """Journal for a move just written (after every lock the caller needs:
+    the journal counter is the last lock). Customer from the locked
+    payment."""
+    payment = db.get(CustomerPayment, mv.payment_id)
+    assert payment is not None
+    post_move(
+        db,
+        mv,
+        customer_id=payment.customer_id,
+        entry_date=entry_date or today_ist(),
+        actor=actor,
+    )
+
+
 def add(
     db: Session,
     actor: User | None,
@@ -485,27 +564,29 @@ def add(
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
     source: str,
+    entry_date: date | None = None,
 ) -> PaymentAllocation:
     """New money from `payment` onto a target (a move from nothing). The
-    caller has checked the target and the caps under lock."""
+    caller has checked the target and the caps under lock. `entry_date`
+    dates the move's journal (default IST today)."""
     if amount <= 0:
         raise ValueError("amount must be positive")
     _require_locked(db, payment.id)
     oid, iid = _target_ids(target, order_id, invoice_id)
     row = _land(db, actor, payment.id, amount, target, oid, iid, source)
-    db.add(
-        PaymentAllocationMove(
-            payment_id=payment.id,
-            from_target=None,
-            to_target=target,
-            to_order_id=oid,
-            to_invoice_id=iid,
-            amount=amount,
-            source=source,
-            created_by=actor.id if actor else None,
-        )
+    mv = PaymentAllocationMove(
+        payment_id=payment.id,
+        from_target=None,
+        to_target=target,
+        to_order_id=oid,
+        to_invoice_id=iid,
+        amount=amount,
+        source=source,
+        created_by=actor.id if actor else None,
     )
+    db.add(mv)
     db.flush()
+    _post(db, actor, mv, entry_date)
     record(
         db,
         actor=actor,
@@ -527,12 +608,14 @@ def move(
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
     source: str,
+    entry_date: date | None = None,
 ) -> None:
     """Move `amount` of `alloc` (locked by the caller) to another target of
     the same payment: the source row shrinks (deleted at 0), the destination
-    row grows or is created; history and audit rows are written.
+    row grows or is created; history, journal and audit rows are written.
     `to_target` None = the money leaves (payment cancelled, refund paid out):
-    no destination row, a history row with no `to` end."""
+    no destination row, a history row with no `to` end. `entry_date` dates
+    the move's journal (default IST today)."""
     _require_locked(db, alloc.payment_id)  # source and destination: one payment
     if to_target is None:
         if order_id is not None or invoice_id is not None:
@@ -545,6 +628,7 @@ def move(
     src = (alloc.target, alloc.sales_order_id, alloc.sales_invoice_id)
     if src == (to_target, oid, iid):
         raise ValueError("source and destination are the same")
+    payment_id = alloc.payment_id  # alloc may be deleted below
     before = {**_where(*src), "amount": str(alloc.amount)}
     remaining = alloc.amount - amount
     if remaining == 0:
@@ -553,28 +637,28 @@ def move(
         alloc.amount = remaining
     db.flush()
     if to_target is not None:
-        _land(db, actor, alloc.payment_id, amount, to_target, oid, iid, source)
-    db.add(
-        PaymentAllocationMove(
-            payment_id=alloc.payment_id,
-            from_target=src[0],
-            from_order_id=src[1],
-            from_invoice_id=src[2],
-            to_target=to_target,
-            to_order_id=oid,
-            to_invoice_id=iid,
-            amount=amount,
-            source=source,
-            created_by=actor.id if actor else None,
-        )
+        _land(db, actor, payment_id, amount, to_target, oid, iid, source)
+    mv = PaymentAllocationMove(
+        payment_id=payment_id,
+        from_target=src[0],
+        from_order_id=src[1],
+        from_invoice_id=src[2],
+        to_target=to_target,
+        to_order_id=oid,
+        to_invoice_id=iid,
+        amount=amount,
+        source=source,
+        created_by=actor.id if actor else None,
     )
+    db.add(mv)
     db.flush()
+    _post(db, actor, mv, entry_date)
     record(
         db,
         actor=actor,
         action="customer_payment.move",
         entity_type="customer_payment",
-        entity_id=alloc.payment_id,
+        entity_id=payment_id,
         before=before,
         after={
             **(_where(to_target, oid, iid) if to_target else {"target": None}),
@@ -594,10 +678,11 @@ def spill(
     source: str,
     order_id: uuid.UUID | None = None,
     invoice_id: uuid.UUID | None = None,
+    entry_date: date | None = None,
 ) -> list[PaymentAllocation]:
     """Move money from `rows` (locked) in their order onto one target (None:
     out of the payments), up to `limit` (None = all of it). Returns the rows
-    that still hold money."""
+    that still hold money. `entry_date` dates the moves' journals."""
     left: list[PaymentAllocation] = []
     for r in rows:
         take = r.amount if limit is None else min(r.amount, limit)
@@ -614,6 +699,7 @@ def spill(
             order_id=order_id,
             invoice_id=invoice_id,
             source=source,
+            entry_date=entry_date,
         )
         if limit is not None:
             limit -= take

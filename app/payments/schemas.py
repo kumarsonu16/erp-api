@@ -1,14 +1,21 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 PaymentMode = Literal["cash", "upi", "bank_transfer", "cheque"]
-PaymentKind = Literal["receipt", "refund"]
+PaymentKind = Literal["receipt", "refund", "opening", "credit_note"]
 PaymentStatusName = Literal["active", "cancelled"]
-AllocTarget = Literal["order", "invoice", "credit"]
+AllocTarget = Literal["order", "invoice", "credit", "opening"]
 AllocSource = Literal[
     "manual",
     "auto_issue",
@@ -23,6 +30,8 @@ AllocSource = Literal[
     "payment_cancel",
 ]
 InvoicePaymentStatus = Literal["unpaid", "partly_paid", "paid"]
+# list rows / filter: "overdue" = due > 0 past the due date (one status per row)
+InvoiceRowPaymentStatus = Literal["unpaid", "partly_paid", "paid", "overdue"]
 Money = Annotated[
     Decimal,
     Field(gt=0, max_digits=14, decimal_places=2),
@@ -32,13 +41,20 @@ Money = Annotated[
 
 class AllocIn(BaseModel):
     """Part of a receipt applied to one of the customer's open orders
-    (advance) or issued invoices."""
+    (advance) or issued invoices (`id` required), or to the customer's
+    opening balance (no `id`)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    target: Literal["order", "invoice"]
-    id: uuid.UUID
+    target: Literal["order", "invoice", "opening"]
+    id: uuid.UUID | None = None
     amount: Money
+
+    @model_validator(mode="after")
+    def _id_rule(self) -> Self:
+        if (self.target == "opening") != (self.id is None):
+            raise ValueError("An opening balance allocation has no id; others need one")
+        return self
 
 
 class ReceiptIn(BaseModel):
@@ -86,8 +102,8 @@ class ApplyCreditOut(BaseModel):
 
 class ReallocateIn(BaseModel):
     """Move `amount` of one of the payment's credit / order allocations to
-    an open order (advance), an issued invoice or credit. `id`: the order /
-    invoice; none for credit."""
+    an open order (advance), an issued invoice, the opening balance or
+    credit. `id`: the order / invoice; none for credit / opening."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -185,10 +201,12 @@ class PaymentOut(BaseModel):
     id: uuid.UUID
     number: str
     kind: PaymentKind
+    # kind 'credit_note': the credit note whose credit this entry holds
+    credit_note_id: uuid.UUID | None = None
     customer_id: uuid.UUID
     customer_name: str
     payment_date: date
-    mode: PaymentMode
+    mode: PaymentMode | None
     reference: str | None
     cheque_date: date | None
     bank_name: str | None
@@ -223,10 +241,11 @@ class PaymentRow(BaseModel):
     id: uuid.UUID
     number: str
     kind: PaymentKind
+    credit_note_id: uuid.UUID | None = None
     customer_id: uuid.UUID
     customer_name: str
     payment_date: date
-    mode: PaymentMode
+    mode: PaymentMode | None
     reference: str | None
     amount: Decimal
     status: PaymentStatusName
@@ -246,7 +265,7 @@ class DocPayment(BaseModel):
     id: uuid.UUID
     number: str
     payment_date: date
-    mode: PaymentMode
+    mode: PaymentMode | None
     amount: Decimal
 
 
@@ -256,6 +275,7 @@ class OpenInvoiceOut(BaseModel):
     invoice_date: date
     total: Decimal
     paid: Decimal
+    settled: Decimal  # settled for less; paid + settled + due = total
     due: Decimal
 
 
@@ -264,7 +284,7 @@ class HistoryOut(BaseModel):
     number: str
     kind: PaymentKind
     payment_date: date
-    mode: PaymentMode
+    mode: PaymentMode | None
     reference: str | None
     amount: Decimal
     status: PaymentStatusName
@@ -285,13 +305,15 @@ class OpenOrderOut(BaseModel):
 
 
 class CustomerPaymentSummary(BaseModel):
-    """`outstanding`: Σ due over issued invoices; `advance_on_orders`: money
+    """`outstanding`: Σ due over issued invoices plus `opening_due` (what is
+    still owed on the opening balance); `advance_on_orders`: money
     on the customer's orders; `credit`: unapplied money. `open_invoices`:
     issued with due > 0, oldest first; `open_orders`: oldest first;
     `history`: the 50 newest receipts and refunds (`history_total`: all of
     them)."""
 
     outstanding: Decimal
+    opening_due: Decimal
     advance_on_orders: Decimal
     credit: Decimal
     open_invoices: list[OpenInvoiceOut]

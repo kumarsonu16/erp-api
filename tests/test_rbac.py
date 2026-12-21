@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy import func, select
 
+from app.accounting.seed import seed_chart_of_accounts
 from app.auth.service import create_user
 from app.rbac.models import Permission, Role
 from app.rbac.permissions import ALL_CODES
@@ -15,6 +16,7 @@ ROLES = "/api/crm/roles"
 @pytest.fixture
 def seeded(db):
     seed_rbac(db)
+    seed_chart_of_accounts(db)
     db.commit()
 
 
@@ -42,7 +44,7 @@ def test_seed_is_idempotent(db):
     db.commit()
     assert db.scalar(select(func.count()).select_from(Role)) == 8
     assert db.scalar(select(func.count()).select_from(Permission)) == len(ALL_CODES)
-    assert len(ALL_CODES) == 27 * 7
+    assert len(ALL_CODES) == 31 * 7
 
 
 def test_sales_executive_cannot_create_user(client, db, seeded):

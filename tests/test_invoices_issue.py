@@ -492,6 +492,8 @@ def test_two_issues_same_serial_only_one_wins(engine, monkeypatch):
     monkeypatch.setattr(svc, "require_profile_ready", lambda db: None)
     # its own long-past fiscal series, outside the back-dating bound
     monkeypatch.setattr(svc, "_check_fy_bound", lambda d, loc=None: None)
+    # a committed-DB race on serials; the journals aren't seeded there
+    monkeypatch.setattr(svc, "post_sales_invoice", lambda *a, **kw: None)
     tag = uuid.uuid4().hex[:8]
     when = date(2020, 4, 1)  # own fiscal series, removed afterwards
     with Session(engine) as s:

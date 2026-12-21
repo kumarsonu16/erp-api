@@ -1,14 +1,17 @@
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
+from app.credit_notes.models import CreditNote
 from app.db import get_db
+from app.debit_notes.models import DebitNote
 from app.inventory.models import Product, StockBalance, StockMovement
 from app.inventory.schemas import (
     HsnRef,
@@ -38,7 +41,10 @@ from app.serials.service import (
     product_serials_pending,
     serials_pending_by_product,
 )
+from app.stock_adjustments.models import StockAdjustment
 from app.vendors.models import Vendor
+
+MOVEMENTS_RANGE_CAP = 500  # rows shown when the history is date-filtered
 
 router = APIRouter(prefix="/api/crm/stock", tags=["inventory"])
 
@@ -203,7 +209,12 @@ def _hsn_ref(db: Session, hsn_code_id: uuid.UUID | None) -> HsnRef | None:
     return HsnRef(id=row.id, code=row.code, current_rate=current_rate(db, row.id))
 
 
-def _detail(db: Session, p: Product) -> ProductDetail:
+def _detail(
+    db: Session,
+    p: Product,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> ProductDetail:
     on_hand, reserved, damaged, avg_cost = db.execute(
         select(
             func.coalesce(func.sum(StockBalance.on_hand), 0),
@@ -216,13 +227,16 @@ def _detail(db: Session, p: Product) -> ProductDetail:
             ),
         ).where(StockBalance.product_id == p.id)
     ).one()
-    rows = db.execute(
+    mv_q = (
         select(
             StockMovement,
             Vendor.name,
             PurchaseInvoice.number,
             OpeningStockEntry.number,
             SalesInvoice.number,
+            StockAdjustment.number,
+            CreditNote.number,
+            DebitNote.number,
         )
         .outerjoin(Vendor, Vendor.id == StockMovement.vendor_id)
         .outerjoin(
@@ -233,10 +247,27 @@ def _detail(db: Session, p: Product) -> ProductDetail:
             OpeningStockEntry.id == StockMovement.opening_stock_entry_id,
         )
         .outerjoin(SalesInvoice, SalesInvoice.id == StockMovement.sales_invoice_id)
+        .outerjoin(
+            StockAdjustment, StockAdjustment.id == StockMovement.stock_adjustment_id
+        )
+        .outerjoin(CreditNote, CreditNote.id == StockMovement.credit_note_id)
+        .outerjoin(DebitNote, DebitNote.id == StockMovement.debit_note_id)
         .where(StockMovement.product_id == p.id)
-        .order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
-        .limit(20)
+    )
+    if date_from is not None or date_to is not None:
+        day = cast(func.timezone("Asia/Kolkata", StockMovement.created_at), Date)
+        if date_from is not None:
+            mv_q = mv_q.where(day >= date_from)
+        if date_to is not None:
+            mv_q = mv_q.where(day <= date_to)
+    cap = MOVEMENTS_RANGE_CAP if (date_from or date_to) else 20
+    rows = db.execute(
+        mv_q.order_by(StockMovement.created_at.desc(), StockMovement.id.desc()).limit(
+            cap + 1
+        )
     ).all()
+    truncated = len(rows) > cap and cap == MOVEMENTS_RANGE_CAP
+    rows = rows[:cap]
     return ProductDetail(
         id=p.id,
         name=p.name,
@@ -276,9 +307,25 @@ def _detail(db: Session, p: Product) -> ProductDetail:
                 opening_stock_number=os_number,
                 sales_invoice_id=m.sales_invoice_id,
                 sales_invoice_number=si_number,
+                stock_adjustment_id=m.stock_adjustment_id,
+                stock_adjustment_number=sa_number,
+                credit_note_id=m.credit_note_id,
+                credit_note_number=cn_number,
+                debit_note_id=m.debit_note_id,
+                debit_note_number=dn_number,
             )
-            for m, vendor_name, number, os_number, si_number in rows
+            for (
+                m,
+                vendor_name,
+                number,
+                os_number,
+                si_number,
+                sa_number,
+                cn_number,
+                dn_number,
+            ) in rows
         ],
+        movements_truncated=truncated,
         open_orders=_open_orders(db, p.id),
     )
 
@@ -339,8 +386,12 @@ def get_product(
     product_id: uuid.UUID,
     user: Annotated[User, Depends(require_any("products.view", "inventory.view"))],
     db: Annotated[Session, Depends(get_db)],
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
 ) -> ProductDetail:
-    return _detail(db, _get(db, product_id))
+    """`from` / `to` (IST days, inclusive) limit the movement history, which
+    then returns up to 500 rows instead of the latest 20."""
+    return _detail(db, _get(db, product_id), date_from, date_to)
 
 
 @products_router.patch("/{product_id}", response_model=ProductDetail)

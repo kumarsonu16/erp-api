@@ -5,8 +5,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.payments.schemas import DocPayment, InvoicePaymentStatus
+from app.payments.schemas import (
+    DocPayment,
+    InvoicePaymentStatus,
+    InvoiceRowPaymentStatus,
+)
 from app.sales.schemas import DocWarning, QuotationLineOut
+from app.settlements.schemas import SettlementOut
 
 InvoiceStatus = Literal["draft", "issued", "cancelled"]
 
@@ -33,6 +38,10 @@ class InvoiceIn(BaseModel):
     vehicle_number: Annotated[str | None, Field(max_length=30)] = None
     notes: Annotated[str | None, Field(max_length=5000)] = None
     terms: Annotated[str | None, Field(max_length=5000)] = None
+    bank_account_id: uuid.UUID | None = Field(
+        default=None,
+        description="Bank account printed on the invoice; null = the default",
+    )
     lines: Annotated[list[InvoiceLineIn], Field(min_length=1, max_length=500)]
 
     @field_validator("transporter_name", "vehicle_number", "notes", "terms")
@@ -120,6 +129,14 @@ class InvoicePreview(BaseModel):
     vehicle_number: str | None
     notes: str | None
     terms: str | None
+    bank_account_id: uuid.UUID | None = Field(
+        description="The invoice's own pick (null = the default at issue); "
+        "issue stores the one it used"
+    )
+    bank_account_label: str | None = Field(
+        description="The account that prints (the pick, else the current "
+        "default); null when the company has no bank account"
+    )
     taxable_total: Decimal
     cgst_total: Decimal
     sgst_total: Decimal
@@ -130,11 +147,30 @@ class InvoicePreview(BaseModel):
     warnings: list[DocWarning]
 
 
+class CreditNoteRef(BaseModel):
+    id: uuid.UUID
+    number: str | None  # null on a draft
+    date: date
+    total: Decimal
+    status: Literal["draft", "confirmed", "cancelled"]
+
+
 class InvoiceOut(InvoicePreview):
     id: uuid.UUID
+    due_date: date | None = Field(
+        description="Invoice date + customer payment terms, set at issue"
+    )
     # payment figures: all null when the caller lacks payments.view
     paid: Decimal | None = Field(description="Σ money applied to this invoice")
-    due: Decimal | None = Field(description="grand total - paid; 0 unless issued")
+    settled: Decimal | None = Field(
+        description="Σ active settlements (settled for less)"
+    )
+    settlements: list[SettlementOut] | None = Field(
+        description="Active settlements, oldest first"
+    )
+    due: Decimal | None = Field(
+        description="grand total - paid - settled; 0 unless issued"
+    )
     payment_status: InvoicePaymentStatus | None = Field(
         description="Null unless issued (or without payments.view)"
     )
@@ -154,6 +190,9 @@ class InvoiceOut(InvoicePreview):
     cancelled_at: datetime | None
     cancelled_by: uuid.UUID | None
     cancel_reason: str | None
+    credit_notes: list[CreditNoteRef] = Field(
+        description="Credit notes against this invoice (any status), oldest first"
+    )
     created_by: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
@@ -164,6 +203,7 @@ class InvoiceRow(BaseModel):
     number: str | None
     status: InvoiceStatus
     invoice_date: date | None
+    due_date: date | None  # invoice date + customer terms, set at issue
     customer_id: uuid.UUID
     customer_name: str
     sales_order_id: uuid.UUID
@@ -171,7 +211,7 @@ class InvoiceRow(BaseModel):
     grand_total: Decimal
     due: Decimal | None  # 0 unless issued; null without payments.view
     # null unless issued; null without payments.view
-    payment_status: InvoicePaymentStatus | None
+    payment_status: InvoiceRowPaymentStatus | None
 
 
 class InvoicePage(BaseModel):

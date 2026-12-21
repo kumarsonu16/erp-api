@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from app.accounting.posting import post_receipt, post_refund, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
@@ -21,6 +22,7 @@ from app.files.storage import Storage
 from app.invoices.models import SalesInvoice
 from app.invoices.service import _fy_bounds
 from app.numbering.service import next_number
+from app.openings.due import get_opening
 from app.payments import allocations as alloc
 from app.payments.allocations import ZERO, PaymentError
 from app.payments.models import (
@@ -56,10 +58,14 @@ def customer_name_sql() -> Any:
 
 
 def is_proof_missing(p: CustomerPayment) -> bool:
-    return p.mode != "cash" and p.proof_file_id is None
+    return (
+        p.kind not in ("opening", "credit_note")
+        and p.mode != "cash"
+        and p.proof_file_id is None
+    )
 
 
-def _check_date(d: date) -> None:
+def check_payment_date(d: date) -> None:
     loc: list[str | int] = ["body", "payment_date"]
     today = today_ist()
     if d > today:
@@ -164,7 +170,17 @@ def _validate(
         if (a.target, a.id) in seen:
             raise PaymentError("Listed twice", 422, [*here, "id"])
         seen.add((a.target, a.id))
-        if a.target == "invoice":
+        if a.target == "opening":
+            due = alloc.customer_opening_due(db, data.customer_id)
+            if due <= 0:
+                raise PaymentError("No opening balance due", 422, [*here, "amount"])
+            if a.amount > due:
+                raise PaymentError(
+                    f"More than the opening balance due of ₹{due}",
+                    422,
+                    [*here, "amount"],
+                )
+        elif a.target == "invoice":
             inv = invoices.get(a.id)
             if (
                 inv is None
@@ -200,7 +216,7 @@ def _validate(
 def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> CustomerPayment:
     if db.get(Customer, data.customer_id) is None:
         raise PaymentError("Customer not found", 422, ["body", "customer_id"])
-    _check_date(data.payment_date)
+    check_payment_date(data.payment_date)
     allocated = sum((a.amount for a in data.allocations), ZERO)
     if allocated > data.amount:
         raise PaymentError(
@@ -209,6 +225,9 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
             ["body", "allocations"],
         )
     orders, invoices = _lock_targets(db, data)
+    if any(a.target == "opening" for a in data.allocations):
+        # orders -> invoices -> opening row -> payments
+        get_opening(db, "customer", data.customer_id, lock=True)
     _validate(db, data, orders, invoices)
 
     cheque = data.mode == "cheque"
@@ -229,6 +248,9 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
     db.add(p)
     db.flush()
     alloc.lock_payments(db, [p.id])  # new row: lock order rule, no wait
+    # every contended lock is held: the journal counter comes last
+    post_receipt(db, p, actor)
+    day = data.payment_date  # money applied with the receipt: its date
     for a in data.allocations:
         alloc.add(
             db,
@@ -239,9 +261,18 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
             order_id=a.id if a.target == "order" else None,
             invoice_id=a.id if a.target == "invoice" else None,
             source="manual",
+            entry_date=day,
         )
     if data.amount > allocated:
-        alloc.add(db, actor, p, data.amount - allocated, "credit", source="manual")
+        alloc.add(
+            db,
+            actor,
+            p,
+            data.amount - allocated,
+            "credit",
+            source="manual",
+            entry_date=day,
+        )
     _audit(
         db,
         actor,
@@ -265,6 +296,8 @@ def record_receipt(db: Session, actor: User | None, data: ReceiptIn) -> Customer
 def _require_active(p: CustomerPayment) -> None:
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}; proof can't be changed", 409)
+    if p.kind in ("opening", "credit_note"):
+        raise PaymentError("This entry has no proof", 409)
 
 
 def set_proof(
@@ -407,8 +440,24 @@ def apply_credit_to_order(
     return {**got, "due": None, "advance": alloc.order_advance(db, o.id)}
 
 
-def _active_receipt(p: CustomerPayment) -> None:
-    if p.kind != "receipt":
+OPENING_SCREEN = "Use the opening balance screen"
+_HOLDER_ACTION = {
+    "opening": OPENING_SCREEN,
+    "credit_note": "This credit comes from a credit note; cancel the credit note",
+}
+
+
+CREDIT_HOLDERS = ("opening", "credit_note")
+
+
+def _active_receipt(p: CustomerPayment, *, allow_holder: bool = False) -> None:
+    """Receipts are active and real. A credit holder (an opening balance or
+    a credit note: no money of its own) is allowed only where a customer's
+    credit may move (`allow_holder`: re-allocate); it is never cancelled as
+    a payment - its own document does that."""
+    if p.kind in CREDIT_HOLDERS and not allow_holder:
+        raise PaymentError(_HOLDER_ACTION[p.kind], 409)
+    if p.kind == "refund":
         raise PaymentError("This is a refund; use the refund actions", 409)
     if p.status != "active":
         raise PaymentError(f"Payment is {p.status}", 409)
@@ -424,19 +473,20 @@ def reallocate(
     customer (up to its room), an issued invoice (up to its due) or credit.
     Money on an invoice only leaves by cancelling the payment."""
     p = get_payment(db, payment_id)  # unlocked: orders / invoices come first
-    _active_receipt(p)
+    _active_receipt(p, allow_holder=True)
     a = db.get(PaymentAllocation, data.from_allocation_id)
     here: list[str | int] = ["body", "from_allocation_id"]
     if a is None or a.payment_id != p.id:
         raise PaymentError("Not an allocation of this payment", 422, here)
-    if a.target == "invoice":
+    if a.target in ("invoice", "opening"):
         raise PaymentError(
-            "Money on an invoice can't be moved; cancel the payment instead",
+            "Money on an invoice or the opening balance can't be moved; "
+            "cancel the payment instead",
             422,
             here,
         )
-    if (data.target == "credit") != (data.id is None):
-        msg = "No id for credit" if data.target == "credit" else "Give the id"
+    if (data.target in ("credit", "opening")) != (data.id is None):
+        msg = "Give the id" if data.id is None else "No id needed"
         raise PaymentError(msg, 422, ["body", "id"])
     src = (a.target, a.sales_order_id)
     order_ids = {a.sales_order_id} if a.sales_order_id else set()
@@ -448,8 +498,10 @@ def reallocate(
     orders, invoices = lock_docs(
         db, order_ids | _orders_of(db, invoice_ids), invoice_ids
     )
+    if data.target == "opening":
+        get_opening(db, "customer", p.customer_id, lock=True)
     alloc.lock_payments(db, [p.id])  # refreshes p
-    _active_receipt(p)
+    _active_receipt(p, allow_holder=True)
     a = db.scalar(
         select(PaymentAllocation)
         .where(PaymentAllocation.id == data.from_allocation_id)
@@ -470,6 +522,12 @@ def reallocate(
         if data.amount > due:
             raise PaymentError(
                 f"More than the invoice's due of ₹{due}", 422, ["body", "amount"]
+            )
+    elif data.target == "opening":
+        due = alloc.customer_opening_due(db, p.customer_id)
+        if data.amount > due:
+            raise PaymentError(
+                f"More than the opening balance due of ₹{due}", 422, ["body", "amount"]
             )
     elif data.target == "order":
         o = orders.get(data.id)  # type: ignore[arg-type]
@@ -578,7 +636,9 @@ def cancel_payment(
         for r in rows
     ):
         raise PaymentError(CHANGED, 409)
+    # invoice money goes back into advances first, then the receipt leaves
     alloc.spill(db, actor, rows, None, None, source="payment_cancel")
+    reverse_source(db, "customer_payment", p.id, actor=actor, reason=reason)
     _mark_cancelled(db, actor, p, reason)
     return p
 
@@ -592,7 +652,7 @@ def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPa
     much came from each receipt. Takes the next `RFND` number."""
     if db.get(Customer, data.customer_id) is None:
         raise PaymentError("Customer not found", 422, ["body", "customer_id"])
-    _check_date(data.payment_date)
+    check_payment_date(data.payment_date)
     rows = alloc.lock_for(db, credit_of=data.customer_id).credit
     credit = sum((r.amount for r in rows), ZERO)
     if data.amount > credit:
@@ -628,6 +688,7 @@ def record_refund(db: Session, actor: User | None, data: RefundIn) -> CustomerPa
     for pid, amount in drawn.items():
         db.add(RefundSource(refund_id=r.id, payment_id=pid, amount=amount))
     db.flush()
+    post_refund(db, r, actor)
     _audit(
         db,
         actor,
@@ -667,7 +728,7 @@ def cancel_refund(
     # validate every source before the first add: nothing moves on a refusal
     for pid, _ in sources:
         src = locked.get(pid)
-        if src is None or src.kind != "receipt" or src.status != "active":
+        if src is None or src.kind == "refund" or src.status != "active":
             raise PaymentError(
                 "A payment this refund drew from is no longer an active receipt",
                 409,
@@ -682,6 +743,7 @@ def cancel_refund(
     )
     for pid, amount in back:
         alloc.add(db, actor, locked[pid], amount, "credit", source="refund_cancel")
+    reverse_source(db, "customer_refund", r.id, actor=actor, reason=reason)
     _mark_cancelled(db, actor, r, reason)
     return r
 
@@ -733,7 +795,9 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
         .group_by(PaymentAllocation.sales_invoice_id)
         .subquery()
     )
+    settled = alloc.settled_by_invoice()
     got = func.coalesce(paid.c.paid, 0)
+    off = got + func.coalesce(settled.c.settled, 0)
     invoices = db.execute(
         select(
             SalesInvoice.id,
@@ -741,12 +805,14 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
             SalesInvoice.invoice_date,
             SalesInvoice.grand_total,
             got,
+            off,
         )
         .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(
             SalesInvoice.customer_id == customer_id,
             SalesInvoice.status == "issued",
-            SalesInvoice.grand_total > got,
+            SalesInvoice.grand_total > off,
         )
         .order_by(SalesInvoice.invoice_date, SalesInvoice.number)
     ).all()
@@ -770,6 +836,7 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
     )
     return {
         "outstanding": alloc.customer_outstanding(db, customer_id),
+        "opening_due": alloc.customer_opening_due(db, customer_id),
         "advance_on_orders": alloc.customer_advance(db, customer_id),
         "credit": alloc.customer_credit(db, customer_id),
         "open_invoices": [
@@ -779,9 +846,10 @@ def customer_summary(db: Session, customer_id: uuid.UUID) -> dict[str, Any]:
                 "invoice_date": day,
                 "total": total,
                 "paid": Decimal(p).quantize(ZERO),
-                "due": (total - p).quantize(ZERO),
+                "settled": (Decimal(off_total) - Decimal(p)).quantize(ZERO),
+                "due": (total - off_total).quantize(ZERO),
             }
-            for iid, number, day, total, p in invoices
+            for iid, number, day, total, p, off_total in invoices
         ],
         "open_orders": _open_orders(db, customer_id),
         "history_total": history_total,
@@ -869,12 +937,13 @@ def _refund_links(db: Session, p: CustomerPayment) -> list[dict[str, Any]]:
     ]
 
 
-_TARGET_RANK = {"invoice": 0, "order": 1}
+_TARGET_RANK = {"invoice": 0, "opening": 1, "order": 2}
 
 
 def applied_sort_key(target: str, number: str | None) -> tuple[int, str]:
-    """Invoices first (by number), then order advances, credit last."""
-    return (_TARGET_RANK.get(target, 2), number or "")
+    """Invoices first (by number), then the opening balance, order advances,
+    credit last."""
+    return (_TARGET_RANK.get(target, 3), number or "")
 
 
 def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
@@ -908,6 +977,7 @@ def payment_view(db: Session, p: CustomerPayment) -> dict[str, Any]:
         "id": p.id,
         "number": p.number,
         "kind": p.kind,
+        "credit_note_id": p.credit_note_id,
         "customer_id": p.customer_id,
         "customer_name": customer_name(c) if c else "",
         "payment_date": p.payment_date,
@@ -1028,7 +1098,11 @@ def list_payments(
         conds.append(P.payment_date <= date_to)
     if status is not None:
         conds.append(P.status == status)
-    missing = (P.mode != "cash") & P.proof_file_id.is_(None)
+    missing = (
+        P.kind.not_in(("opening", "credit_note"))
+        & (P.mode != "cash")
+        & P.proof_file_id.is_(None)
+    )
     if proof_missing is True:
         conds.append(missing)
     elif proof_missing is False:
@@ -1066,6 +1140,7 @@ def list_payments(
             "id": p.id,
             "number": p.number,
             "kind": p.kind,
+            "credit_note_id": p.credit_note_id,
             "customer_id": p.customer_id,
             "customer_name": cname,
             "payment_date": p.payment_date,
@@ -1129,12 +1204,23 @@ def payments_summary(db: Session) -> dict[str, Decimal]:
         .group_by(PaymentAllocation.sales_invoice_id)
         .subquery()
     )
+    settled = alloc.settled_by_invoice()
     outstanding = db.scalar(
-        select(func.sum(SalesInvoice.grand_total - func.coalesce(paid.c.paid, 0)))
+        select(
+            func.sum(
+                SalesInvoice.grand_total
+                - func.coalesce(paid.c.paid, 0)
+                - func.coalesce(settled.c.settled, 0)
+            )
+        )
         .select_from(SalesInvoice)
         .outerjoin(paid, paid.c.iid == SalesInvoice.id)
+        .outerjoin(settled, settled.c.iid == SalesInvoice.id)
         .where(SalesInvoice.status == "issued")
     )
+    from app.ledgers.service import _opening_dues  # lazy: ledgers imports us
+
+    opening = sum((left for _, left in _opening_dues(db, "customer").values()), ZERO)
     credit = db.scalar(
         select(func.sum(PaymentAllocation.amount)).where(
             PaymentAllocation.target == "credit"
@@ -1158,7 +1244,7 @@ def payments_summary(db: Session) -> dict[str, Decimal]:
         )
     )
     return {
-        "outstanding_receivables": Decimal(outstanding or 0).quantize(ZERO),
+        "outstanding_receivables": (Decimal(outstanding or 0) + opening).quantize(ZERO),
         "credit_total": Decimal(credit or 0).quantize(ZERO),
         "receipts_this_month": Decimal(month or 0).quantize(ZERO),
         "refunds_this_month": Decimal(refunds or 0).quantize(ZERO),

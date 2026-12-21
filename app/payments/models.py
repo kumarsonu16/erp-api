@@ -23,9 +23,9 @@ from app.models_base import Base, Timestamps, UUIDPk
 from app.sales.models import _fk, _in
 
 PAYMENT_MODES = ("cash", "upi", "bank_transfer", "cheque")
-PAYMENT_KINDS = ("receipt", "refund")
+PAYMENT_KINDS = ("receipt", "refund", "opening", "credit_note")
 PAYMENT_STATUSES = ("active", "cancelled")
-ALLOC_TARGETS = ("order", "invoice", "credit")
+ALLOC_TARGETS = ("order", "invoice", "credit", "opening")
 ALLOC_SOURCES = (
     "manual",
     "auto_issue",
@@ -45,7 +45,7 @@ def _target_check(target: str, order: str, invoice: str) -> str:
     return (
         f"({target} = 'order' AND {order} IS NOT NULL AND {invoice} IS NULL) OR "
         f"({target} = 'invoice' AND {invoice} IS NOT NULL AND {order} IS NULL) OR "
-        f"({target} = 'credit' AND {order} IS NULL AND {invoice} IS NULL)"
+        f"({target} IN ('credit', 'opening') AND {order} IS NULL AND {invoice} IS NULL)"
     )
 
 
@@ -68,7 +68,16 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
     __tablename__ = "customer_payments"
     __table_args__ = (
         CheckConstraint(_in("kind", PAYMENT_KINDS), name="ck_customer_payments_kind"),
-        CheckConstraint(_in("mode", PAYMENT_MODES), name="ck_customer_payments_mode"),
+        CheckConstraint(
+            f"(mode IS NOT NULL AND {_in('mode', PAYMENT_MODES)}) OR "
+            "(kind IN ('opening', 'credit_note') AND mode IS NULL)",
+            name="ck_customer_payments_mode",
+        ),
+        # the credit holder of a credit note: exactly its note, no other kind
+        CheckConstraint(
+            "(kind = 'credit_note') = (credit_note_id IS NOT NULL)",
+            name="ck_customer_payments_credit_note",
+        ),
         CheckConstraint(
             _in("status", PAYMENT_STATUSES), name="ck_customer_payments_status"
         ),
@@ -78,19 +87,22 @@ class CustomerPayment(UUIDPk, Timestamps, Base):
 
     number: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     kind: Mapped[str] = mapped_column(
-        String(10), default="receipt", server_default="receipt", nullable=False
+        String(20), default="receipt", server_default="receipt", nullable=False
     )
     customer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False
     )
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
-    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    # NULL only for kind='opening' / 'credit_note' (no money moved)
+    mode: Mapped[str | None] = mapped_column(String(20))
     reference: Mapped[str | None] = mapped_column(String(100))
     cheque_date: Mapped[date | None] = mapped_column(Date)
     bank_name: Mapped[str | None] = mapped_column(String(200))
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     proof_file_id: Mapped[uuid.UUID | None] = _fk("stored_files.id")
+    # set iff kind='credit_note': the note whose credit this row holds
+    credit_note_id: Mapped[uuid.UUID | None] = _fk("credit_notes.id", index=True)
     status: Mapped[str] = mapped_column(
         String(20), default="active", server_default="active", nullable=False
     )

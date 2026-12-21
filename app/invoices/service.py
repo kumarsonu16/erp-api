@@ -5,7 +5,7 @@ serial units in id order. Functions flush; routers commit."""
 
 import uuid
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -13,11 +13,15 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.accounting.posting import post_sales_invoice, reverse_source
 from app.audit.service import record
 from app.auth.models import User
 from app.common.time import now_utc, today_ist
+from app.company import bank_accounts as banks
+from app.company.bank_accounts import BankAccountError
 from app.company.models import CompanyProfile
 from app.company.service import get_profile, require_profile_ready
+from app.credit_notes.models import CreditNote
 from app.customers.models import Customer
 from app.inventory.models import Product
 from app.inventory.service import (
@@ -47,11 +51,13 @@ from app.sales.reservations import (
     set_line_reserved,
 )
 from app.serials.models import SerialUnit
+from app.settlements.models import DocumentSettlement
+from app.settlements.service import active_settlements, undo_all_for
 
 _ZERO = Decimal(0)
 DRAFT_EXISTS = "Finish or delete the draft invoice first"
 ONE_DRAFT_INDEX = "uq_sales_invoices_one_draft"
-_HEADER = ("transporter_name", "vehicle_number", "notes", "terms")
+_HEADER = ("transporter_name", "vehicle_number", "notes", "terms", "bank_account_id")
 
 
 class InvoiceError(QuotationError):
@@ -110,6 +116,7 @@ def _audit_state(
         "status": inv.status,
         "sales_order_id": str(inv.sales_order_id),
         "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else None,
+        "bank_account_id": str(inv.bank_account_id) if inv.bank_account_id else None,
         "grand_total": str(inv.grand_total),
         "lines": [
             {
@@ -279,6 +286,16 @@ def _set_totals(inv: SalesInvoice, t: tax.Totals) -> None:
     inv.grand_total = t.grand_total
 
 
+def _check_bank(db: Session, data: InvoiceIn) -> None:
+    """A bank account the draft names must be active."""
+    if "bank_account_id" not in data.model_fields_set:
+        return
+    try:
+        banks.check_pickable(db, data.bank_account_id)
+    except BankAccountError as e:
+        raise InvoiceError(str(e), 422, ["body", "bank_account_id"]) from e
+
+
 def _apply_header(inv: SalesInvoice, data: InvoiceIn, *, partial: bool) -> None:
     fs = data.model_fields_set
     for f in _HEADER:
@@ -335,18 +352,33 @@ SELLER_FIELDS = (
     "state",
     "phone",
     "email",
-    "bank_account_name",
-    "bank_name",
-    "bank_account_number",
-    "bank_ifsc",
-    "bank_branch",
-    "upi_id",
 )
+SNAPSHOT_FIELDS = SELLER_FIELDS + banks.BANK_SNAPSHOT_KEYS
 
 
-def seller_snapshot(profile: CompanyProfile) -> dict[str, Any]:
-    """Company details as printed on the invoice, frozen at issue."""
-    return {f: getattr(profile, f) for f in SELLER_FIELDS}
+def seller_snapshot(profile: CompanyProfile, bank: Any = None) -> dict[str, Any]:
+    """Company details as printed on the invoice (frozen at issue): the
+    profile plus the invoice's bank account."""
+    return {
+        **{f: getattr(profile, f) for f in SELLER_FIELDS},
+        **banks.bank_fields(bank),
+    }
+
+
+def issue_bank(db: Session, inv: SalesInvoice) -> Any:
+    """The account an invoice prints at issue: its pick (must still be
+    active), else the default; None without any account."""
+    if inv.bank_account_id is not None:
+        acc = banks.resolve_for_invoice(db, inv.bank_account_id, share=True)
+        if acc is None or acc.id != inv.bank_account_id or not acc.is_active:
+            raise InvoiceError(
+                "The bank account picked for this invoice is deactivated. "
+                "Pick another one.",
+                422,
+                ["body", "bank_account_id"],
+            )
+        return acc
+    return banks.default_account(db, share=True)
 
 
 def _save_lines(
@@ -378,6 +410,7 @@ def create_draft(
         raise InvoiceError(DRAFT_EXISTS, 409)
     if data.invoice_date is not None:
         _check_fy_bound(data.invoice_date, ["body", "invoice_date"])
+    _check_bank(db, data)
     lines, serials, totals = _build(db, o, data)
     try:
         with db.begin_nested():
@@ -429,6 +462,7 @@ def update_draft(
     fs = data.model_fields_set
     if "invoice_date" in fs and data.invoice_date is not None:
         _check_fy_bound(data.invoice_date, ["body", "invoice_date"])
+    _check_bank(db, data)
     old = get_lines(db, inv.id)
     before = _audit_state(inv, old)
     lines, serials, totals = _build(db, o, data)
@@ -550,6 +584,7 @@ def issue(
     if d > today_ist():
         raise InvoiceError("Invoice date can't be in the future", 422)
     _check_fy_bound(d)
+    bank = issue_bank(db, inv)
     customer = _refresh_party(db, inv, o)
     _check_gstin_state(customer, inv.place_of_supply)
     lines = get_lines(db, inv.id)
@@ -632,7 +667,13 @@ def issue(
     inv.number = number
     inv.status = "issued"
     inv.invoice_date = d
-    inv.seller_snapshot = seller_snapshot(get_profile(db))
+    inv.due_date = (
+        d + timedelta(days=customer.payment_terms_days)
+        if customer.payment_terms_days is not None
+        else None
+    )
+    inv.bank_account_id = bank.id if bank is not None else None
+    inv.seller_snapshot = seller_snapshot(get_profile(db), bank)
     inv.issued_at = sold_at
     inv.issued_by = actor.id if actor else None
     inv.updated_by = actor.id if actor else None
@@ -640,6 +681,7 @@ def issue(
     db.flush()
     # order advance -> this invoice; leftovers -> credit if now invoiced
     hooks.on_invoice_issued(db, actor, inv)
+    post_sales_invoice(db, inv, actor)  # journal counter is the last lock
     _audit(db, actor, inv, "issued", before=before, after=_audit_state(inv, lines))
     return inv
 
@@ -661,6 +703,11 @@ def cancel(
     reason = (reason or "").strip() or None
     if reason is None:
         raise InvoiceError("Give a reason", 422, ["body", "reason"])
+    # the invoice row is locked: a credit note confirm waits on it
+    notes = credit_note_refs(db, inv.id, status="confirmed")
+    if notes:
+        numbers = ", ".join(n["number"] for n in notes)
+        raise InvoiceError(f"Cancel credit note {numbers} first", 409)
     o = osvc.get_order(db, inv.sales_order_id)
     lines = get_lines(db, inv.id)
     olines = _order_lines(db, o)
@@ -721,6 +768,10 @@ def cancel(
     db.flush()
     # its money -> back to the order as advance (credit if it was closed)
     hooks.on_invoice_cancelled(db, actor, inv, o, order_was=was)
+    # its settlements are undone before its own journals (counter last)
+    undo_all_for(db, actor, "sales_invoice", inv.id, reason)
+    for source in ("sales_invoice", "sales_invoice_cost"):
+        reverse_source(db, source, inv.id, actor=actor, reason=reason)
     _audit(
         db,
         actor,
@@ -822,6 +873,23 @@ def _draft_warnings(
     return out
 
 
+def _bank_label(db: Session, inv: SalesInvoice) -> str | None:
+    """Draft / preview: the pick, else today's default. Issued / cancelled:
+    the account frozen at issue (never today's default)."""
+    if inv.status in (None, "draft"):
+        acc = banks.resolve_for_invoice(db, inv.bank_account_id)
+        return banks.label(acc) if acc is not None else None
+    if inv.bank_account_id is not None:
+        acc = db.get(banks.CompanyBankAccount, inv.bank_account_id)
+        if acc is not None:
+            return banks.label(acc)
+    snap = inv.seller_snapshot or {}
+    bank, num = snap.get("bank_name"), snap.get("bank_account_number") or ""
+    if not bank and not num:
+        return None
+    return f"{bank or 'Bank account'} ••{num[-4:]}" if num else bank
+
+
 def _view(
     db: Session,
     inv: SalesInvoice,
@@ -861,6 +929,8 @@ def _view(
         "vehicle_number": inv.vehicle_number,
         "notes": inv.notes,
         "terms": inv.terms,
+        "bank_account_id": inv.bank_account_id,
+        "bank_account_label": _bank_label(db, inv),
         "taxable_total": inv.taxable_total,
         "cgst_total": inv.cgst_total,
         "sgst_total": inv.sgst_total,
@@ -872,19 +942,54 @@ def _view(
     }
 
 
+def credit_note_refs(
+    db: Session, invoice_id: uuid.UUID, *, status: str | None = None
+) -> list[dict[str, Any]]:
+    """The invoice's credit notes (any status unless given), oldest first:
+    {id, number, date, total, status}."""
+    q = select(CreditNote).where(CreditNote.invoice_id == invoice_id)
+    if status is not None:
+        q = q.where(CreditNote.status == status)
+    return [
+        {
+            "id": n.id,
+            "number": n.number,
+            "date": n.note_date,
+            "total": n.total,
+            "status": n.status,
+        }
+        for n in db.scalars(
+            q.order_by(CreditNote.created_at, CreditNote.id).execution_options(
+                populate_existing=True
+            )
+        )
+    ]
+
+
 def payment_block(db: Session, inv: SalesInvoice) -> dict[str, Any]:
     """The invoice's payment figures (shown with payments.view only)."""
     paid = palloc.invoice_paid(db, inv.id)
+    settled = palloc.invoice_settled(db, inv.id)
     return {
         "paid": paid,
-        "due": palloc.invoice_due(db, inv, paid),
-        "payment_status": palloc.payment_status(inv, paid),
+        "settled": settled,
+        "settlements": active_settlements(db, "sales_invoice", inv.id),
+        "due": palloc.invoice_due(db, inv, paid, settled),
+        "payment_status": palloc.payment_status(inv, paid, settled),
         "payments": palloc.invoice_payments(db, inv.id),
         "customer_credit": palloc.customer_credit(db, inv.customer_id),
     }
 
 
-PAYMENT_KEYS = ("paid", "due", "payment_status", "payments", "customer_credit")
+PAYMENT_KEYS = (
+    "paid",
+    "settled",
+    "settlements",
+    "due",
+    "payment_status",
+    "payments",
+    "customer_credit",
+)
 
 
 def invoice_view(
@@ -901,6 +1006,7 @@ def invoice_view(
         "id": inv.id,
         "number": inv.number,
         "status": inv.status,
+        "due_date": inv.due_date,
         "irn": inv.irn,
         "irn_ack_no": inv.irn_ack_no,
         "irn_ack_date": inv.irn_ack_date,
@@ -911,6 +1017,7 @@ def invoice_view(
         "cancelled_at": inv.cancelled_at,
         "cancelled_by": inv.cancelled_by,
         "cancel_reason": inv.cancel_reason,
+        "credit_notes": credit_note_refs(db, inv.id),
         "created_by": inv.created_by,
         "created_at": inv.created_at,
         "updated_at": inv.updated_at,
@@ -938,11 +1045,23 @@ def preview(db: Session, order_id: uuid.UUID, data: InvoiceIn) -> dict[str, Any]
 # --- list -------------------------------------------------------------------
 
 
+def _row_status(inv: SalesInvoice, paid: Decimal, settled: Decimal) -> str | None:
+    """The payment status, or "overdue" when due > 0 past the due date."""
+    status = palloc.payment_status(inv, paid, settled)
+    if (
+        status in ("unpaid", "partly_paid")
+        and inv.due_date is not None
+        and inv.due_date < today_ist()
+    ):
+        return "overdue"
+    return status
+
+
 def list_invoices(
     db: Session,
     *,
     status: str | None,
-    payment_status: palloc.PaymentStatus | None = None,
+    payment_status: str | None = None,
     customer_id: uuid.UUID | None,
     date_from: date | None,
     date_to: date | None,
@@ -967,17 +1086,34 @@ def list_invoices(
         .correlate(SalesInvoice)
         .scalar_subquery()
     )
+    settled = (
+        select(func.coalesce(func.sum(DocumentSettlement.amount), 0))
+        .where(
+            DocumentSettlement.doc_type == "sales_invoice",
+            DocumentSettlement.status == "active",
+            DocumentSettlement.doc_id == SalesInvoice.id,
+        )
+        .correlate(SalesInvoice)
+        .scalar_subquery()
+    )
+    got = paid + settled
     conds: list[Any] = []
     if status is not None:
         conds.append(SalesInvoice.status == status)
     if payment_status is not None:
         conds.append(SalesInvoice.status == "issued")
+        late = (
+            (SalesInvoice.grand_total - got > 0)
+            & SalesInvoice.due_date.is_not(None)
+            & (SalesInvoice.due_date < today_ist())
+        )
         conds.append(
             {
-                "unpaid": paid <= 0,
-                "partly_paid": (paid > 0) & (paid < SalesInvoice.grand_total),
-                # paid > 0: a ₹0 invoice is unpaid, never both
-                "paid": (paid > 0) & (paid >= SalesInvoice.grand_total),
+                "unpaid": (got <= 0) & ~late,
+                "partly_paid": (got > 0) & (got < SalesInvoice.grand_total) & ~late,
+                # got > 0: a ₹0 invoice is unpaid, never both
+                "paid": (got > 0) & (got >= SalesInvoice.grand_total),
+                "overdue": late,
             }[payment_status]
         )
     if customer_id is not None:
@@ -996,7 +1132,7 @@ def list_invoices(
                 SalesOrder.number.ilike(pat, escape="\\"),
             )
         )
-    base = select(SalesInvoice, SalesOrder.number, paid).join(
+    base = select(SalesInvoice, SalesOrder.number, paid, settled).join(
         SalesOrder, SalesOrder.id == SalesInvoice.sales_order_id
     )
     total = (
@@ -1024,15 +1160,18 @@ def list_invoices(
             "number": r.number,
             "status": r.status,
             "invoice_date": r.invoice_date,
+            "due_date": r.due_date,
             "customer_id": r.customer_id,
             "customer_name": (r.customer_snapshot or {}).get("name", ""),
             "sales_order_id": r.sales_order_id,
             "order_number": onum,
             "grand_total": r.grand_total,
-            "due": palloc.invoice_due(db, r, Decimal(p)) if payments else None,
-            "payment_status": palloc.payment_status(r, Decimal(p))
+            "due": palloc.invoice_due(db, r, Decimal(p), Decimal(st))
+            if payments
+            else None,
+            "payment_status": _row_status(r, Decimal(p), Decimal(st))
             if payments
             else None,
         }
-        for r, onum, p in rows
+        for r, onum, p, st in rows
     ], total

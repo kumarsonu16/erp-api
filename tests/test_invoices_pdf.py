@@ -9,7 +9,7 @@ import pytest
 from pypdf import PdfReader
 
 from app.sales import pdf as pdf_mod
-from tests.helpers_sales import make_ctx
+from tests.helpers_sales import add_bank, make_ctx
 from tests.test_invoices_cancel import cancel
 from tests.test_invoices_issue import (  # noqa: F401
     INV,
@@ -55,13 +55,7 @@ def _issued(client, db, ctx, **kw):
 
 
 def test_issued_pdf_content_and_headers(client, db, ctx):
-    ctx.prof.bank_account_name = "Acme Traders"
-    ctx.prof.bank_name = "HDFC Bank"
-    ctx.prof.bank_account_number = "50100012345678"
-    ctx.prof.bank_ifsc = "HDFC0001234"
-    ctx.prof.bank_branch = "Pune Main"
-    ctx.prof.upi_id = "acme@hdfc"
-    db.commit()
+    add_bank(db)
     iid = _issued(client, db, ctx)
     from app.invoices.models import SalesInvoice
 
@@ -93,7 +87,7 @@ def test_issued_pdf_content_and_headers(client, db, ctx):
         "Round off",
         "Rupees",
         "HDFC Bank",
-        "50100012345678",
+        "50100012345678 (Current)",
         "HDFC0001234",
         "UPI: acme@hdfc",
         "IRN:",
@@ -194,8 +188,7 @@ def test_irn_box_and_bank_block_html(client, db, ctx):
     from app.invoices import pdf as pdf_svc
     from app.invoices.models import SalesInvoice
 
-    ctx.prof.bank_name = "HDFC Bank"
-    db.commit()
+    add_bank(db)
     inv = db.get(SalesInvoice, _issued(client, db, ctx))
     inv.irn = "c" * 64
     db.commit()
@@ -224,13 +217,7 @@ def test_draft_pdf_without_date(client, db, ctx):
 
 
 def _sample_profile(db, ctx):
-    ctx.prof.bank_account_name = "Acme Traders"
-    ctx.prof.bank_name = "HDFC Bank"
-    ctx.prof.bank_account_number = "50100012345678"
-    ctx.prof.bank_ifsc = "HDFC0001234"
-    ctx.prof.bank_branch = "Pune Main"
-    ctx.prof.upi_id = "acme@hdfc"
-    db.commit()
+    add_bank(db)
 
 
 def test_write_sample(client, db, ctx):
